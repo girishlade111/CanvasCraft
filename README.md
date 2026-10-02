@@ -108,3 +108,7 @@ This project is configured to use Firebase for backend services.
 ## 部署 (Deployment)
 
 This application is optimized for deployment on **Firebase App Hosting**. Simply connect your repository to a Firebase project to enable continuous deployment. The `apphosting.yaml` file contains basic configuration for the App Hosting backend.
+
+---
+
+Built by Girish Lade — https://ladestack.in
