@@ -80,7 +80,7 @@ export default function BlockRenderer({ block, theme, onNavigate, mode = 'site' 
 
     case 'Hero':
       return (
-        <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto', display: 'grid', gap: 40, gridTemplateColumns: p.image ? '1.1fr 0.9fr' : '1fr', alignItems: 'center' }}>
+        <div className="cc-hero" style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto', display: 'grid', gap: 40, gridTemplateColumns: p.image ? '1.1fr 0.9fr' : '1fr', alignItems: 'center' }}>
           <div>
             {mode === 'editor'
               ? <h2 style={{ fontSize: 'clamp(26px, 4.6vw, 52px)', lineHeight: 1.08, letterSpacing: '-0.03em', fontWeight: 500, margin: 0 }}>{p.title}</h2>
@@ -139,7 +139,7 @@ export default function BlockRenderer({ block, theme, onNavigate, mode = 'site' 
     case 'Gallery':
       return (
         <div id="work" style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Number(p.columns) || 3}, minmax(0, 1fr))`, gap: 12 }}>
+          <div className="cc-gallery" style={{ display: 'grid', gridTemplateColumns: `repeat(${Number(p.columns) || 3}, minmax(0, 1fr))`, gap: 12 }}>
             {(p.images as ImageItem[] || []).map((image, i) => (
               <img key={i} src={image.src} alt={image.alt || ''} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: radius }} />
             ))}

@@ -39,7 +39,7 @@ function renderBlock(block: EditorComponent, theme: SiteTheme): string {
     case 'Navbar':
       return `<header class="cc-block" style="${w}"><div style="${inner};display:flex;align-items:center;justify-content:space-between;gap:16px"><strong style="font-size:16px;letter-spacing:-.02em">${esc(p.brand)}</strong><nav style="display:flex;gap:20px;flex-wrap:wrap">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:14px">${esc(l.label)}</a>`).join('')}</nav></div></header>`;
     case 'Hero':
-      return `<section class="cc-block" style="${w}"><div style="${inner};display:grid;gap:40px;grid-template-columns:${p.image ? '1.1fr .9fr' : '1fr'};align-items:center"><div><h1 style="font-size:52px;line-height:1.05;letter-spacing:-.03em;font-weight:500;margin:0">${esc(p.title)}</h1><p style="font-size:17px;line-height:1.55;opacity:.78;max-width:48ch;margin:20px 0 28px">${esc(p.subtitle)}</p>${p.buttonLabel ? `<a ${linkAttrs(p.buttonUrl)} style="display:inline-flex;align-items:center;height:42px;padding:0 20px;${R};background:${P};color:#fff;font-size:14px;text-decoration:none">${esc(p.buttonLabel)}</a>` : ''}</div>${p.image ? `<img src="${esc(p.image)}" alt="" style="width:100%;${R};display:block">` : ''}</div></section>`;
+      return `<section class="cc-block cc-hero" style="${w}"><div style="${inner};display:grid;gap:40px;grid-template-columns:${p.image ? '1.1fr .9fr' : '1fr'};align-items:center"><div><h1 style="font-size:52px;line-height:1.05;letter-spacing:-.03em;font-weight:500;margin:0">${esc(p.title)}</h1><p style="font-size:17px;line-height:1.55;opacity:.78;max-width:48ch;margin:20px 0 28px">${esc(p.subtitle)}</p>${p.buttonLabel ? `<a ${linkAttrs(p.buttonUrl)} style="display:inline-flex;align-items:center;height:42px;padding:0 20px;${R};background:${P};color:#fff;font-size:14px;text-decoration:none">${esc(p.buttonLabel)}</a>` : ''}</div>${p.image ? `<img src="${esc(p.image)}" alt="" style="width:100%;${R};display:block">` : ''}</div></section>`;
     case 'Heading': {
       const tag = p.level === 'h1' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2';
       const size = p.level === 'h1' ? 44 : p.level === 'h3' ? 20 : 30;
@@ -52,7 +52,7 @@ function renderBlock(block: EditorComponent, theme: SiteTheme): string {
     case 'Image':
       return `<div class="cc-block" style="${w}"><div style="${inner}"><img src="${esc(p.src)}" alt="${esc(p.alt)}" style="width:100%;${R};display:block">${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
     case 'Gallery':
-      return `<section id="work" class="cc-block" style="${w}"><div style="${inner};display:grid;grid-template-columns:repeat(${Number(p.columns) || 3},minmax(0,1fr));gap:12px">${(p.images || []).map((i: any) => `<img src="${esc(i.src)}" alt="${esc(i.alt)}" style="width:100%;aspect-ratio:4/3;object-fit:cover;${R}">`).join('')}</div></section>`;
+      return `<section id="work" class="cc-block" style="${w}"><div class="cc-gallery" style="${inner};display:grid;grid-template-columns:repeat(${Number(p.columns) || 3},minmax(0,1fr));gap:12px">${(p.images || []).map((i: any) => `<img src="${esc(i.src)}" alt="${esc(i.alt)}" style="width:100%;aspect-ratio:4/3;object-fit:cover;${R}">`).join('')}</div></section>`;
     case 'Features':
       return `<section class="cc-block" style="${w}"><div style="${inner};display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:32px">${(p.items || []).map((i: any) => `<div><div style="width:28px;height:2px;background:${P};margin-bottom:16px"></div><h3 style="font-size:18px;font-weight:500;margin:0 0 8px">${esc(i.title)}</h3><p style="font-size:14px;line-height:1.6;opacity:.75;margin:0">${esc(i.text)}</p></div>`).join('')}</div></section>`;
     case 'Pricing':
@@ -123,8 +123,9 @@ a { color: inherit; }
 @media (max-width: 720px) {
   .cc-block > div { padding-left: 20px !important; padding-right: 20px !important; }
   .cc-block h1 { font-size: 36px !important; }
-  .cc-block [style*="grid-template-columns:1.1fr"] { grid-template-columns: 1fr !important; }
-  .cc-block [style*="grid-template-columns:repeat(3"] { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
+  .cc-hero > div { grid-template-columns: 1fr !important; }
+  .cc-hero h1 { font-size: 30px !important; }
+  .cc-gallery { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
 }
 `;
   files['script.js'] = `// Exported from CanvasCraft

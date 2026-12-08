@@ -72,12 +72,12 @@ export default function EditorHeader() {
           <Link href="/" aria-label="Back to home"><ArrowLeft className="h-4 w-4" /></Link>
         </Button>
         <Icons.logo className="hidden h-5 w-5 shrink-0 text-brand sm:block" />
-        <h1 className="min-w-[76px] max-w-[140px] truncate text-[16px] font-medium text-ink lg:max-w-[220px]">{project.name}</h1>
+        <h1 className="min-w-[76px] truncate text-[14px] font-medium text-ink sm:max-w-[140px] sm:text-[16px] lg:max-w-[220px]">{project.name}</h1>
         <select
           aria-label="Current page"
           value={activePage.id}
           onChange={(event) => setActivePage(event.target.value)}
-          className="h-8 max-w-[120px] rounded-md border border-line bg-surface px-2 text-[12px] text-ink outline-none"
+          className="hidden h-8 max-w-[120px] rounded-md border border-line bg-surface px-2 text-[12px] text-ink outline-none sm:block"
         >
           {project.pages.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
         </select>
