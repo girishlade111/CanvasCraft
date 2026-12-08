@@ -11,6 +11,7 @@ import { storage } from '@/lib/storage/idb';
 import { builtInPlugins } from '@/lib/plugin-sdk';
 import { runWorkflowsForTrigger } from '@/lib/workflow-engine';
 import { ProjectStylesheet } from '@/editor/styles/css-generation/ProjectStylesheet';
+import { getEffectivePageBlocks } from '@/editor/components/component-resolver';
 import BlockRenderer from '@/components/editor/block-renderer';
 
 export default function LiveSiteRunner({
@@ -224,7 +225,7 @@ export default function LiveSiteRunner({
     setCart([]);
   };
 
-  const blocks = variant === 'B' && activePage.abTest?.enabled ? activePage.abTest.blocksB : activePage.blocks;
+  const blocks = getEffectivePageBlocks(project, activePage, variant);
   const visiblePlugins = builtInPlugins.filter((plg) => project.enabledPluginIds.includes(plg.id));
   const announcement = visiblePlugins.find((p) => p.id === 'plg-announcement');
   const whatsapp = visiblePlugins.find((p) => p.id === 'plg-whatsapp');

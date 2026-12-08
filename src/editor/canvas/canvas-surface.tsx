@@ -23,6 +23,10 @@ import {
   getActiveDragSession,
   setActiveDragSession,
 } from '@/editor/canvas/drag-drop/drag-session';
+import {
+  getActiveGlobalAssignmentsForPage,
+  makeGlobalVirtualInstance,
+} from '@/editor/components/component-resolver';
 
 export interface SelectionModifiers {
   shiftKey?: boolean;
@@ -59,6 +63,7 @@ export interface CanvasSurfaceProps {
   onDropTargetChange?: (target: DropTargetDescriptor | null, clientX?: number, clientY?: number) => void;
   onPointerDownEmpty?: (clientX: number, clientY: number, shiftKey: boolean) => void;
   onStageMeasure?: (stageWidth: number, stageHeight: number, rects: Record<string, Rect>) => void;
+  editingComponentId?: string | null;
 }
 
 export function measureStageElements(
@@ -122,6 +127,7 @@ export function CanvasSurface({
   onDropTargetChange,
   onPointerDownEmpty,
   onStageMeasure,
+  editingComponentId,
 }: CanvasSurfaceProps) {
   const activeBpId = breakpointId ?? device;
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -356,7 +362,18 @@ export function CanvasSurface({
       <div ref={stageRef} data-cc-stage-root="true" className="cc-site-root mx-auto w-full">
         <ProjectStylesheet
           project={project}
-          blocks={activeBlocks}
+          blocks={(() => {
+            if (editingComponentId) return activeBlocks;
+            const glb = getActiveGlobalAssignmentsForPage(project, activePage.id);
+            const defs = new Set((project.componentDefinitions || []).map((d) => d.id));
+            const pre = [...glb.announcements, ...glb.headers]
+              .filter((a) => defs.has(a.componentId))
+              .map((a) => makeGlobalVirtualInstance(a, activePage.id));
+            const post = [...glb.sections, ...glb.footers]
+              .filter((a) => defs.has(a.componentId))
+              .map((a) => makeGlobalVirtualInstance(a, activePage.id));
+            return [...pre, ...activeBlocks, ...post];
+          })()}
           scopeSelector=".cc-site-root"
           includeForcedStates
           activeDevice={device}
@@ -392,6 +409,32 @@ export function CanvasSurface({
               color: project.theme.text,
             }}
           >
+            {!editingComponentId && (() => {
+              const glb = getActiveGlobalAssignmentsForPage(project, activePage.id);
+              const defs = new Map((project.componentDefinitions || []).map((d) => [d.id, d]));
+              const pre = [...glb.announcements, ...glb.headers].filter((a) => defs.has(a.componentId));
+              return pre.map((assign) => {
+                const vBlock = makeGlobalVirtualInstance(assign, activePage.id);
+                return (
+                  <div key={vBlock.id} data-cc-global-role={assign.role} className="relative border-b border-dashed border-violet-300/60">
+                    <span className="pointer-events-none absolute right-2 top-1 z-10 rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-semibold text-violet-800">
+                      Global {assign.role}: {defs.get(assign.componentId)?.name}
+                    </span>
+                    <ModularBlockRenderer
+                      block={vBlock}
+                      theme={project.theme}
+                      project={project}
+                      device={device}
+                      breakpointId={activeBpId}
+                      useMediaQueries={useMediaQueries}
+                      lang={activeLang}
+                      mode="editor"
+                      interactionDisabled={true}
+                    />
+                  </div>
+                );
+              });
+            })()}
             {activeBlocks.map((block, index) => {
               const hiddenForDevice = isBlockHiddenOnDevice(block, activeBpId, project);
               const isSelected = selectedId === block.id || selectedIds.includes(block.id);
@@ -573,6 +616,32 @@ export function CanvasSurface({
                 className={`h-6 rounded ${dragOver === activeBlocks.length ? 'bg-brand/20' : ''}`}
               />
             )}
+            {!editingComponentId && (() => {
+              const glb = getActiveGlobalAssignmentsForPage(project, activePage.id);
+              const defs = new Map((project.componentDefinitions || []).map((d) => [d.id, d]));
+              const post = [...glb.sections, ...glb.footers].filter((a) => defs.has(a.componentId));
+              return post.map((assign) => {
+                const vBlock = makeGlobalVirtualInstance(assign, activePage.id);
+                return (
+                  <div key={vBlock.id} data-cc-global-role={assign.role} className="relative border-t border-dashed border-violet-300/60">
+                    <span className="pointer-events-none absolute right-2 top-1 z-10 rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-semibold text-violet-800">
+                      Global {assign.role}: {defs.get(assign.componentId)?.name}
+                    </span>
+                    <ModularBlockRenderer
+                      block={vBlock}
+                      theme={project.theme}
+                      project={project}
+                      device={device}
+                      breakpointId={activeBpId}
+                      useMediaQueries={useMediaQueries}
+                      lang={activeLang}
+                      mode="editor"
+                      interactionDisabled={true}
+                    />
+                  </div>
+                );
+              });
+            })()}
           </div>
         )}
       </div>

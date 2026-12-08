@@ -5,6 +5,7 @@ import BlockRenderer from '@/components/editor/block-renderer';
 import { findPage } from '@/lib/editor-data';
 import { sanitizeCssColor, sanitizeCssValue } from '@/lib/sanitize';
 import { ProjectStylesheet } from '@/editor/styles/css-generation/ProjectStylesheet';
+import { getEffectivePageBlocks } from '@/editor/components/component-resolver';
 import type { ProductItem, SiteMember, SiteProject } from '@/lib/editor-types';
 
 interface PreviewSyncPayload {
@@ -61,7 +62,7 @@ export function PreviewFrameRuntime() {
 
   const { project, pageId, variant, lang } = sync;
   const page = findPage(project, pageId);
-  const blocks = variant === 'B' && page.abTest?.enabled ? page.abTest.blocksB : page.blocks;
+  const blocks = getEffectivePageBlocks(project, page, variant);
 
   const navigate = (url: string) => {
     if (url.startsWith('#')) {

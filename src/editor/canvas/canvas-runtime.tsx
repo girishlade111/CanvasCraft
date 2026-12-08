@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockType, EditorComponent, PreviewDevice, SiteProject } from '@/lib/editor-types';
 import { findPage } from '@/lib/editor-data';
 import { updateBlock as updateBlockInTree } from '@/lib/block-tree';
-import { getActivePageBlocks, normalizeIncomingProject } from '@/editor/store/editor-store';
+import { getActiveEditorBlocks, normalizeIncomingProject } from '@/editor/store/editor-store';
 import { sanitizeCssColor, sanitizeCssValue } from '@/lib/sanitize';
 import {
   makeBridgeEnvelope,
@@ -73,6 +73,7 @@ export function CanvasRuntime() {
   const [activeDragSource, setActiveDragSource] = useState<DragSourcePayload | null>(null);
   const [previewOverride, setPreviewOverride] = useState<PreviewStyleOverride | null>(null);
   const [forcedPseudoState, setForcedPseudoState] = useState<StylePseudoState>('normal');
+  const [editingComponentId, setEditingComponentId] = useState<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const revisionRef = useRef<number>(-1);
@@ -144,6 +145,7 @@ export function CanvasRuntime() {
           if (msg.breakpointId) setBreakpointId(msg.breakpointId);
           setSelectedId(msg.selectedId);
           setSelectedIds(msg.selectedIds ?? (msg.selectedId ? [msg.selectedId] : []));
+          setEditingComponentId(msg.editingComponentId ?? null);
           return;
         }
 
@@ -201,6 +203,7 @@ export function CanvasRuntime() {
         case 'UPDATE_SELECTION':
           setSelectedId(msg.selectedId);
           setSelectedIds(msg.selectedIds ?? (msg.selectedId ? [msg.selectedId] : []));
+          setEditingComponentId(msg.editingComponentId ?? null);
           return;
 
         case 'UPDATE_HOVER':
@@ -360,7 +363,7 @@ export function CanvasRuntime() {
 
   const activeBlocks = useMemo(() => {
     if (!effectiveProject) return [];
-    const base = getActivePageBlocks(effectiveProject, activeVariant);
+    const base = getActiveEditorBlocks(effectiveProject, { activeVariant, editingComponentId });
     if (!previewOverride || previewOverride.classId) return base;
     const ps = previewOverride.pseudoState || 'normal';
     const patchTree = (list: EditorComponent[]): EditorComponent[] =>
@@ -414,7 +417,7 @@ export function CanvasRuntime() {
         return item;
       });
     return patchTree(base);
-  }, [effectiveProject, activeVariant, previewOverride]);
+  }, [effectiveProject, activeVariant, editingComponentId, previewOverride]);
 
   activeBlocksRef.current = activeBlocks;
 
@@ -471,6 +474,7 @@ export function CanvasRuntime() {
           selectedId={selectedId}
           selectedIds={selectedIds}
           forcedPseudoState={forcedPseudoState}
+          editingComponentId={editingComponentId}
           showFrameMeta={false}
           useExternalOverlays
           interactionDisabled={interactionDisabled}

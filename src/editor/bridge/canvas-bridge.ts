@@ -98,6 +98,7 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
     breakpointId: BreakpointIdSchema.optional(),
     selectedId: SafeIdSchema.nullable(),
     selectedIds: z.array(SafeIdSchema).max(500).optional(),
+    editingComponentId: SafeIdSchema.nullable().optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('UPDATE_THEME'),
@@ -317,6 +318,7 @@ export type EditorToCanvasMessage =
         breakpointId?: string;
         selectedId: string | null;
         selectedIds?: string[];
+        editingComponentId?: string | null;
       }
     | {
         protocol: typeof CANVAS_BRIDGE_PROTOCOL;
