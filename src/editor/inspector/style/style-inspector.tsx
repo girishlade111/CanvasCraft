@@ -9,7 +9,9 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Layers,
   Lock,
+  RotateCcw,
   Search,
   Trash2,
   Unlock,
@@ -20,11 +22,13 @@ import { findParentBlockId } from '@/editor/canvas/selection/selection-engine';
 import { isBlockLocked, isBlockOrAncestorLocked } from '@/editor/canvas/selection/selection-engine';
 import {
   useActiveBlocks,
+  useActiveBreakpointId,
   useActiveStyleClassId,
   useActiveStylePseudoState,
+  useCanvasViewport,
   useEditorActions,
-  useEditorDevice,
   useEditorSelector,
+  useProjectBreakpoints,
   useProjectState,
   useSelectedBlock,
   useSelectedBlockRect,
@@ -33,16 +37,25 @@ import {
 import {
   resolveBlockStyleSource,
   resolveResponsiveStyles,
+  resolveResponsiveVisibility,
 } from '@/editor/rendering/style-resolver';
 import { getBlockStyleCapabilities } from '@/editor/styles/registry/css-property-registry';
 import { resolveClassStylesForBlock } from '@/editor/styles/classes/style-class-engine';
 import {
   copyBlockStylesToClipboard,
+  getClipboardStylesMeta,
   hasClipboardStyles,
   resolveClipboardStylesForTarget,
 } from '@/editor/canvas/clipboard/block-clipboard';
+import {
+  getBreakpointWidthRangeLabel,
+  isBaseBreakpointId,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
+import { BASE_BREAKPOINT_ID } from '@/editor/responsive/types/responsive-types';
+import { BreakpointComparisonModal } from '@/editor/inspector/responsive/override-inspector/breakpoint-comparison-modal';
+import { ResponsiveVisibilityManager } from '@/editor/inspector/responsive/override-inspector/visibility-manager';
+import { ResponsiveLayoutPresetsPanel } from '@/editor/inspector/responsive/responsive-layout/responsive-layout-presets-panel';
 import { SchemaInspector } from '@/editor/inspector/schema-inspector';
-import { InspectorCheckboxField } from '@/editor/inspector/field-controls';
 import {
   ColorTokenControl,
   CssUnitField,
@@ -69,7 +82,13 @@ import type {
   StyleSourceInfo,
 } from '@/editor/styles/types/style-types';
 import type { StylePatchInput } from '@/editor/inspector/style/types';
-import type { AnimationType, ComponentStyle, EditorComponent, HoverEffectType } from '@/lib/editor-types';
+import type {
+  AnimationType,
+  ComponentStyle,
+  EditorComponent,
+  HoverEffectType,
+  PreviewDevice,
+} from '@/lib/editor-types';
 
 type TopSubTab = 'style' | 'content' | 'motion' | 'settings';
 
@@ -143,16 +162,32 @@ export function StyleInspector() {
   const selectedIds = useSelectedIds();
   const activeBlocks = useActiveBlocks();
   const blockIndex = useEditorSelector((s) => s.document.blockIndex);
-  const device = useEditorDevice();
+  const activeBreakpointId = useActiveBreakpointId();
+  const breakpoints = useProjectBreakpoints();
+  const viewport = useCanvasViewport();
   const activeStylePseudoState = useActiveStylePseudoState();
   const activeStyleClassId = useActiveStyleClassId();
   const selectedBlockRect = useSelectedBlockRect();
   const pseudoState = activeStylePseudoState;
   const actions = useEditorActions();
 
+  const activeBreakpoint = useMemo(
+    () => breakpoints.find((bp) => bp.id === activeBreakpointId),
+    [activeBreakpointId, breakpoints]
+  );
+  const breakpointLabel = isBaseBreakpointId(activeBreakpointId)
+    ? 'Desktop (Base)'
+    : activeBreakpoint?.name || activeBreakpointId;
+  const device: PreviewDevice =
+    activeBreakpointId === 'mobile' || activeBreakpointId === 'tablet'
+      ? activeBreakpointId
+      : 'desktop';
+
   const [subTab, setSubTab] = useState<TopSubTab>('style');
   const [searchQuery, setSearchQuery] = useState('');
   const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [confirmResetBp, setConfirmResetBp] = useState(false);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     classes: true,
     layout: true,
@@ -179,23 +214,31 @@ export function StyleInspector() {
       .map((id) => blockIndex.get(id))
       .filter((b): b is EditorComponent => Boolean(b));
     const allLocked = selectedBlocks.length > 0 && selectedBlocks.every((b) => isBlockLocked(b));
-    const anyHidden = selectedBlocks.some((b) =>
-      device === 'mobile' ? b.hiddenOnMobile : device === 'tablet' ? b.hiddenOnTablet : b.hiddenOnDesktop
+    const anyHidden = selectedBlocks.some(
+      (b) => !resolveResponsiveVisibility(b, activeBreakpointId, project).visible
     );
 
     const sharedValue = (key: string): string => {
       if (!selectedBlocks.length) return '';
-      const first = String((resolveResponsiveStyles(selectedBlocks[0], device, project) as StyleRecord)[key] ?? '');
+      const first = String(
+        (resolveResponsiveStyles(selectedBlocks[0], activeBreakpointId, project, pseudoState) as StyleRecord)[key] ?? ''
+      );
       const same = selectedBlocks.every(
-        (b) => String((resolveResponsiveStyles(b, device, project) as StyleRecord)[key] ?? '') === first
+        (b) =>
+          String((resolveResponsiveStyles(b, activeBreakpointId, project, pseudoState) as StyleRecord)[key] ?? '') ===
+          first
       );
       return same ? first : '';
     };
     const isMixed = (key: string): boolean => {
       if (selectedBlocks.length <= 1) return false;
-      const first = String((resolveResponsiveStyles(selectedBlocks[0], device, project) as StyleRecord)[key] ?? '');
+      const first = String(
+        (resolveResponsiveStyles(selectedBlocks[0], activeBreakpointId, project, pseudoState) as StyleRecord)[key] ?? ''
+      );
       return selectedBlocks.some(
-        (b) => String((resolveResponsiveStyles(b, device, project) as StyleRecord)[key] ?? '') !== first
+        (b) =>
+          String((resolveResponsiveStyles(b, activeBreakpointId, project, pseudoState) as StyleRecord)[key] ?? '') !==
+          first
       );
     };
     const mixedSource = (key: string): StyleSourceInfo | undefined =>
@@ -212,7 +255,12 @@ export function StyleInspector() {
         : undefined;
 
     const applyBatch = (patch: StylePatchInput) => {
-      actions.updateBlocksStylesBatch(selectedIds, patch as ComponentStyle, device, pseudoState);
+      actions.updateBlocksStylesBatch(
+        selectedIds,
+        patch as ComponentStyle,
+        activeBreakpointId,
+        pseudoState
+      );
     };
 
     const classes = project.styleClasses || [];
@@ -222,7 +270,9 @@ export function StyleInspector() {
         <div className="flex items-center justify-between border-b border-rule px-3.5 py-2.5">
           <div>
             <span className="text-[13px] font-medium text-ink">{selectedBlocks.length} elements selected</span>
-            <p className="text-[11px] text-subtle">Multi-selection ({device.toUpperCase()})</p>
+            <p className="text-[11px] text-subtle">
+              Multi-selection ({breakpointLabel} - {viewport.viewportWidth}px)
+            </p>
           </div>
           <button
             type="button"
@@ -258,16 +308,35 @@ export function StyleInspector() {
           </button>
           <button
             type="button"
-            onClick={() => actions.setBlocksHiddenOnDevice(selectedIds, device, !anyHidden)}
+            onClick={() =>
+              actions.setBlocksResponsiveVisibility(
+                selectedIds,
+                activeBreakpointId,
+                anyHidden ? 'visible' : 'hidden'
+              )
+            }
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2 text-[12px] text-ink hover:bg-raised"
           >
             {anyHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-            {anyHidden ? `Show (${device})` : `Hide (${device})`}
+            {anyHidden ? `Show (${breakpointLabel})` : `Hide (${breakpointLabel})`}
           </button>
         </div>
 
         <div className="space-y-3 border-b border-rule px-3.5 py-3">
-          <div className="text-[11px] font-medium text-ink">Batch Style ({device.toUpperCase()})</div>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-ink">
+              Batch Style ({breakpointLabel})
+            </span>
+            {!isBaseBreakpointId(activeBreakpointId) && (
+              <button
+                type="button"
+                onClick={() => actions.resetBlockBreakpointOverrides(selectedIds, activeBreakpointId)}
+                className="text-[10px] text-amber-700 hover:underline"
+              >
+                Reset Overrides
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <CssUnitField
               label="Width"
@@ -421,8 +490,13 @@ export function StyleInspector() {
           <div className="mb-2 text-[11px] font-medium text-ink">Project Design Tokens</div>
           <DesignTokensSection
             project={project}
+            activeBreakpointId={activeBreakpointId}
+            activeBreakpointLabel={breakpointLabel}
             onCreateToken={(n, cat, v) => actions.createDesignToken(n, cat, v)}
             onUpdateToken={(id, p) => actions.updateDesignToken(id, p)}
+            onUpdateTokenResponsive={(id, bpId, val) =>
+              actions.updateDesignTokenResponsiveValue(id, bpId, val)
+            }
             onDeleteToken={(id, mode) => actions.deleteDesignToken(id, mode)}
           />
         </div>
@@ -441,15 +515,16 @@ export function StyleInspector() {
     ? resolveClassStylesForBlock(
         { ...block, classNames: [editingClass.id] },
         new Map([[editingClass.id, editingClass]]),
-        device,
-        pseudoState === 'normal' ? undefined : pseudoState
+        activeBreakpointId,
+        pseudoState === 'normal' ? undefined : pseudoState,
+        project
       )
-    : (resolveResponsiveStyles(block, device, project, pseudoState) as StyleRecord);
+    : (resolveResponsiveStyles(block, activeBreakpointId, project, pseudoState) as StyleRecord);
 
   const parentId = findParentBlockId(activeBlocks, block.id);
   const parentBlock = parentId ? blockIndex.get(parentId) : undefined;
   const parentStyles = parentBlock
-    ? (resolveResponsiveStyles(parentBlock, device, project) as StyleRecord)
+    ? (resolveResponsiveStyles(parentBlock, activeBreakpointId, project) as StyleRecord)
     : undefined;
   const parentDisplay = parentBlock
     ? String(
@@ -471,9 +546,14 @@ export function StyleInspector() {
 
   const handleStyleChange = (patch: StylePatchInput) => {
     if (editingClass) {
-      actions.updateStyleClassStyles(editingClass.id, patch as ComponentStyle, device, pseudoState);
+      actions.updateStyleClassStyles(
+        editingClass.id,
+        patch as ComponentStyle,
+        activeBreakpointId,
+        pseudoState
+      );
     } else {
-      actions.updateBlockStyles(block.id, patch as ComponentStyle, device, pseudoState);
+      actions.updateBlockStyles(block.id, patch as ComponentStyle, activeBreakpointId, pseudoState);
     }
   };
 
@@ -481,7 +561,7 @@ export function StyleInspector() {
     actions.beginTransaction();
     actions.setLiveStylePreview({
       blockId: block.id,
-      device,
+      device: activeBreakpointId,
       pseudoState,
       classId: editingClass?.id,
       stylePatch: patch as Record<string, string | number>,
@@ -491,9 +571,14 @@ export function StyleInspector() {
   const handleCommitPreview = (patch: StylePatchInput) => {
     actions.setLiveStylePreview(null);
     if (editingClass) {
-      actions.updateStyleClassStyles(editingClass.id, patch as ComponentStyle, device, pseudoState);
+      actions.updateStyleClassStyles(
+        editingClass.id,
+        patch as ComponentStyle,
+        activeBreakpointId,
+        pseudoState
+      );
     } else {
-      actions.updateBlockStyles(block.id, patch as ComponentStyle, device, pseudoState);
+      actions.updateBlockStyles(block.id, patch as ComponentStyle, activeBreakpointId, pseudoState);
     }
     actions.commitTransaction();
   };
@@ -508,12 +593,15 @@ export function StyleInspector() {
   };
 
   const getSource = (propKey: string, themeDefault?: string | number): StyleSourceInfo =>
-    resolveBlockStyleSource(block, propKey, device, project, pseudoState, themeDefault);
+    resolveBlockStyleSource(block, propKey, activeBreakpointId, project, pseudoState, themeDefault);
 
   const sectionProps = {
     block,
     styles: activeStyles,
     device,
+    breakpointId: activeBreakpointId,
+    breakpointLabel,
+    viewportWidth: viewport.viewportWidth,
     pseudoState,
     parentDisplay,
     capabilities,
@@ -526,6 +614,8 @@ export function StyleInspector() {
     onCancelPreview: handleCancelPreview,
     onResetKey: handleResetKey,
     onOpenMedia: actions.openMediaLibrary,
+    onUpdateResponsiveMedia: (entry: Parameters<typeof actions.updateBlockResponsiveMedia>[2]) =>
+      actions.updateBlockResponsiveMedia(block.id, activeBreakpointId, entry),
   };
 
   const matchingSections = searchQuery.trim()
@@ -554,6 +644,19 @@ export function StyleInspector() {
   };
 
   const canPasteStyles = hasClipboardStyles();
+  const clipboardMeta = getClipboardStylesMeta();
+  const breakpointOverrideCount = useMemo(() => {
+    if (editingClass) {
+      return isBaseBreakpointId(activeBreakpointId)
+        ? 0
+        : Object.keys(editingClass.responsive?.[activeBreakpointId] || {}).length;
+    }
+    const raw =
+      activeBreakpointId === BASE_BREAKPOINT_ID
+        ? block.styles
+        : block.responsiveStyles?.[activeBreakpointId];
+    return Object.keys((raw as Record<string, unknown>) || {}).length;
+  }, [activeBreakpointId, block.responsiveStyles, block.styles, editingClass]);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -566,14 +669,22 @@ export function StyleInspector() {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            title="Copy block styles"
-            onClick={() => {
+            title="Copy breakpoint overrides (or Alt+Click for resolved styles)"
+            onClick={(e) => {
+              const mode = e.altKey ? 'resolved' : 'overrides';
               copyBlockStylesToClipboard(block, {
                 project,
-                sourceStylesOverride: activeStyles as ComponentStyle,
+                breakpointId: activeBreakpointId,
+                copyMode: mode,
+                pseudoState,
+                sourceStylesOverride: mode === 'resolved' ? (activeStyles as ComponentStyle) : undefined,
                 includeClasses: true,
               });
-              setPasteFeedback('Copied styles');
+              setPasteFeedback(
+                mode === 'resolved'
+                  ? `Copied resolved (${breakpointLabel})`
+                  : `Copied ${breakpointLabel} overrides`
+              );
               window.setTimeout(() => setPasteFeedback(null), 1800);
             }}
             className="rounded border border-line p-1 text-subtle hover:text-ink"
@@ -582,19 +693,25 @@ export function StyleInspector() {
           </button>
           <button
             type="button"
-            title="Paste compatible styles"
+            title={
+              clipboardMeta
+                ? `Paste styles from ${clipboardMeta.breakpointId || 'base'} into ${breakpointLabel}`
+                : 'Paste compatible styles'
+            }
             disabled={!canPasteStyles || locked}
             onClick={() => {
               const res = resolveClipboardStylesForTarget(block.type, project);
               if (!res) return;
               actions.beginTransaction();
-              actions.updateBlockStyles(block.id, res.patch, device, pseudoState);
+              actions.updateBlockStyles(block.id, res.patch, activeBreakpointId, pseudoState);
               if (res.classNames?.length) {
                 actions.setBlockClassNames(block.id, res.classNames);
               }
               actions.commitTransaction();
               setPasteFeedback(
-                res.skipped.length ? `Pasted (${res.skipped.length} skipped)` : 'Styles pasted'
+                res.skipped.length
+                  ? `Pasted into ${breakpointLabel} (${res.skipped.length} skipped)`
+                  : `Pasted into ${breakpointLabel}`
               );
               window.setTimeout(() => setPasteFeedback(null), 2200);
             }}
@@ -610,9 +727,63 @@ export function StyleInspector() {
           >
             {selfLocked ? 'Unlock' : 'Lock'}
           </button>
-          <span className="rounded bg-soft px-1.5 py-0.5 text-[10px] font-medium text-brand">
-            {device.toUpperCase()}
+          <span
+            title={getBreakpointWidthRangeLabel(activeBreakpointId, project)}
+            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+              isBaseBreakpointId(activeBreakpointId)
+                ? 'bg-soft text-brand'
+                : 'bg-amber-100 text-amber-900'
+            }`}
+          >
+            {breakpointLabel}
           </span>
+        </div>
+      </div>
+
+      {/* Responsive Context Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-rule bg-raised/40 px-3.5 py-1.5 text-[10px]">
+        <div className="flex items-center gap-1.5 text-subtle">
+          <span className="font-mono text-ink">
+            {viewport.viewportWidth}x{viewport.viewportHeight}px
+          </span>
+          <span>({getBreakpointWidthRangeLabel(activeBreakpointId, project)})</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setCompareOpen(true)}
+            className="inline-flex items-center gap-1 rounded border border-line bg-surface px-1.5 py-0.5 text-ink hover:border-brand"
+          >
+            <Layers className="h-2.5 w-2.5" />
+            Compare
+          </button>
+          {!isBaseBreakpointId(activeBreakpointId) && breakpointOverrideCount > 0 && !locked && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!confirmResetBp) {
+                  setConfirmResetBp(true);
+                  window.setTimeout(() => setConfirmResetBp(false), 3000);
+                  return;
+                }
+                setConfirmResetBp(false);
+                if (editingClass) {
+                  actions.resetStyleClassBreakpointOverrides(editingClass.id, activeBreakpointId);
+                } else {
+                  actions.resetBlockBreakpointOverrides([block.id], activeBreakpointId);
+                }
+              }}
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${
+                confirmResetBp
+                  ? 'border-red-300 bg-red-50 font-medium text-red-700'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+              title={`Reset ${breakpointOverrideCount} overrides for ${breakpointLabel}`}
+            >
+              <RotateCcw className="h-2.5 w-2.5" />
+              {confirmResetBp ? 'Confirm Reset' : `Reset (${breakpointOverrideCount})`}
+            </button>
+          )}
         </div>
       </div>
 
@@ -674,7 +845,7 @@ export function StyleInspector() {
               ) : (
                 <div className="flex items-center justify-between text-[10px] text-subtle">
                   <span>
-                    Target: <strong className="text-ink">Local ({device})</strong>
+                    Target: <strong className="text-ink">Local ({breakpointLabel})</strong>
                   </span>
                   {pseudoState !== 'normal' && (
                     <button
@@ -788,7 +959,16 @@ export function StyleInspector() {
                 open={isSectionOpen('layout')}
                 onToggle={() => toggleSection('layout')}
               >
-                <LayoutSection {...sectionProps} />
+                <div className="space-y-3">
+                  <LayoutSection {...sectionProps} />
+                  <ResponsiveLayoutPresetsPanel
+                    project={project}
+                    block={block}
+                    onApplyPreset={(presetId) =>
+                      actions.applyResponsiveLayoutPreset(block.id, presetId)
+                    }
+                  />
+                </div>
               </CollapsibleSection>
             )}
 
@@ -892,8 +1072,13 @@ export function StyleInspector() {
               >
                 <DesignTokensSection
                   project={project}
+                  activeBreakpointId={activeBreakpointId}
+                  activeBreakpointLabel={breakpointLabel}
                   onCreateToken={(n, cat, v) => actions.createDesignToken(n, cat, v)}
                   onUpdateToken={(id, p) => actions.updateDesignToken(id, p)}
+                  onUpdateTokenResponsive={(id, bpId, val) =>
+                    actions.updateDesignTokenResponsiveValue(id, bpId, val)
+                  }
                   onDeleteToken={(id, mode) => actions.deleteDesignToken(id, mode)}
                 />
               </CollapsibleSection>
@@ -920,30 +1105,26 @@ export function StyleInspector() {
               {...sectionProps}
               onUpdateLegacyAnimation={setLegacyAnim}
               onUpdateCssAnimation={(spec) => actions.updateBlockCssAnimation(block.id, spec)}
+              onUpdateResponsiveAnimation={(override) =>
+                actions.updateBlockResponsiveAnimation(block.id, activeBreakpointId, override)
+              }
             />
           </div>
         )}
 
         {subTab === 'settings' && (
           <div className="space-y-3 p-3.5">
-            <div className="space-y-2">
-              <div className="text-[11px] font-medium text-ink">Responsive Visibility</div>
-              <InspectorCheckboxField
-                label="Hide on Desktop"
-                checked={!!block.hiddenOnDesktop}
-                onChange={(checked) => actions.updateBlock(block.id, { hiddenOnDesktop: checked })}
-              />
-              <InspectorCheckboxField
-                label="Hide on Tablet"
-                checked={!!block.hiddenOnTablet}
-                onChange={(checked) => actions.updateBlock(block.id, { hiddenOnTablet: checked })}
-              />
-              <InspectorCheckboxField
-                label="Hide on Mobile"
-                checked={!!block.hiddenOnMobile}
-                onChange={(checked) => actions.updateBlock(block.id, { hiddenOnMobile: checked })}
-              />
-            </div>
+            <ResponsiveVisibilityManager
+              project={project}
+              activeBlocks={activeBlocks}
+              blocks={[block]}
+              activeBreakpointId={activeBreakpointId}
+              locked={locked}
+              onSetVisibility={(bpId, state) =>
+                actions.setBlocksResponsiveVisibility([block.id], bpId, state)
+              }
+              onSelectBreakpoint={(bpId) => actions.selectBreakpointTarget(bpId)}
+            />
 
             <div className="space-y-1.5 border-t border-rule pt-3">
               <div className="text-[11px] font-medium text-ink">Element Metadata</div>
@@ -956,6 +1137,19 @@ export function StyleInspector() {
           </div>
         )}
       </div>
+
+      <BreakpointComparisonModal
+        open={compareOpen}
+        onOpenChange={setCompareOpen}
+        project={project}
+        block={block}
+        activeBreakpointId={activeBreakpointId}
+        pseudoState={pseudoState}
+        onNavigateBreakpoint={(bpId) => actions.selectBreakpointTarget(bpId)}
+        onResetPropertyAtBreakpoint={(propKey, bpId) =>
+          actions.updateBlockStyles(block.id, { [propKey]: '' } as ComponentStyle, bpId, pseudoState)
+        }
+      />
     </div>
   );
 }
