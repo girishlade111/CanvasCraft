@@ -63,6 +63,7 @@ export default function EditorHeader() {
     canUndo,
     canRedo,
     saveState,
+    saveError,
     publishSite,
     updateProject,
     peers,
@@ -167,8 +168,18 @@ export default function EditorHeader() {
       </div>
 
       <div className="flex items-center gap-1.5">
-        <span className="hidden text-[11px] text-subtle xl:inline">
-          {saveState === 'saving' ? 'Saving...' : 'Saved (IDB)'}
+        <span
+          className={`hidden text-[11px] xl:inline ${saveState === 'error' ? 'text-red-600' : 'text-subtle'}`}
+          role="status"
+          title={saveState === 'error' ? saveError ?? 'Autosave failed.' : undefined}
+        >
+          {saveState === 'saving'
+            ? 'Saving...'
+            : saveState === 'unsaved'
+              ? 'Unsaved changes'
+              : saveState === 'error'
+                ? 'Save failed'
+                : 'Saved (IDB)'}
         </span>
 
         {peers.length > 0 && (
