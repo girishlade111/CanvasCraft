@@ -13,6 +13,8 @@ import {
 import { isEditableEventTarget, matchShortcutAction } from '@/editor/canvas/shortcuts/shortcut-registry';
 import type { DragSourcePayload } from '@/editor/canvas/drag-drop/drop-target-engine';
 import type { InteractivePseudoState, StylePseudoState, StyleRecord } from '@/editor/styles/types/style-types';
+import { isBaseBreakpointId } from '@/editor/responsive/breakpoints/breakpoint-engine';
+import { scanRenderedResponsiveDiagnostics } from '@/editor/responsive/diagnostics/responsive-diagnostics';
 import { CanvasSurface } from './canvas-surface';
 
 class CanvasRuntimeErrorBoundary extends React.Component<
@@ -43,7 +45,7 @@ class CanvasRuntimeErrorBoundary extends React.Component<
 
 interface PreviewStyleOverride {
   blockId: string;
-  device: PreviewDevice;
+  device: string;
   pseudoState?: StylePseudoState;
   classId?: string;
   stylePatch: Record<string, string | number>;
@@ -63,6 +65,8 @@ export function CanvasRuntime() {
   const [activeVariant, setActiveVariant] = useState<'A' | 'B'>('A');
   const [activeLang, setActiveLang] = useState<string>('en');
   const [device, setDevice] = useState<PreviewDevice>('desktop');
+  const [breakpointId, setBreakpointId] = useState<string>('desktop');
+  const [useMediaQueries, setUseMediaQueries] = useState<boolean>(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [interactionDisabled, setInteractionDisabled] = useState(false);
@@ -75,6 +79,7 @@ export function CanvasRuntime() {
   const sessionRef = useRef<string>('');
   const projectRef = useRef<SiteProject | null>(null);
   projectRef.current = project;
+  const activeBlocksRef = useRef<EditorComponent[]>([]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -114,6 +119,7 @@ export function CanvasRuntime() {
       switch (msg.type) {
         case 'INITIALIZE_RUNTIME':
           setDevice(msg.device);
+          setBreakpointId(msg.breakpointId ?? msg.device);
           postToEditor({ type: 'RUNTIME_READY' });
           return;
 
@@ -135,6 +141,7 @@ export function CanvasRuntime() {
           setActiveVariant(msg.activeVariant);
           setActiveLang(msg.activeLang);
           setDevice(msg.device);
+          if (msg.breakpointId) setBreakpointId(msg.breakpointId);
           setSelectedId(msg.selectedId);
           setSelectedIds(msg.selectedIds ?? (msg.selectedId ? [msg.selectedId] : []));
           return;
@@ -149,7 +156,47 @@ export function CanvasRuntime() {
 
         case 'UPDATE_DEVICE':
           setDevice(msg.device);
+          setBreakpointId(msg.breakpointId ?? msg.device);
           return;
+
+        case 'UPDATE_VIEWPORT':
+          if (projectRef.current?.id !== msg.projectId) return;
+          setBreakpointId(msg.breakpointId);
+          return;
+
+        case 'UPDATE_BREAKPOINT_CONTEXT':
+          if (projectRef.current?.id !== msg.projectId) return;
+          setBreakpointId(msg.breakpointId);
+          if (msg.useMediaQueries !== undefined) {
+            setUseMediaQueries(msg.useMediaQueries);
+          }
+          return;
+
+        case 'REQUEST_RESPONSIVE_DIAGNOSTICS': {
+          if (projectRef.current?.id !== msg.projectId || !rootRef.current) return;
+          const report = scanRenderedResponsiveDiagnostics({
+            doc: document,
+            rootEl: rootRef.current,
+            project: projectRef.current,
+            blocks: activeBlocksRef.current,
+            breakpointId: msg.breakpointId,
+            viewportWidth: msg.viewportWidth,
+            viewportHeight: msg.viewportHeight,
+          });
+          postToEditor({
+            type: 'RESPONSIVE_DIAGNOSTICS_RESULT',
+            projectId: msg.projectId,
+            viewportWidth: report.viewportWidth,
+            viewportHeight: report.viewportHeight,
+            breakpointId: report.breakpointId,
+            breakpointName: report.breakpointName,
+            documentScrollWidth: report.documentScrollWidth,
+            documentClientWidth: report.documentClientWidth,
+            hasGlobalOverflow: report.hasGlobalOverflow,
+            diagnostics: report.diagnostics,
+          });
+          return;
+        }
 
         case 'UPDATE_SELECTION':
           setSelectedId(msg.selectedId);
@@ -258,7 +305,7 @@ export function CanvasRuntime() {
     const ro = new ResizeObserver(notifyHeight);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [sessionId, project, device, previewOverride, postToEditor]);
+  }, [sessionId, project, device, breakpointId, previewOverride, postToEditor]);
 
   const activePage = useMemo(
     () => (project ? findPage(project, project.activePageId) : null),
@@ -273,7 +320,7 @@ export function CanvasRuntime() {
         if (cls.id !== previewOverride.classId) return cls;
         const ps = previewOverride.pseudoState || 'normal';
         if (ps === 'normal') {
-          if (previewOverride.device === 'desktop') {
+          if (isBaseBreakpointId(previewOverride.device)) {
             return { ...cls, styles: { ...cls.styles, ...previewOverride.stylePatch } };
           }
           return {
@@ -288,11 +335,23 @@ export function CanvasRuntime() {
           };
         }
         const st = ps as InteractivePseudoState;
+        if (isBaseBreakpointId(previewOverride.device)) {
+          return {
+            ...cls,
+            states: {
+              ...(cls.states || {}),
+              [st]: { ...(cls.states?.[st] || {}), ...previewOverride.stylePatch },
+            },
+          };
+        }
         return {
           ...cls,
-          states: {
-            ...(cls.states || {}),
-            [st]: { ...(cls.states?.[st] || {}), ...previewOverride.stylePatch },
+          responsiveStates: {
+            ...(cls.responsiveStates || {}),
+            [previewOverride.device]: {
+              ...(cls.responsiveStates?.[previewOverride.device] || {}),
+              [st]: { ...(cls.responsiveStates?.[previewOverride.device]?.[st] || {}), ...previewOverride.stylePatch },
+            },
           },
         };
       }),
@@ -310,7 +369,7 @@ export function CanvasRuntime() {
           if (ps !== 'normal') {
             const st = ps as InteractivePseudoState;
             const prevStates = item.stateStyles || {};
-            if (previewOverride.device === 'desktop') {
+            if (isBaseBreakpointId(previewOverride.device)) {
               return {
                 ...item,
                 stateStyles: {
@@ -319,19 +378,22 @@ export function CanvasRuntime() {
                 },
               };
             }
-            const devStates = prevStates[previewOverride.device] || {};
+            const devStates = prevStates.responsive?.[previewOverride.device] || {};
             return {
               ...item,
               stateStyles: {
                 ...prevStates,
-                [previewOverride.device]: {
-                  ...devStates,
-                  [st]: { ...(devStates[st] || {}), ...previewOverride.stylePatch } as StyleRecord,
+                responsive: {
+                  ...(prevStates.responsive || {}),
+                  [previewOverride.device]: {
+                    ...devStates,
+                    [st]: { ...(devStates[st] || {}), ...previewOverride.stylePatch } as StyleRecord,
+                  },
                 },
               },
             };
           }
-          if (previewOverride.device === 'desktop') {
+          if (isBaseBreakpointId(previewOverride.device)) {
             return { ...item, styles: { ...item.styles, ...previewOverride.stylePatch } };
           }
           const resp = item.responsive || {};
@@ -353,6 +415,8 @@ export function CanvasRuntime() {
       });
     return patchTree(base);
   }, [effectiveProject, activeVariant, previewOverride]);
+
+  activeBlocksRef.current = activeBlocks;
 
   const handleStageMeasure = useCallback(
     (stageWidth: number, stageHeight: number, rects: Record<string, { left: number; top: number; right: number; bottom: number; width: number; height: number }>) => {
@@ -402,6 +466,8 @@ export function CanvasRuntime() {
           activeVariant={activeVariant}
           activeLang={activeLang}
           device={device}
+          breakpointId={breakpointId}
+          useMediaQueries={useMediaQueries}
           selectedId={selectedId}
           selectedIds={selectedIds}
           forcedPseudoState={forcedPseudoState}

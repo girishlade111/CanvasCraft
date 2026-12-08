@@ -1,4 +1,4 @@
-import type { BlockType, EditorComponent } from '@/lib/editor-types';
+import type { BlockType, EditorComponent, SiteProject } from '@/lib/editor-types';
 import {
   findBlock,
   getNodeDepth,
@@ -10,6 +10,7 @@ import {
 import type { Point, Rect } from '@/editor/canvas/geometry/canvas-geometry';
 import { pointInRect } from '@/editor/canvas/geometry/canvas-geometry';
 import { isBlockOrAncestorLocked } from '@/editor/canvas/selection/selection-engine';
+import { resolveResponsiveStyles } from '@/editor/rendering/style-resolver';
 
 export type DragSourcePayload =
   | { kind: 'new'; blockType: BlockType }
@@ -29,9 +30,13 @@ export interface DropTargetDescriptor {
   reason?: string;
 }
 
-function getContainerLayoutOrientation(container: EditorComponent | null): 'horizontal' | 'vertical' {
+function getContainerLayoutOrientation(
+  container: EditorComponent | null,
+  breakpointId = 'desktop',
+  project?: SiteProject | null
+): 'horizontal' | 'vertical' {
   if (!container) return 'vertical';
-  const s = container.styles || {};
+  const s = resolveResponsiveStyles(container, breakpointId, project);
   const disp = String(s.display || '');
   if (disp === 'grid' || disp === 'inline-grid') return 'horizontal';
   if (disp === 'flex' || disp === 'inline-flex') {
@@ -112,8 +117,19 @@ export function resolveDropTarget(opts: {
   stageBounds?: Rect | null;
   dragSource: DragSourcePayload;
   forceInsideContainerId?: string;
+  breakpointId?: string;
+  project?: SiteProject | null;
 }): DropTargetDescriptor {
-  const { pointer, blocks, rectsById, stageBounds, dragSource, forceInsideContainerId } = opts;
+  const {
+    pointer,
+    blocks,
+    rectsById,
+    stageBounds,
+    dragSource,
+    forceInsideContainerId,
+    breakpointId = 'desktop',
+    project,
+  } = opts;
 
   if (dragSource.kind === 'existing' && isBlockOrAncestorLocked(blocks, dragSource.blockId)) {
     return {
@@ -150,7 +166,7 @@ export function resolveDropTarget(opts: {
     parentBlock: EditorComponent | null
   ): DropTargetDescriptor => {
     const parentId = parentBlock?.id;
-    const orientation = getContainerLayoutOrientation(parentBlock);
+    const orientation = getContainerLayoutOrientation(parentBlock, breakpointId, project);
     const parentRect = parentId ? rectsById[parentId] : stageBounds ?? undefined;
 
     if (list.length === 0) {

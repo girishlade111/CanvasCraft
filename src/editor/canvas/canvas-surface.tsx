@@ -37,6 +37,8 @@ export interface CanvasSurfaceProps {
   activeVariant: 'A' | 'B';
   activeLang: string;
   device: PreviewDevice;
+  breakpointId?: string;
+  useMediaQueries?: boolean;
   selectedId: string | null;
   selectedIds?: string[];
   onSelectBlock: (id: string | null, modifiers?: SelectionModifiers) => void;
@@ -98,6 +100,8 @@ export function CanvasSurface({
   activeVariant,
   activeLang,
   device,
+  breakpointId,
+  useMediaQueries = false,
   selectedId,
   selectedIds = [],
   onSelectBlock,
@@ -119,6 +123,7 @@ export function CanvasSurface({
   onPointerDownEmpty,
   onStageMeasure,
 }: CanvasSurfaceProps) {
+  const activeBpId = breakpointId ?? device;
   const [dragOver, setDragOver] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const lastHoveredRef = useRef<string | null>(null);
@@ -138,7 +143,7 @@ export function CanvasSurface({
 
   useEffect(() => {
     scheduleMeasure();
-  }, [activeBlocks, activeLang, activeVariant, device, project, scheduleMeasure]);
+  }, [activeBlocks, activeBpId, activeLang, activeVariant, device, project, scheduleMeasure]);
 
   useEffect(() => {
     if (!onStageMeasure || !stageRef.current || typeof ResizeObserver === 'undefined') return;
@@ -244,11 +249,13 @@ export function CanvasSurface({
           rectsById: measured.rects,
           stageBounds,
           dragSource: source,
+          breakpointId: activeBpId,
+          project,
         });
         onDropTargetChange(target, clientX, clientY);
       });
     },
-    [activeBlocks, interactionDisabled, onDropTargetChange, resolveCurrentDragSource, toStagePoint, zoomScale]
+    [activeBlocks, activeBpId, interactionDisabled, onDropTargetChange, project, resolveCurrentDragSource, toStagePoint, zoomScale]
   );
 
   const handleStageDrop = useCallback(
@@ -277,6 +284,8 @@ export function CanvasSurface({
         rectsById: measured.rects,
         stageBounds,
         dragSource: source,
+        breakpointId: activeBpId,
+        project,
       });
 
       if (!target.valid) return;
@@ -288,10 +297,12 @@ export function CanvasSurface({
     },
     [
       activeBlocks,
+      activeBpId,
       interactionDisabled,
       onDropTargetChange,
       onInsertBlock,
       onMoveBlock,
+      project,
       resolveCurrentDragSource,
       toStagePoint,
       zoomScale,
@@ -349,6 +360,8 @@ export function CanvasSurface({
           scopeSelector=".cc-site-root"
           includeForcedStates
           activeDevice={device}
+          activeBreakpointId={activeBpId}
+          useMediaQueries={useMediaQueries}
           inlineFallback={inlineFallback}
         />
         {showFrameMeta && (
@@ -380,7 +393,7 @@ export function CanvasSurface({
             }}
           >
             {activeBlocks.map((block, index) => {
-              const hiddenForDevice = isBlockHiddenOnDevice(block, device);
+              const hiddenForDevice = isBlockHiddenOnDevice(block, activeBpId, project);
               const isSelected = selectedId === block.id || selectedIds.includes(block.id);
               const isLocked = isBlockOrAncestorLocked(activeBlocks, block.id);
               const canDrag = !isLocked && !interactionDisabled;
@@ -525,6 +538,8 @@ export function CanvasSurface({
                       theme={project.theme}
                       project={project}
                       device={device}
+                      breakpointId={activeBpId}
+                      useMediaQueries={useMediaQueries}
                       lang={activeLang}
                       mode="editor"
                       selectedId={selectedId}
