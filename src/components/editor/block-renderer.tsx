@@ -44,10 +44,12 @@ function SmartLink({ item, onNavigate, className, style }: {
   );
 }
 
-export default function BlockRenderer({ block, theme, onNavigate }: {
+export default function BlockRenderer({ block, theme, onNavigate, mode = 'site' }: {
   block: EditorComponent;
   theme: SiteTheme;
   onNavigate?: (url: string) => void;
+  /** In the editor canvas, headings step down one level so the shell keeps the only h1. */
+  mode?: 'editor' | 'site';
 }) {
   const [sent, setSent] = useState(false);
   const p = block.props;
@@ -80,7 +82,9 @@ export default function BlockRenderer({ block, theme, onNavigate }: {
       return (
         <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto', display: 'grid', gap: 40, gridTemplateColumns: p.image ? '1.1fr 0.9fr' : '1fr', alignItems: 'center' }}>
           <div>
-            <h1 style={{ fontSize: 52, lineHeight: 1.05, letterSpacing: '-0.03em', fontWeight: 500, margin: 0 }}>{p.title}</h1>
+            {mode === 'editor'
+              ? <h2 style={{ fontSize: 'clamp(26px, 4.6vw, 52px)', lineHeight: 1.08, letterSpacing: '-0.03em', fontWeight: 500, margin: 0 }}>{p.title}</h2>
+              : <h1 style={{ fontSize: 'clamp(34px, 5vw, 52px)', lineHeight: 1.05, letterSpacing: '-0.03em', fontWeight: 500, margin: 0 }}>{p.title}</h1>}
             <p style={{ fontSize: 17, lineHeight: 1.55, opacity: 0.78, maxWidth: '48ch', margin: '20px 0 28px' }}>{p.subtitle}</p>
             {p.buttonLabel && (
               <a
@@ -100,8 +104,8 @@ export default function BlockRenderer({ block, theme, onNavigate }: {
       );
 
     case 'Heading': {
-      const Tag = (p.level === 'h1' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2') as 'h1' | 'h2' | 'h3';
-      const size = p.level === 'h1' ? 44 : p.level === 'h3' ? 20 : 30;
+      const Tag = (p.level === 'h1' && mode === 'site' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2') as 'h1' | 'h2' | 'h3';
+      const size = p.level === 'h1' ? 'clamp(30px, 4vw, 44px)' : p.level === 'h3' ? 20 : 30;
       return <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}><Tag style={{ fontSize: size, lineHeight: 1.15, letterSpacing: '-0.02em', fontWeight: 500, margin: 0 }}>{p.text}</Tag></div>;
     }
 
@@ -179,7 +183,7 @@ export default function BlockRenderer({ block, theme, onNavigate }: {
     case 'Testimonial':
       return (
         <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
-          <blockquote style={{ margin: 0, fontSize: 26, lineHeight: 1.35, letterSpacing: '-0.02em', maxWidth: '44ch' }}>
+          <blockquote style={{ margin: 0, fontSize: 22, lineHeight: 1.4, letterSpacing: '-0.02em', maxWidth: '44ch' }}>
             “{p.quote}”
           </blockquote>
           <p style={{ fontSize: 13, opacity: 0.7, marginTop: 20 }}>{p.author}{p.role ? ` · ${p.role}` : ''}</p>

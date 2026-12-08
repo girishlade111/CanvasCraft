@@ -90,7 +90,7 @@ function Canvas() {
                     <button type="button" aria-label="Duplicate block" onClick={(event) => { event.stopPropagation(); duplicateBlock(block.id); }} className="p-1 text-subtle hover:text-ink"><Copy className="h-3.5 w-3.5" /></button>
                     <button type="button" aria-label="Delete block" onClick={(event) => { event.stopPropagation(); removeBlock(block.id); }} className="p-1 text-subtle hover:text-negative"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
-                  <BlockRenderer block={block} theme={project.theme} />
+                  <BlockRenderer block={block} theme={project.theme} mode="editor" />
                 </div>
               </div>
             ))}

@@ -28,7 +28,7 @@ export const defaultProps: Record<BlockType, Record<string, any>> = {
     ],
   },
   Hero: {
-    title: 'Objects for everyday use',
+    title: 'Objects for daily use',
     subtitle: 'Small-batch ceramics made slowly, meant to be used every day.',
     buttonLabel: 'See the collection',
     buttonUrl: '#work',
@@ -152,7 +152,7 @@ export const starterProject = (): SiteProject => ({
     makePage('page-home', 'Home', 'index', 'North & Co. — ceramics for everyday use', 'Small-batch stoneware made to be used every day.', [
       seedBlock('seed-home-nav', 'Navbar'),
       seedBlock('seed-home-hero', 'Hero'),
-      seedBlock('seed-home-features', 'Features', { text: undefined }),
+      seedBlock('seed-home-features', 'Features'),
       seedBlock('seed-home-testimonial', 'Testimonial'),
       seedBlock('seed-home-footer', 'Footer'),
     ]),
