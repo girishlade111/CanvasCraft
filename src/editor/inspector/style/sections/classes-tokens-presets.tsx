@@ -346,7 +346,11 @@ export function StylePresetsSection({
   );
 }
 
-import { isBaseBreakpointId } from '@/editor/responsive/breakpoints/breakpoint-engine';
+import {
+  getBreakpointCascadeChain,
+  getProjectBreakpoints,
+  isBaseBreakpointId,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
 import {
   getTokenAuthoredValueForBreakpoint,
   RESPONSIVE_TOKEN_CATEGORIES,
@@ -377,6 +381,7 @@ export function DesignTokensSection({
   const [category, setCategory] = useState<DesignTokenCategory>('color');
   const [value, setValue] = useState('#1b6c80');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const cascadeChain = getBreakpointCascadeChain(getProjectBreakpoints(project), activeBreakpointId);
 
   const tokens = project.designTokens || [];
 
@@ -502,7 +507,7 @@ export function DesignTokensSection({
                           getTokenAuthoredValueForBreakpoint(
                             tok,
                             activeBreakpointId,
-                            project
+                            cascadeChain
                           ) ?? ''
                         }
                         placeholder={`Inherit (${tok.value})`}

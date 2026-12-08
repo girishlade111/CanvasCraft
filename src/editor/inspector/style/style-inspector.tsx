@@ -215,7 +215,7 @@ export function StyleInspector() {
       .filter((b): b is EditorComponent => Boolean(b));
     const allLocked = selectedBlocks.length > 0 && selectedBlocks.every((b) => isBlockLocked(b));
     const anyHidden = selectedBlocks.some(
-      (b) => !resolveResponsiveVisibility(b, activeBreakpointId, project).visible
+      (b) => resolveResponsiveVisibility(b, activeBreakpointId, project).hidden
     );
 
     const sharedValue = (key: string): string => {
@@ -330,7 +330,13 @@ export function StyleInspector() {
             {!isBaseBreakpointId(activeBreakpointId) && (
               <button
                 type="button"
-                onClick={() => actions.resetBlockBreakpointOverrides(selectedIds, activeBreakpointId)}
+                onClick={() => {
+                  actions.beginTransaction();
+                  for (const id of selectedIds) {
+                    actions.resetBlockBreakpointOverrides(id, activeBreakpointId);
+                  }
+                  actions.commitTransaction();
+                }}
                 className="text-[10px] text-amber-700 hover:underline"
               >
                 Reset Overrides
@@ -495,7 +501,7 @@ export function StyleInspector() {
             onCreateToken={(n, cat, v) => actions.createDesignToken(n, cat, v)}
             onUpdateToken={(id, p) => actions.updateDesignToken(id, p)}
             onUpdateTokenResponsive={(id, bpId, val) =>
-              actions.updateDesignTokenResponsiveValue(id, bpId, val)
+              actions.updateDesignTokenResponsiveValue(id, bpId, val ?? '')
             }
             onDeleteToken={(id, mode) => actions.deleteDesignToken(id, mode)}
           />
@@ -517,7 +523,7 @@ export function StyleInspector() {
         new Map([[editingClass.id, editingClass]]),
         activeBreakpointId,
         pseudoState === 'normal' ? undefined : pseudoState,
-        project
+        breakpoints
       )
     : (resolveResponsiveStyles(block, activeBreakpointId, project, pseudoState) as StyleRecord);
 
@@ -654,9 +660,9 @@ export function StyleInspector() {
     const raw =
       activeBreakpointId === BASE_BREAKPOINT_ID
         ? block.styles
-        : block.responsiveStyles?.[activeBreakpointId];
+        : block.responsive?.[activeBreakpointId];
     return Object.keys((raw as Record<string, unknown>) || {}).length;
-  }, [activeBreakpointId, block.responsiveStyles, block.styles, editingClass]);
+  }, [activeBreakpointId, block.responsive, block.styles, editingClass]);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -695,7 +701,7 @@ export function StyleInspector() {
             type="button"
             title={
               clipboardMeta
-                ? `Paste styles from ${clipboardMeta.breakpointId || 'base'} into ${breakpointLabel}`
+                ? `Paste styles from ${clipboardMeta.sourceBreakpointId || 'base'} into ${breakpointLabel}`
                 : 'Paste compatible styles'
             }
             disabled={!canPasteStyles || locked}
@@ -728,7 +734,7 @@ export function StyleInspector() {
             {selfLocked ? 'Unlock' : 'Lock'}
           </button>
           <span
-            title={getBreakpointWidthRangeLabel(activeBreakpointId, project)}
+            title={getBreakpointWidthRangeLabel(breakpoints, activeBreakpointId)}
             className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
               isBaseBreakpointId(activeBreakpointId)
                 ? 'bg-soft text-brand'
@@ -746,7 +752,7 @@ export function StyleInspector() {
           <span className="font-mono text-ink">
             {viewport.viewportWidth}x{viewport.viewportHeight}px
           </span>
-          <span>({getBreakpointWidthRangeLabel(activeBreakpointId, project)})</span>
+          <span>({getBreakpointWidthRangeLabel(breakpoints, activeBreakpointId)})</span>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -770,7 +776,7 @@ export function StyleInspector() {
                 if (editingClass) {
                   actions.resetStyleClassBreakpointOverrides(editingClass.id, activeBreakpointId);
                 } else {
-                  actions.resetBlockBreakpointOverrides([block.id], activeBreakpointId);
+                  actions.resetBlockBreakpointOverrides(block.id, activeBreakpointId);
                 }
               }}
               className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${
@@ -1077,7 +1083,7 @@ export function StyleInspector() {
                   onCreateToken={(n, cat, v) => actions.createDesignToken(n, cat, v)}
                   onUpdateToken={(id, p) => actions.updateDesignToken(id, p)}
                   onUpdateTokenResponsive={(id, bpId, val) =>
-                    actions.updateDesignTokenResponsiveValue(id, bpId, val)
+                    actions.updateDesignTokenResponsiveValue(id, bpId, val ?? '')
                   }
                   onDeleteToken={(id, mode) => actions.deleteDesignToken(id, mode)}
                 />
@@ -1120,9 +1126,7 @@ export function StyleInspector() {
               blocks={[block]}
               activeBreakpointId={activeBreakpointId}
               locked={locked}
-              onSetVisibility={(bpId, state) =>
-                actions.setBlocksResponsiveVisibility([block.id], bpId, state)
-              }
+              onSetVisibility={actions.setBlocksResponsiveVisibility}
               onSelectBreakpoint={(bpId) => actions.selectBreakpointTarget(bpId)}
             />
 
