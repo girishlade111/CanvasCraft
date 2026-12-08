@@ -127,3 +127,37 @@ Phase 04 generalizes CanvasCraft from 3 fixed device buckets into a dynamic, des
 3. **Resolve cascade order via `getBreakpointCascadeChain`** in `style-resolver.ts` / `css-generator.ts` rather than hardcoding `'tablet'` or `'mobile'` checks; ensure inline styles omit responsive-overridden keys when `@media` mode is active.
 4. **Gate mutations through `EditorEngineStore`** with `isTargetLocked` enforcement and atomic `commitDocument` transactions.
 5. **Verify parity across exports & isolated preview** (`src/lib/editor-export.ts`, `src/lib/nextjs-export.ts`, `/editor/preview-frame`) and add deterministic unit/regression tests in `tests/phase04-responsive-system.test.ts`.
+
+## Phase 05 — Advanced Elements & Reusable Components
+
+Phase 05 expands CanvasCraft into a modular component-driven website builder while preserving `SiteProject` version 2 backward compatibility, single-store authority in `EditorEngineStore`, and zero-overhead preview/export isolation.
+
+### Phase 05 Architecture Layers
+
+1. **Expanded Canonical Block Registry (`src/editor/registry/`, `src/editor/schemas/`, `src/editor/blocks/extended/`)**
+   - Expands registered website blocks from 37 to **115** genuine block types across Structure, Content, Navigation, Media, Interactive, Forms, Social/Trust, Business, Conversion, Utility, and Components (`ComponentInstance`, `Slot`, `Section`, `MainContent`, etc.).
+   - Every block type has typed TypeScript props (`src/lib/editor-types.ts`), Zod runtime schema validation (`extended-prop-schemas.ts`), default props/styles (`extended-definitions.ts`), modular React renderer (`src/editor/blocks/extended/`), layout-aware resize rules (`resize-capabilities.ts`), and static HTML/CSS/JS exporter (`src/editor/adapters/static-block-exporters.ts`).
+   - `BlockRegistry` provides weighted search (`blockRegistry.search`), library visibility filtering (`listVisibleInLibrary`), category metadata (`listCategories`), and container child constraints (`canContainChild`).
+
+2. **Element Library, Pre-Designed Sections, Favorites & Recent History (`src/components/editor/component-library.tsx`, `src/editor/sections/`)**
+   - Five library views: `Elements`, `Sections`, `Comps`, `Favs`, `Recent`.
+   - `SECTION_TEMPLATES` provides **52** pre-designed editable compositions across 13 categories (`Hero` through `Footers`), inserting fresh trees with collision-free block IDs (`insertSectionBlocks`).
+   - Users can save page selections as persistent `ReusableSectionTemplate` items (`project.reusableSections`) with rename, duplicate, insert, and delete actions.
+   - Favorites and Recently Used element lists persist in ephemeral `localStorage` (`cc_library_prefs_v1`) outside `SiteProject` undo history.
+
+3. **Reusable Components, Main Component Editing, Overrides, Variants, & Slots (`src/editor/components/`)**
+   - **`ComponentDefinition` (`project.componentDefinitions`)**: Stores canonical `rootTree`, `properties` (`ComponentPropertyDef`), `variants` (`ComponentVariantDef`), and extracted `slots` (`ComponentSlotDef`).
+   - **Main Component Edit Mode (`ui.editingComponentId`)**: Switches `getActiveEditorBlocks`, `buildBlockIndex`, `mapActiveEditorBlocks`, and the isolated iframe `LOAD_DOCUMENT` runtime to edit `def.rootTree` directly while edits synchronize automatically to every linked instance.
+   - **Instance Resolution (`resolveComponentInstance`)**: Merges layers deterministically: base definition node -> active variant node overrides -> exposed property bindings (instance > variant > default) -> instance node overrides -> instance root styles/classes. Non-slot nodes receive deterministic runtime IDs (`${instanceId}__${defNodeId}`), while `Slot` children stored in `slotContent[slotId]` preserve persistent IDs for direct canvas and Layers selection.
+   - **Dependency Safety & Security (`dependency-graph.ts`, `component-security.ts`)**: Enforces bounded recursion (`MAX_COMPONENT_DEPTH = 8`, `MAX_RESOLVED_NODES = 500`), blocks direct/indirect component cycles (`wouldCreateComponentCycle`), validates safe two-segment property bindings (`props.<key>`, `styles.<key>`, `visible` rejecting `__proto__`/`constructor`/`prototype`), and supports `reconcileInstanceOverrides`, `detachComponentInstanceToBlocks`, and safe deletion (`cancel` / `detach` / `remove`).
+
+4. **Global Website Components & Parity (`getEffectivePageBlocks`, `SitePanel`, Exporters)**
+   - `project.globals.globalAssignments` binds reusable components to `announcement`, `header`, `footer`, and `section` roles across all pages without duplicating blocks into `page.blocks`, honoring per-page `excludedPageIds`.
+   - Canvas, Layers, Preview, Staging, Live Site Runner, `ProjectStylesheet`, `export-adapter.ts`, `generateSite`, and `generateNextJsProject` resolve `getEffectivePageBlocks` + `expandBlockTreeForExport` consistently.
+
+### Developer Extension Examples
+
+- **Add a new Block Type**: Define props in `src/lib/editor-types.ts`, add Zod schema in `extended-prop-schemas.ts`, register definition in `extended-definitions.ts`, map React renderer in `src/editor/blocks/extended/` + `renderer-registry.tsx`, configure resize capability in `resize-capabilities.ts`, and add static HTML/JS output in `static-block-exporters.ts`.
+- **Add a Section Template**: Append a `SectionTemplate` entry using `node()` in `src/editor/sections/section-library.ts` with `previewHint` metadata and responsive container layouts.
+- **Create Component / Expose Property / Variant / Slot / Global**: Call `EditorEngineStore` actions `createComponentFromSelection`, `exposeComponentProperty` (targeting safe `props.<field>`, `styles.<field>`, or `visible`), `createComponentVariant`, `insertBlockIntoSlot`, and `assignGlobalComponent`.
+

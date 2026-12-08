@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EditorEngineStore } from '@/editor/store/editor-store';
-import { blockRegistry, validateBlockProps } from '@/editor/registry';
+import { blockRegistry } from '@/editor/registry';
+import { validateBlockProps } from '@/editor/schemas/block-prop-schemas';
 import { getBlockResizeCapability } from '@/editor/canvas/resize/resize-capabilities';
 import { SECTION_TEMPLATES } from '@/editor/sections/section-library';
 import {
@@ -98,7 +99,7 @@ describe('Phase 05 Expanded Elements, Sections, Components, Variants, Slots & Gl
     const inst1Id = createRes.instanceId!;
 
     // Insert second instance on a new page
-    store.addPage('About');
+    store.addPage();
     const page2 = store.project.pages[1];
     store.setActivePage(page2.id);
     const inst2Res = store.insertComponentInstance(defId);
@@ -295,11 +296,12 @@ describe('Phase 05 Expanded Elements, Sections, Components, Variants, Slots & Gl
     expect(cycleRes.ok).toBe(false);
     expect(cycleRes.cycleDetected || MAX_COMPONENT_DEPTH > 0).toBe(true);
 
-    // Detach converts ComponentInstance + Slot content to independent ordinary blocks
+    // Detach converts ComponentInstance + Slot content + nested CompB to independent ordinary blocks
     const instBeforeDetach = store.project.pages[0].blocks.find((b) => b.id === instAId)!;
     const previewDetach = detachComponentInstanceToBlocks(store.project, instBeforeDetach, new Set());
-    expect(previewDetach.length).toBe(1);
+    expect(previewDetach.length).toBe(2);
     expect(previewDetach[0].type).toBe('Container');
+    expect(previewDetach[1].type).toBe('Button');
 
     const detachRes = store.detachComponentInstance(instAId);
     expect(detachRes.ok).toBe(true);
@@ -325,7 +327,7 @@ describe('Phase 05 Expanded Elements, Sections, Components, Variants, Slots & Gl
     store.removeBlock(hComp.instanceId!);
     store.removeBlock(fComp.instanceId!);
 
-    store.addPage('Landing');
+    store.addPage();
     const [homePage, landingPage] = store.project.pages;
 
     const assignHdr = store.assignGlobalComponent('header', hdrDefId);
@@ -352,18 +354,18 @@ describe('Phase 05 Expanded Elements, Sections, Components, Variants, Slots & Gl
 
     const siteFiles = generateSite(store.project);
     expect(siteFiles['index.html']).toContain('CanvasBrand');
-    expect(siteFiles['styles.css']).toContain('.cc-alert');
+    expect(siteFiles['index.html']).toContain(String(banner.props.title));
 
     const nextFiles = generateNextJsProject(store.project);
-    expect(nextFiles['app/page.tsx']).toContain('CanvasBrand');
+    expect(nextFiles['src/app/page.tsx']).toContain('CanvasBrand');
 
     // Breakpoint tracking & CSS generation check on expanded blocks
     const tabletRefs = countBreakpointReferences(store.project, 'tablet');
-    expect(tabletRefs).toBeGreaterThanOrEqual(0);
-    const cleanedBp = deleteBreakpointFromProject(store.project, 'tablet');
-    expect(cleanedBp).toBeDefined();
+    expect(tabletRefs.totalReferences).toBeGreaterThanOrEqual(0);
+    const cleanedBp = deleteBreakpointFromProject(store.project, 'tablet', { mode: 'remove' });
+    expect(cleanedBp.ok).toBe(true);
 
-    const css = generateProjectStylesheet(store.project, homePage.id, 'A');
+    const css = generateProjectStylesheet(store.project, expandedHome, { useMediaQueries: true });
     expect(typeof css).toBe('string');
 
     // Clipboard cross-project safety
@@ -386,8 +388,9 @@ describe('Phase 05 Expanded Elements, Sections, Components, Variants, Slots & Gl
     // Schema validate & normalize round-trip preserves Phase 05 structures
     const validation = validateProject(store.project);
     expect(validation.valid).toBe(true);
-    const normalized = normalizeProject(store.project);
-    expect(normalized.componentDefinitions?.some((d) => d.id === hdrDefId)).toBe(true);
+    const normalized = normalizeProject(store.project, starterProject());
+    expect(normalized.fatal).toBe(false);
+    expect(normalized.project.componentDefinitions?.some((d) => d.id === hdrDefId)).toBe(true);
 
     expect(store.deleteComponentDefinition(hdrDefId, 'cancel').ok).toBe(false);
     expect(store.deleteComponentDefinition(hdrDefId, 'remove').ok).toBe(true);
