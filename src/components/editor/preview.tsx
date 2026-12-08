@@ -273,6 +273,10 @@ export default function Preview() {
               ref={setFrameRef(singleSid)}
               src={`/editor/preview-frame?session=${encodeURIComponent(singleSid)}`}
               title={`Responsive preview (${width}x${height})`}
+              onLoad={() => {
+                readySessionsRef.current.add(singleSid);
+                postSyncToSession(singleSid);
+              }}
               className="block w-full rounded-xl bg-white shadow-2xl ring-1 ring-line"
               style={{
                 width: `${width}px`,
@@ -298,6 +302,10 @@ export default function Preview() {
                   ref={setFrameRef(sid)}
                   src={`/editor/preview-frame?session=${encodeURIComponent(sid)}`}
                   title={slot.label}
+                  onLoad={() => {
+                    readySessionsRef.current.add(sid);
+                    postSyncToSession(sid);
+                  }}
                   className="block rounded-xl bg-white shadow-lg ring-1 ring-line"
                   style={{
                     width: `${slot.width}px`,
