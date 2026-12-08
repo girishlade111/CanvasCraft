@@ -7,6 +7,11 @@ import {
 } from './sanitize';
 import { validateStylePropertyValue } from '@/editor/styles/validation/style-validator';
 import { generateProjectStylesheet } from '@/editor/styles/css-generation/css-generator';
+import {
+  expandBlockTreeForExport,
+  getEffectivePageBlocks,
+  resolveComponentInstance,
+} from '@/editor/components/component-resolver';
 
 /**
  * Escape user content before it is interpolated into generated JSX.
@@ -62,10 +67,23 @@ function inlineDimAttr(block: EditorComponent): string {
   return Object.keys(entries).length > 0 ? ` style={${JSON.stringify(entries)}}` : '';
 }
 
-function toJsxBlock(block: EditorComponent): string {
+function toJsxBlock(block: EditorComponent, project?: SiteProject): string {
   const p = block.props as Record<string, unknown>;
   const dim = inlineDimAttr(block);
   switch (block.type) {
+    case 'ComponentInstance': {
+      if (!project) return '';
+      const res = resolveComponentInstance(project, block);
+      return res.blocks.map((child) => toJsxBlock(child, project)).join('\n      ');
+    }
+    case 'Section': {
+      const children = (block.children || []).map((c) => toJsxBlock(c, project)).join('\n        ');
+      return `<section${dim} className="mx-auto max-w-6xl px-6 py-12">\n        ${children}\n      </section>`;
+    }
+    case 'MainContent': {
+      const children = (block.children || []).map((c) => toJsxBlock(c, project)).join('\n        ');
+      return `<main id="main-content"${dim} className="mx-auto max-w-6xl px-6">\n        ${children}\n      </main>`;
+    }
     case 'Navbar':
       return `<header${dim} className="border-b px-6 py-4 flex items-center justify-between"><span className="font-semibold">${jsxText(p.brand || 'Brand')}</span><nav className="flex gap-5 text-sm">${((p.links || []) as { label?: string; url?: string }[]).map((l) => `<a href="${jsxAttr(safeInternalOrExternalHref(l.url))}">${jsxText(l.label)}</a>`).join('')}</nav></header>`;
     case 'Hero': {
@@ -138,8 +156,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 }
 `;
 
-  const allBlocks = project.pages.flatMap((p) => p.blocks);
-  const projectCss = generateProjectStylesheet(project, allBlocks, {
+  const allEffectiveBlocks = project.pages.flatMap((p) =>
+    expandBlockTreeForExport(project, getEffectivePageBlocks(project, p, 'A'))
+  );
+  const projectCss = generateProjectStylesheet(project, allEffectiveBlocks, {
     scopeSelector: '.cc-site-root',
     includeForcedStates: false,
   });
@@ -155,7 +175,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suffix += 1;
     }
     usedRoutes.add(routePath);
-    const body = page.blocks.map(toJsxBlock).join('\n      ');
+    const effective = getEffectivePageBlocks(project, page, 'A');
+    const body = effective.map((b) => toJsxBlock(b, project)).join('\n      ');
     files[routePath] = `export default function Page() {
   return (
     <main className="cc-site-root">

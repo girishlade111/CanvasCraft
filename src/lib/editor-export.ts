@@ -8,6 +8,11 @@ import {
   generateProjectStylesheet,
   styleObjectToCssText,
 } from '@/editor/styles/css-generation/css-generator';
+import { renderExtendedStaticBlock } from '@/editor/adapters/static-block-exporters';
+import {
+  expandBlockTreeForExport,
+  getEffectivePageBlocks,
+} from '@/editor/components/component-resolver';
 import { collectResponsiveOverriddenKeys } from '@/editor/rendering/style-resolver';
 import {
   getProjectBreakpoints,
@@ -370,8 +375,22 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
     case 'Footer':
       return `<footer class="${cls}" style="${w};${animStyle}"><div style="${inner};display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid ${M};padding-top:24px"><span style="font-size:13px;opacity:.7">${esc(p.text)}</span><span style="display:flex;gap:16px">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:13px">${esc(l.label)}</a>`).join('')}</span></div></footer>`;
 
-    default:
-      return '';
+    default: {
+      const ext = renderExtendedStaticBlock(block, theme, project, {
+        cls,
+        wrapStyle: w,
+        animStyle,
+        innerStyle: inner,
+        radiusPx: safeRadius,
+        btnRadius,
+        primaryColor: P,
+        mutedBorder: M,
+        surface,
+        maxWidthPx: safeMaxWidth,
+        renderChild: (child) => renderBlock(child, theme, project),
+      });
+      return ext ?? '';
+    }
   }
 }
 
@@ -382,14 +401,16 @@ function pageHtml(
   extraBodyHtml = ''
 ): string {
   const theme = project.theme;
-  const translatedBlocks = page.blocks.map((b) => applyLanguageToBlock(b, project, lang));
+  const effectiveBlocks = getEffectivePageBlocks(project, page, 'A');
+  const translatedBlocks = effectiveBlocks.map((b) => applyLanguageToBlock(b, project, lang));
+  const expandedForCss = expandBlockTreeForExport(project, translatedBlocks);
   const prefix = lang !== project.languages.defaultLang ? '../' : '';
   const fontUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(theme.font)}:wght@400;500;600;700&display=swap`;
-  const projectCss = generateProjectStylesheet(project, translatedBlocks, {
+  const projectCss = generateProjectStylesheet(project, expandedForCss, {
     scopeSelector: '.cc-site-root',
     includeForcedStates: false,
   });
-  const respCss = projectCss || collectResponsiveCss(translatedBlocks);
+  const respCss = projectCss || collectResponsiveCss(expandedForCss);
 
   const schemaJson = safeJsonForHtmlScript({
     '@context': 'https://schema.org',
@@ -673,6 +694,58 @@ a { color: inherit; }
     } catch {
       if (status) status.textContent = 'Could not reach form endpoint.';
     }
+  });
+
+  // Phase 05 Extended Interactions
+  document.querySelectorAll('.cc-dropdown').forEach((dd) => {
+    const btn = dd.querySelector('.cc-dd-trigger');
+    const menu = dd.querySelector('.cc-dd-menu');
+    if (!btn || !menu) return;
+    btn.addEventListener('click', () => {
+      const next = menu.style.display !== 'block';
+      menu.style.display = next ? 'block' : 'none';
+      btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    });
+  });
+
+  document.querySelectorAll('.cc-disclosure').forEach((disc) => {
+    const btn = disc.querySelector('.cc-disc-btn');
+    const panel = disc.querySelector('.cc-disc-panel');
+    if (!btn || !panel) return;
+    btn.addEventListener('click', () => {
+      const next = panel.style.display !== 'block';
+      panel.style.display = next ? 'block' : 'none';
+      btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    });
+  });
+
+  document.querySelectorAll('.cc-switch').forEach((sw) => {
+    sw.addEventListener('click', () => {
+      const next = sw.getAttribute('aria-checked') !== 'true';
+      sw.setAttribute('aria-checked', next ? 'true' : 'false');
+    });
+  });
+
+  document.querySelectorAll('.cc-before-after-wrap').forEach((wrap) => {
+    const range = wrap.querySelector('.cc-ba-range');
+    const before = wrap.querySelector('.cc-ba-before');
+    if (!range || !before) return;
+    range.addEventListener('input', () => {
+      before.style.clipPath = 'inset(0 ' + (100 - Number(range.value || 50)) + '% 0 0)';
+    });
+  });
+
+  document.querySelectorAll('.cc-back-to-top').forEach((btn) => {
+    btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  });
+
+  document.querySelectorAll('.cc-copy-code').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const code = btn.closest('div')?.parentElement?.querySelector('code')?.textContent || '';
+      navigator.clipboard?.writeText(code).catch(() => {});
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+    });
   });
 })();
 `;
