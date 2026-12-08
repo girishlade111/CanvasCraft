@@ -251,12 +251,29 @@ export function CssUnitField({
           placeholder={placeholder}
           onFocus={() => setFocused(true)}
           onChange={(e) => {
-            setDraft(e.target.value);
+            const next = e.target.value;
+            setDraft(next);
             if (error) setError(null);
+            const trimmed = next.trim();
+            if (trimmed === '') {
+              onChange('');
+              return;
+            }
+            const parsedNext = parseCssNumberAndUnit(trimmed);
+            // Commit valid values with an explicit unit (or unitless when allowedUnits is empty, or valid keyword)
+            if (
+              (parsedNext && (parsedNext.unit !== '' || allowedUnits.length === 0)) ||
+              allowedKeywords.includes(trimmed.toLowerCase())
+            ) {
+              const check = validateStylePropertyValue(propKey, trimmed);
+              if (check.ok && check.value !== undefined) {
+                onChange(check.value);
+              }
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              commitValue(draft);
+              commitValue(e.currentTarget.value);
               e.currentTarget.blur();
             } else if (e.key === 'Escape') {
               setDraft(value);
@@ -276,9 +293,10 @@ export function CssUnitField({
               }
             }
           }}
-          onBlur={() => {
+          onBlur={(e) => {
             setFocused(false);
-            if (draft !== value) commitValue(draft);
+            const current = e.currentTarget.value;
+            if (current !== value) commitValue(current);
           }}
           className={`h-7 min-w-0 flex-1 rounded-l-md border bg-surface px-2 text-[11px] text-ink outline-none focus:border-brand ${
             error ? 'border-negative' : 'border-line'
@@ -574,18 +592,27 @@ export function ColorTokenControl({
           placeholder={placeholder}
           onFocus={() => setFocused(true)}
           onChange={(e) => {
-            setDraft(e.target.value);
+            const next = e.target.value;
+            setDraft(next);
             if (error) setError(null);
+            const trimmed = next.trim();
+            if (trimmed === '') {
+              onChange('');
+            } else if (/^#[0-9a-f]{6}$/i.test(trimmed) || /^(transparent|inherit|currentcolor)$/i.test(trimmed)) {
+              const check = validateStylePropertyValue('color', trimmed);
+              if (check.ok && check.value) onChange(check.value);
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              commitColor(draft);
+              commitColor(e.currentTarget.value);
               e.currentTarget.blur();
             }
           }}
-          onBlur={() => {
+          onBlur={(e) => {
             setFocused(false);
-            if (draft !== value) commitColor(draft);
+            const current = e.currentTarget.value;
+            if (current !== value) commitColor(current);
           }}
           className={`h-7 min-w-0 flex-1 rounded-md border bg-surface px-2 text-[11px] text-ink outline-none focus:border-brand ${
             error ? 'border-negative' : 'border-line'
