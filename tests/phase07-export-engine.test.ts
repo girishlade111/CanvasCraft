@@ -38,26 +38,39 @@ afterEach(() => {
 describe('Phase 06 management compatibility fixes', () => {
   it('flags unknown deletion risk when optional stores are omitted and detects recoveryRecords usage', () => {
     const project = starterProject('Usage Fix Site', 'site-u1');
-    const omittedReport = scanAssetUsage('asset-u1', project, {});
+    const dummyAsset: MediaAsset = {
+      id: 'asset-u1',
+      name: 'usage.png',
+      folder: 'images',
+      mimeType: 'image/png',
+      assetKind: 'image',
+      width: 10,
+      height: 10,
+      sizeBytes: VALID_PNG_BYTES.byteLength,
+      dataUrl: '',
+      createdAt: Date.now(),
+    };
+    const omittedReport = scanAssetUsage(dummyAsset, { projects: [project] });
     expect(omittedReport.hasUnknownRisk).toBe(true);
     expect(omittedReport.safeToDelete).toBe(false);
 
-    const safeReport = scanAssetUsage('asset-u1', project, {
+    const safeReport = scanAssetUsage(dummyAsset, {
+      projects: [project],
       versions: [],
       customTemplates: [],
       recoveryRecords: [
         {
           id: 'rec-1',
           siteId: 'site-u1',
-          kind: 'deleted_page',
-          label: 'Deleted Promo Page',
+          reason: 'interrupted_import',
+          rawPayload: JSON.stringify({ heroImage: 'cc-asset://asset-u1' }),
+          issues: [],
           createdAt: Date.now(),
-          payload: { heroImage: 'cc-asset://asset-u1' },
         },
       ],
     });
     expect(safeReport.hasUnknownRisk).toBe(false);
-    expect(safeReport.references.some((r) => r.kind === 'recovery')).toBe(true);
+    expect(safeReport.references.some((r) => r.locationType === 'recovery')).toBe(true);
     expect(safeReport.safeToDelete).toBe(false);
   });
 
@@ -78,7 +91,7 @@ describe('Phase 06 management compatibility fixes', () => {
     storage.setActiveSiteId('site-del-check');
     expect(storage.getActiveSiteId()).toBe('site-del-check');
 
-    const del = await permanentlyDeleteProject('site-del-check', { confirmationText: site.name });
+    const del = await permanentlyDeleteProject('site-del-check');
     expect(del.ok).toBe(true);
     expect(storage.getActiveSiteId()).toBeNull();
   });
@@ -87,7 +100,7 @@ describe('Phase 06 management compatibility fixes', () => {
 describe('Phase 07 Export Architecture & Adapter Coverage', () => {
   it('covers 100% of all 115 registered blocks with explicit adapter metadata and zero missing/extra entries', () => {
     const cov = validateAdapterRegistryCoverage();
-    expect(cov.totalRegistered).toBe(115);
+    expect(cov.totalRegistryBlocks).toBe(115);
     expect(cov.missingFromAdapterRegistry).toEqual([]);
     expect(cov.extraInAdapterRegistry).toEqual([]);
     expect(cov.ok).toBe(true);
@@ -102,6 +115,7 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
           {
             id: cdefId,
             name: 'Fixture Banner',
+            category: 'Banners',
             createdAt: Date.now(),
             updatedAt: Date.now(),
             rootTree: [
@@ -121,7 +135,7 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
         b.id = `block-115-${i}`;
         b.type = 'ComponentInstance';
         b.props = { label: 'Fixture Instance' };
-        b.componentInstance = { componentId: cdefId, overrides: {} };
+        b.componentInstance = { definitionId: cdefId, nodeOverrides: {} };
         return b;
       }
       const blk = makeBlock(def.type);
@@ -190,37 +204,39 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
   it('preserves snapshot immutability, nested routes, link rewriting, custom breakpoints, variants, and fonts', async () => {
     const project = starterProject('Studio Atelier', 'site-atelier');
     project.breakpoints = [
-      { id: 'tablet', name: 'Tablet Custom', maxWidth: 900, minWidth: 641, defaultWidth: 820, enabled: true, order: 1 },
-      { id: 'mobile', name: 'Mobile Custom', maxWidth: 640, minWidth: 320, defaultWidth: 390, enabled: true, order: 2 },
+      { id: 'tablet', name: 'Tablet Custom', maxWidth: 900, previewWidth: 820, enabled: true },
+      { id: 'mobile', name: 'Mobile Custom', maxWidth: 640, previewWidth: 390, enabled: true },
     ];
 
     const imgAsset: MediaAsset = {
       id: 'asset-hero-png',
-      siteId: project.id,
       name: 'Hero Photo.png',
-      kind: 'image',
+      folder: 'images',
+      assetKind: 'image',
       mimeType: 'image/png',
-      dataUrl: '',
-      blobRef: 'asset-hero-png',
       width: 1200,
       height: 800,
+      sizeBytes: VALID_PNG_BYTES.byteLength,
+      dataUrl: '',
+      blobRef: 'asset-hero-png',
       variants: [
-        { id: 'var-480', width: 480, height: 320, mimeType: 'image/png', byteSize: VALID_PNG_BYTES.byteLength, blobRef: 'blob-var-480' },
+        { id: 'var-480', width: 480, height: 320, mimeType: 'image/png', sizeBytes: VALID_PNG_BYTES.byteLength, blobRef: 'blob-var-480', createdAt: Date.now() },
       ],
       createdAt: Date.now(),
     };
 
     const fontAsset: MediaAsset = {
       id: 'asset-font-woff2',
-      siteId: project.id,
       name: 'BrandDisplay.woff2',
-      kind: 'font',
+      folder: 'fonts',
+      assetKind: 'font',
       mimeType: 'font/woff2',
+      width: 0,
+      height: 0,
+      sizeBytes: VALID_WOFF2_BYTES.byteLength,
       dataUrl: '',
       blobRef: 'asset-font-woff2',
       fontFamily: 'BrandDisplay',
-      fontWeight: '600',
-      fontStyle: 'normal',
       createdAt: Date.now(),
     };
 
@@ -250,7 +266,7 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
         type: 'Image',
         props: { src: 'cc-asset://asset-hero-png', alt: 'Studio hero pottery' },
         styles: { width: '100%' },
-        responsive: { tablet: { styles: { width: '80%' } } },
+        responsive: { tablet: { width: '80%' } },
       },
     ];
 
