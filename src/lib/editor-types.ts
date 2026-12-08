@@ -35,38 +35,116 @@ export type BlockType =
   | 'Container'
   | 'Grid'
   | 'Columns'
+  | 'Section'
+  | 'MainContent'
+  | 'Article'
+  | 'Aside'
+  | 'Stack'
+  | 'SplitLayout'
+  | 'SidebarLayout'
+  | 'Card'
+  | 'StickyContainer'
+  | 'ScrollContainer'
   | 'Heading'
   | 'Text'
   | 'RichText'
+  | 'Icon'
+  | 'Badge'
+  | 'TagList'
+  | 'Avatar'
+  | 'Blockquote'
+  | 'HighlightText'
+  | 'CodeBlock'
+  | 'InlineCode'
+  | 'BulletList'
+  | 'DefinitionList'
+  | 'TextLink'
+  | 'StatusIndicator'
+  | 'ProgressBar'
   | 'Button'
   | 'Image'
   | 'Gallery'
   | 'Carousel'
+  | 'Figure'
+  | 'ImageCard'
+  | 'BeforeAfter'
+  | 'ImageLightbox'
+  | 'MasonryGallery'
+  | 'LogoGrid'
+  | 'FileDownload'
   | 'Tabs'
   | 'Accordion'
   | 'Table'
   | 'Map'
   | 'SocialIcons'
+  | 'SocialShare'
   | 'SearchBar'
   | 'Audio'
+  | 'Breadcrumbs'
+  | 'VerticalNav'
+  | 'DropdownMenu'
+  | 'MegaMenu'
+  | 'Pagination'
+  | 'StepNav'
+  | 'TableOfContents'
+  | 'BackToTop'
+  | 'SkipLink'
+  | 'Tooltip'
+  | 'Popover'
+  | 'Dialog'
+  | 'Drawer'
+  | 'Collapsible'
+  | 'ToggleSwitch'
+  | 'SegmentedControl'
+  | 'AlertBanner'
+  | 'Stepper'
   | 'Features'
   | 'Pricing'
   | 'Testimonial'
   | 'StatsCounter'
   | 'Countdown'
   | 'FAQ'
+  | 'CallToAction'
+  | 'FeatureCard'
+  | 'BenefitList'
+  | 'RatingStars'
+  | 'PricingCard'
+  | 'ComparisonTable'
+  | 'AnnouncementBar'
+  | 'TeamMemberCard'
+  | 'Timeline'
+  | 'CaseStudyCard'
   | 'Form'
+  | 'FormContainer'
+  | 'TextField'
+  | 'TextareaField'
+  | 'SelectField'
+  | 'CheckboxField'
+  | 'RadioGroupField'
+  | 'RangeField'
+  | 'DateField'
+  | 'FileField'
+  | 'FormButton'
   | 'Newsletter'
   | 'Booking'
   | 'ProductGrid'
   | 'BlogFeed'
   | 'MemberPortal'
+  | 'BusinessHours'
+  | 'LocationCard'
+  | 'CookieNotice'
+  | 'EmptyState'
+  | 'SkeletonBlock'
+  | 'EventCard'
+  | 'AuthorCard'
   | 'Popup'
   | 'Divider'
   | 'Spacer'
   | 'Video'
   | 'Embed'
-  | 'Footer';
+  | 'Footer'
+  | 'Slot'
+  | 'ComponentInstance';
 
 /** Backwards-compatible alias used by older imports. */
 export type ComponentType = BlockType;
@@ -115,6 +193,7 @@ export interface EditorComponent<T extends BlockType = BlockType> {
   hiddenOnMobile?: boolean;
   locked?: boolean;
   lockedBy?: string;
+  componentInstance?: ComponentInstanceRef;
 }
 
 export type CanvasTool = 'select' | 'hand';
@@ -423,11 +502,23 @@ export interface CustomDomainConfig {
   sslStatus: 'pending';
 }
 
+export type GlobalComponentRole = 'header' | 'footer' | 'announcement' | 'section';
+
+export interface GlobalComponentAssignment {
+  id: string;
+  role: GlobalComponentRole;
+  componentId: string;
+  enabled: boolean;
+  excludedPageIds?: string[];
+  order?: number;
+}
+
 export interface SiteGlobals {
   syncHeader: boolean;
   syncFooter: boolean;
   headerBlock?: EditorComponent;
   footerBlock?: EditorComponent;
+  globalAssignments?: GlobalComponentAssignment[];
 }
 
 export interface SiteVersion {
@@ -488,6 +579,8 @@ export interface SiteProject {
   breakpoints?: ResponsiveBreakpoint[];
   styleClasses?: StyleClassDefinition[];
   designTokens?: DesignToken[];
+  componentDefinitions?: ComponentDefinition[];
+  reusableSections?: ReusableSectionTemplate[];
   globals: SiteGlobals;
   collections: CmsCollection[];
   cmsItems: CmsItem[];
@@ -692,12 +785,563 @@ export interface MemberPortalProps {
   protectedContent: string;
 }
 
+export type ComponentPropertyType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'boolean'
+  | 'color'
+  | 'token'
+  | 'image'
+  | 'url'
+  | 'enum'
+  | 'visibility';
+
+export interface ComponentPropertyOption {
+  label: string;
+  value: string;
+}
+
+export interface ComponentPropertyDef {
+  id: string;
+  name: string;
+  description?: string;
+  type: ComponentPropertyType;
+  defaultValue: string | number | boolean;
+  options?: ComponentPropertyOption[];
+  targetNodeId: string;
+  targetField: string;
+  min?: number;
+  max?: number;
+}
+
+export interface ComponentNodeOverride {
+  props?: Record<string, unknown>;
+  styles?: ComponentStyle;
+  responsive?: ResponsiveStyles;
+  stateStyles?: BlockStateStyles;
+  classNames?: string[];
+  responsiveVisibility?: Record<string, ResponsiveVisibilityState | undefined>;
+  hidden?: boolean;
+}
+
+export interface ComponentVariantDef {
+  id: string;
+  name: string;
+  description?: string;
+  propertyValues?: Record<string, string | number | boolean>;
+  nodeOverrides?: Record<string, ComponentNodeOverride>;
+}
+
+export interface ComponentSlotDef {
+  id: string;
+  name: string;
+  description?: string;
+  allowedChildTypes?: BlockType[];
+}
+
+export interface ComponentDefinition {
+  id: string;
+  name: string;
+  description?: string;
+  category: string;
+  rootTree: EditorComponent[];
+  properties: ComponentPropertyDef[];
+  variants: ComponentVariantDef[];
+  defaultVariantId?: string;
+  slots: ComponentSlotDef[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ComponentInstanceRef {
+  definitionId: string;
+  selectedVariantId?: string;
+  propertyValues?: Record<string, string | number | boolean>;
+  nodeOverrides?: Record<string, ComponentNodeOverride>;
+  slotContent?: Record<string, EditorComponent[]>;
+}
+
+export interface ReusableSectionTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  category: string;
+  keywords?: string[];
+  blocks: EditorComponent[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SectionProps {
+  maxWidth: string;
+  paddingY: string;
+  ariaLabel: string;
+}
+export interface MainContentProps {
+  idAttr: string;
+  maxWidth: string;
+}
+export interface ArticleProps {
+  maxWidth: string;
+  ariaLabel: string;
+}
+export interface AsideProps {
+  ariaLabel: string;
+  width: string;
+}
+export interface StackProps {
+  direction: 'vertical' | 'horizontal';
+  gap: string;
+  align: string;
+  justify: string;
+  wrap: boolean;
+}
+export interface SplitLayoutProps {
+  ratio: '30/70' | '40/60' | '50/50' | '60/40' | '70/30';
+  gap: string;
+  reverseOnMobile: boolean;
+}
+export interface SidebarLayoutProps {
+  sidebarPosition: 'left' | 'right';
+  sidebarWidth: string;
+  gap: string;
+  stickySidebar: boolean;
+}
+export interface CardProps {
+  elevation: 'flat' | 'soft' | 'crisp';
+  bordered: boolean;
+  interactiveHover: boolean;
+}
+export interface StickyContainerProps {
+  topOffset: number;
+  zIndex: number;
+}
+export interface ScrollContainerProps {
+  axis: 'vertical' | 'horizontal';
+  maxHeight: string;
+  snapType: 'none' | 'proximity' | 'mandatory';
+}
+export interface IconProps {
+  name: string;
+  size: number;
+  color: string;
+  strokeWidth: number;
+  label: string;
+}
+export interface BadgeProps {
+  text: string;
+  variant: 'neutral' | 'brand' | 'success' | 'warning' | 'danger';
+  size: 'sm' | 'md';
+}
+export interface TagListProps {
+  tags: string[];
+  variant: 'outline' | 'soft';
+  gap: string;
+}
+export interface AvatarProps {
+  src: string;
+  alt: string;
+  name: string;
+  size: number;
+  shape: 'circle' | 'rounded';
+}
+export interface BlockquoteProps {
+  quote: string;
+  author: string;
+  citation: string;
+  citationUrl: string;
+}
+export interface HighlightTextProps {
+  prefix: string;
+  highlighted: string;
+  suffix: string;
+  highlightColor: string;
+}
+export interface CodeBlockProps {
+  code: string;
+  language: string;
+  showLineNumbers: boolean;
+  showCopyButton: boolean;
+  caption: string;
+}
+export interface InlineCodeProps {
+  code: string;
+  label: string;
+}
+export interface BulletListProps {
+  ordered: boolean;
+  items: string[];
+  spacing: string;
+}
+export interface DefinitionListProps {
+  items: { term: string; description: string }[];
+  layout: 'stacked' | 'grid';
+}
+export interface TextLinkProps {
+  label: string;
+  url: string;
+  openInNewTab: boolean;
+  underline: boolean;
+}
+export interface StatusIndicatorProps {
+  label: string;
+  status: 'online' | 'busy' | 'offline' | 'maintenance';
+  pulse: boolean;
+}
+export interface ProgressBarProps {
+  label: string;
+  value: number;
+  max: number;
+  showPercent: boolean;
+}
+export interface FigureProps {
+  src: string;
+  alt: string;
+  caption: string;
+  aspectRatio: 'auto' | '16/9' | '4/3' | '1/1';
+}
+export interface ImageCardProps {
+  src: string;
+  alt: string;
+  title: string;
+  description: string;
+  ctaLabel: string;
+  ctaUrl: string;
+}
+export interface BeforeAfterProps {
+  beforeSrc: string;
+  beforeAlt: string;
+  beforeLabel: string;
+  afterSrc: string;
+  afterAlt: string;
+  afterLabel: string;
+  initialPosition: number;
+}
+export interface ImageLightboxProps {
+  src: string;
+  alt: string;
+  caption: string;
+  zoomLabel: string;
+}
+export interface MasonryGalleryProps {
+  columns: number;
+  gap: string;
+  images: { src: string; alt: string; caption?: string }[];
+}
+export interface LogoGridProps {
+  title: string;
+  columns: number;
+  logos: { name: string; src: string; url?: string }[];
+}
+export interface FileDownloadProps {
+  title: string;
+  fileName: string;
+  fileSize: string;
+  fileType: string;
+  url: string;
+  description: string;
+}
+export interface BreadcrumbsProps {
+  items: LinkItem[];
+  separator: '/' | '>' | '|';
+}
+export interface VerticalNavProps {
+  title: string;
+  links: { label: string; url: string; badge?: string }[];
+}
+export interface DropdownMenuProps {
+  label: string;
+  items: { label: string; url: string; description?: string }[];
+}
+export interface MegaMenuProps {
+  brand: string;
+  groups: { title: string; links: LinkItem[] }[];
+}
+export interface PaginationProps {
+  currentPage: number;
+  totalPages: number;
+  baseUrl: string;
+  showLabels: boolean;
+}
+export interface StepNavProps {
+  steps: { title: string; description: string; url?: string }[];
+  activeStep: number;
+}
+export interface TableOfContentsProps {
+  title: string;
+  items: { label: string; anchorId: string; level: 1 | 2 | 3 }[];
+}
+export interface BackToTopProps {
+  label: string;
+  variant: 'solid' | 'outline';
+  align: 'left' | 'center' | 'right';
+}
+export interface SkipLinkProps {
+  label: string;
+  targetId: string;
+}
+export interface TooltipProps {
+  triggerLabel: string;
+  content: string;
+  placement: 'top' | 'bottom' | 'left' | 'right';
+}
+export interface PopoverProps {
+  triggerLabel: string;
+  title: string;
+  body: string;
+}
+export interface DialogProps {
+  triggerLabel: string;
+  title: string;
+  body: string;
+  confirmLabel: string;
+}
+export interface DrawerProps {
+  triggerLabel: string;
+  title: string;
+  body: string;
+  side: 'left' | 'right';
+}
+export interface CollapsibleProps {
+  summary: string;
+  content: string;
+  defaultOpen: boolean;
+}
+export interface ToggleSwitchProps {
+  label: string;
+  description: string;
+  defaultChecked: boolean;
+}
+export interface SegmentedControlProps {
+  options: { label: string; value: string; content?: string }[];
+  defaultValue: string;
+}
+export interface AlertBannerProps {
+  title: string;
+  message: string;
+  variant: 'info' | 'success' | 'warning' | 'error';
+  dismissible: boolean;
+}
+export interface StepperProps {
+  steps: { title: string; content: string }[];
+  initialStep: number;
+}
+export interface CallToActionProps {
+  eyebrow: string;
+  title: string;
+  description: string;
+  primaryLabel: string;
+  primaryUrl: string;
+  secondaryLabel: string;
+  secondaryUrl: string;
+  align: 'left' | 'center';
+}
+export interface FeatureCardProps {
+  icon: string;
+  title: string;
+  description: string;
+  linkLabel: string;
+  linkUrl: string;
+}
+export interface BenefitListProps {
+  title: string;
+  items: string[];
+  columns: number;
+}
+export interface RatingStarsProps {
+  rating: number;
+  maxRating: number;
+  reviewCount: number;
+  label: string;
+}
+export interface PricingCardProps {
+  name: string;
+  price: string;
+  period: string;
+  description: string;
+  features: string[];
+  ctaLabel: string;
+  ctaUrl: string;
+  highlighted: boolean;
+  badge: string;
+}
+export interface ComparisonTableProps {
+  plans: string[];
+  rows: { feature: string; values: string[] }[];
+}
+export interface AnnouncementBarProps {
+  badge: string;
+  message: string;
+  linkLabel: string;
+  linkUrl: string;
+  dismissible: boolean;
+}
+export interface TeamMemberCardProps {
+  name: string;
+  role: string;
+  bio: string;
+  avatar: string;
+  linkUrl: string;
+}
+export interface TimelineProps {
+  items: { date: string; title: string; description: string }[];
+}
+export interface CaseStudyCardProps {
+  category: string;
+  title: string;
+  metric: string;
+  summary: string;
+  image: string;
+  url: string;
+}
+export interface FormContainerProps {
+  title: string;
+  successMessage: string;
+  submitUrl: string;
+  resetOnSubmit: boolean;
+}
+export interface TextFieldProps {
+  name: string;
+  label: string;
+  inputType: 'text' | 'email' | 'password' | 'number' | 'tel' | 'url';
+  placeholder: string;
+  required: boolean;
+  helpText: string;
+}
+export interface TextareaFieldProps {
+  name: string;
+  label: string;
+  placeholder: string;
+  rows: number;
+  required: boolean;
+  helpText: string;
+}
+export interface SelectFieldProps {
+  name: string;
+  label: string;
+  placeholder: string;
+  options: string[];
+  required: boolean;
+  helpText: string;
+}
+export interface CheckboxFieldProps {
+  name: string;
+  label: string;
+  defaultChecked: boolean;
+  required: boolean;
+  helpText: string;
+}
+export interface RadioGroupFieldProps {
+  name: string;
+  label: string;
+  options: string[];
+  defaultValue: string;
+  required: boolean;
+}
+export interface RangeFieldProps {
+  name: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+}
+export interface DateFieldProps {
+  name: string;
+  label: string;
+  mode: 'date' | 'time';
+  min: string;
+  max: string;
+  required: boolean;
+}
+export interface FileFieldProps {
+  name: string;
+  label: string;
+  accept: string;
+  maxSizeMb: number;
+  helpText: string;
+}
+export interface FormButtonProps {
+  label: string;
+  actionType: 'submit' | 'reset';
+  variant: 'solid' | 'outline';
+}
+export interface SocialShareProps {
+  title: string;
+  url: string;
+  platforms: ('x' | 'linkedin' | 'email' | 'copy')[];
+}
+export interface BusinessHoursProps {
+  title: string;
+  timezone: string;
+  hours: { day: string; hours: string; closed?: boolean }[];
+}
+export interface LocationCardProps {
+  name: string;
+  address: string;
+  phone: string;
+  email: string;
+  directionsUrl: string;
+}
+export interface CookieNoticeProps {
+  message: string;
+  acceptLabel: string;
+  declineLabel: string;
+  policyUrl: string;
+}
+export interface EmptyStateProps {
+  title: string;
+  description: string;
+  ctaLabel: string;
+  ctaUrl: string;
+}
+export interface SkeletonBlockProps {
+  variant: 'card' | 'list' | 'text';
+  lines: number;
+}
+export interface EventCardProps {
+  title: string;
+  date: string;
+  time: string;
+  location: string;
+  description: string;
+  ctaLabel: string;
+  ctaUrl: string;
+}
+export interface AuthorCardProps {
+  name: string;
+  role: string;
+  bio: string;
+  avatar: string;
+  url: string;
+}
+export interface SlotProps {
+  slotId: string;
+  name: string;
+  description: string;
+  allowedChildTypes?: string[];
+}
+export interface ComponentInstanceProps {
+  label: string;
+}
+
 export interface BlockPropsMap {
   Navbar: NavbarProps;
   Hero: HeroProps;
   Container: ContainerProps;
   Grid: GridProps;
   Columns: ColumnsProps;
+  Section: SectionProps;
+  MainContent: MainContentProps;
+  Article: ArticleProps;
+  Aside: AsideProps;
+  Stack: StackProps;
+  SplitLayout: SplitLayoutProps;
+  SidebarLayout: SidebarLayoutProps;
+  Card: CardProps;
+  StickyContainer: StickyContainerProps;
+  ScrollContainer: ScrollContainerProps;
   Footer: FooterProps;
   Divider: DividerProps;
   Spacer: SpacerProps;
@@ -705,9 +1349,29 @@ export interface BlockPropsMap {
   Heading: HeadingProps;
   Text: TextProps;
   RichText: RichTextProps;
+  Icon: IconProps;
+  Badge: BadgeProps;
+  TagList: TagListProps;
+  Avatar: AvatarProps;
+  Blockquote: BlockquoteProps;
+  HighlightText: HighlightTextProps;
+  CodeBlock: CodeBlockProps;
+  InlineCode: InlineCodeProps;
+  BulletList: BulletListProps;
+  DefinitionList: DefinitionListProps;
+  TextLink: TextLinkProps;
+  StatusIndicator: StatusIndicatorProps;
+  ProgressBar: ProgressBarProps;
   Image: ImageProps;
   Gallery: GalleryProps;
   Carousel: CarouselProps;
+  Figure: FigureProps;
+  ImageCard: ImageCardProps;
+  BeforeAfter: BeforeAfterProps;
+  ImageLightbox: ImageLightboxProps;
+  MasonryGallery: MasonryGalleryProps;
+  LogoGrid: LogoGridProps;
+  FileDownload: FileDownloadProps;
   Video: VideoProps;
   Audio: AudioProps;
   Tabs: TabsProps;
@@ -715,8 +1379,27 @@ export interface BlockPropsMap {
   Table: TableProps;
   Map: MapProps;
   SocialIcons: SocialIconsProps;
+  SocialShare: SocialShareProps;
   SearchBar: SearchBarProps;
   Embed: EmbedProps;
+  Breadcrumbs: BreadcrumbsProps;
+  VerticalNav: VerticalNavProps;
+  DropdownMenu: DropdownMenuProps;
+  MegaMenu: MegaMenuProps;
+  Pagination: PaginationProps;
+  StepNav: StepNavProps;
+  TableOfContents: TableOfContentsProps;
+  BackToTop: BackToTopProps;
+  SkipLink: SkipLinkProps;
+  Tooltip: TooltipProps;
+  Popover: PopoverProps;
+  Dialog: DialogProps;
+  Drawer: DrawerProps;
+  Collapsible: CollapsibleProps;
+  ToggleSwitch: ToggleSwitchProps;
+  SegmentedControl: SegmentedControlProps;
+  AlertBanner: AlertBannerProps;
+  Stepper: StepperProps;
   Button: ButtonProps;
   Features: FeaturesProps;
   Pricing: PricingProps;
@@ -724,12 +1407,41 @@ export interface BlockPropsMap {
   StatsCounter: StatsCounterProps;
   Countdown: CountdownProps;
   FAQ: FaqProps;
+  CallToAction: CallToActionProps;
+  FeatureCard: FeatureCardProps;
+  BenefitList: BenefitListProps;
+  RatingStars: RatingStarsProps;
+  PricingCard: PricingCardProps;
+  ComparisonTable: ComparisonTableProps;
+  AnnouncementBar: AnnouncementBarProps;
+  TeamMemberCard: TeamMemberCardProps;
+  Timeline: TimelineProps;
+  CaseStudyCard: CaseStudyCardProps;
   Form: FormProps;
+  FormContainer: FormContainerProps;
+  TextField: TextFieldProps;
+  TextareaField: TextareaFieldProps;
+  SelectField: SelectFieldProps;
+  CheckboxField: CheckboxFieldProps;
+  RadioGroupField: RadioGroupFieldProps;
+  RangeField: RangeFieldProps;
+  DateField: DateFieldProps;
+  FileField: FileFieldProps;
+  FormButton: FormButtonProps;
   Newsletter: NewsletterProps;
   Booking: BookingProps;
   ProductGrid: ProductGridProps;
   BlogFeed: BlogFeedProps;
   MemberPortal: MemberPortalProps;
+  BusinessHours: BusinessHoursProps;
+  LocationCard: LocationCardProps;
+  CookieNotice: CookieNoticeProps;
+  EmptyState: EmptyStateProps;
+  SkeletonBlock: SkeletonBlockProps;
+  EventCard: EventCardProps;
+  AuthorCard: AuthorCardProps;
+  Slot: SlotProps;
+  ComponentInstance: ComponentInstanceProps;
 }
 
 export type AnyBlockProps = BlockPropsMap[BlockType];

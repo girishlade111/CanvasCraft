@@ -1,7 +1,35 @@
 import type { z } from 'zod';
 import type { BlockPropsMap, BlockType, ComponentStyle, RenderMode } from '@/lib/editor-types';
 
-export type BlockCategory = 'Structure' | 'Content' | 'Conversion' | 'Business';
+export type BlockCategory =
+  | 'Structure'
+  | 'Content'
+  | 'Navigation'
+  | 'Media'
+  | 'Interactive'
+  | 'Forms'
+  | 'Conversion'
+  | 'Social'
+  | 'Business'
+  | 'Utility'
+  | 'Components';
+
+export const BLOCK_CATEGORY_META: Record<
+  BlockCategory,
+  { label: string; description: string; order: number }
+> = {
+  Structure: { label: 'Layout & Structure', description: 'Semantic landmarks, containers, grids, and split layouts', order: 1 },
+  Content: { label: 'Basic & Typography', description: 'Headings, copy, badges, icons, lists, and code blocks', order: 2 },
+  Navigation: { label: 'Navigation', description: 'Menus, breadcrumbs, pagination, and anchor navigation', order: 3 },
+  Media: { label: 'Images & Media', description: 'Photos, comparison sliders, lightboxes, galleries, and downloads', order: 4 },
+  Interactive: { label: 'Interactive Elements', description: 'Tabs, accordions, dialogs, drawers, switches, and steppers', order: 5 },
+  Forms: { label: 'Forms & Inputs', description: 'Validated form containers and accessible field primitives', order: 6 },
+  Conversion: { label: 'Marketing & Conversion', description: 'CTAs, feature cards, pricing, testimonials, and timelines', order: 7 },
+  Social: { label: 'Social & Community', description: 'Social links, sharing buttons, and author profiles', order: 8 },
+  Business: { label: 'Business & Local', description: 'Commerce, booking, hours, locations, and events', order: 9 },
+  Utility: { label: 'Utility & System', description: 'Search, embeds, cookie notices, skeletons, and empty states', order: 10 },
+  Components: { label: 'Component Primitives', description: 'Slots and linked reusable component instances', order: 11 },
+};
 
 export type ExportSupportLevel = 'supported' | 'partial' | 'unsupported';
 
@@ -86,6 +114,10 @@ export interface BlockDefinition<T extends BlockType = BlockType> {
   tile: string;
   description: string;
   category: BlockCategory;
+  subcategory?: string;
+  keywords?: string[];
+  icon?: string;
+  hideFromLibrary?: boolean;
   defaultProps: BlockPropsMap[T];
   defaultStyles: ComponentStyle;
   propsSchema: z.ZodType<Record<string, unknown>>;

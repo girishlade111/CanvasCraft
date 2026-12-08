@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BlockType } from '@/lib/editor-types';
+import { EXTENDED_PROP_SCHEMAS } from './extended-prop-schemas';
 
 const MAX_STR = 50_000;
 const MAX_HTML = 250_000;
@@ -419,6 +420,7 @@ export const BLOCK_PROP_SCHEMAS: Record<BlockType, z.ZodType<Record<string, unkn
   Video: VideoPropsSchema,
   Embed: EmbedPropsSchema,
   Footer: FooterPropsSchema,
+  ...EXTENDED_PROP_SCHEMAS,
 };
 
 export interface PropValidationResult {
