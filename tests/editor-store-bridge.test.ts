@@ -82,18 +82,18 @@ describe('Phase 01 EditorEngineStore, history, autosave boundaries & templates',
 
   it('supports transaction grouping across continuous edits', () => {
     const store = new EditorEngineStore(starterProject('Tx Site', 'site-tx'));
-    const hId = store.project.pages[0].blocks.find((b) => b.type === 'Heading')!.id;
+    const hId = store.project.pages[0].blocks.find((b) => b.type === 'Hero')!.id;
 
     store.beginTransaction();
-    store.updateBlockProps(hId, { text: 'Step 1' });
-    store.updateBlockProps(hId, { text: 'Step 2' });
-    store.updateBlockProps(hId, { text: 'Final Text' });
+    store.updateBlockProps(hId, { title: 'Step 1' });
+    store.updateBlockProps(hId, { title: 'Step 2' });
+    store.updateBlockProps(hId, { title: 'Final Text' });
     store.commitTransaction();
 
     expect(store.getState().history.past).toHaveLength(1);
     store.undo();
     const reverted = store.getState().document.blockIndex.get(hId);
-    expect(reverted?.props.text).not.toBe('Final Text');
+    expect(reverted?.props.title).not.toBe('Final Text');
   });
 
   it('loads and exports starter project and all existing 6 website templates compatibly', () => {

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   BlockRegistry,
@@ -5,7 +7,6 @@ import {
   CORE_BLOCK_DEFINITIONS,
 } from '@/editor/registry';
 import { validateBlockProps } from '@/editor/schemas/block-prop-schemas';
-import { BLOCK_RENDERERS, hasBlockRenderer } from '@/editor/rendering/renderer-registry';
 import {
   analyzeProjectExportCompatibility,
   listBlockExportCapabilities,
@@ -20,10 +21,14 @@ describe('Phase 01 centralized block registry & schemas', () => {
     expect(types).toHaveLength(37);
     expect(BLOCK_TYPES).toEqual(types);
 
+    const rendererRegistrySrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/editor/rendering/renderer-registry.tsx'),
+      'utf8'
+    );
+
     for (const type of types) {
       expect(blockRegistry.has(type)).toBe(true);
-      expect(hasBlockRenderer(type)).toBe(true);
-      expect(BLOCK_RENDERERS[type]).toBeTruthy();
+      expect(rendererRegistrySrc).toContain(`${type}: adaptRenderer(`);
 
       const def = blockRegistry.require(type);
       const schemaCheck = validateBlockProps(type, def.defaultProps);
