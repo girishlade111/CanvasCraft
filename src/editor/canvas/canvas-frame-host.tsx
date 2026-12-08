@@ -3,6 +3,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BlockType, EditorComponent, PreviewDevice } from '@/lib/editor-types';
+import { useToast } from '@/hooks/use-toast';
 import {
   createBridgeSessionToken,
   makeBridgeEnvelope,
@@ -157,6 +158,7 @@ export function CanvasFrameHost() {
   const activeStylePseudoState = useActiveStylePseudoState();
   const liveStylePreview = useLiveStylePreview();
   const actions = useEditorActions();
+  const { toast } = useToast();
 
   const [sessionId, setSessionId] = useState<string>('');
   const [runtimeReady, setRuntimeReady] = useState(false);
@@ -426,7 +428,7 @@ export function CanvasFrameHost() {
           return;
       }
     },
-    [actions, blockIndex, contextMenu, handleFitToScreen, postToCanvas]
+    [actions, blockIndex, contextMenu, handleFitToScreen, postToCanvas, project, toast]
   );
 
   // Centralized parent keyboard shortcut handler + Space/Alt tracking

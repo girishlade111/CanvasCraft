@@ -1,6 +1,10 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  parseAssetIdFromUri,
+  resolveAssetUrlForRuntime,
+} from '@/features/assets/asset-resolver';
 import type {
   AccordionProps,
   AudioProps,
@@ -98,7 +102,29 @@ export function RichTextRenderer({ props: p, resolved, ctx }: TypedBlockRenderPr
 export function ImageRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<ImageProps>) {
   const activeBpId = ctx.breakpointId ?? ctx.device;
   const bpMedia = !ctx.useMediaQueries ? block.responsiveMedia?.[activeBpId] : undefined;
-  const imgSrc = sanitizeImageUrl(bpMedia?.src || p.src);
+  const rawImgSrc = sanitizeImageUrl(bpMedia?.src || p.src);
+  const isAssetUri = Boolean(parseAssetIdFromUri(rawImgSrc));
+  const [resolvedAssetSrc, setResolvedAssetSrc] = useState<string>(isAssetUri ? '' : rawImgSrc);
+  const [assetMissing, setAssetMissing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!parseAssetIdFromUri(rawImgSrc)) {
+      setResolvedAssetSrc(rawImgSrc);
+      setAssetMissing(false);
+      return;
+    }
+    void resolveAssetUrlForRuntime(rawImgSrc).then((url) => {
+      if (!active) return;
+      setResolvedAssetSrc(url);
+      setAssetMissing(!url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [rawImgSrc]);
+
+  const imgSrc = resolvedAssetSrc;
   const hasExplicitHeight = Boolean(resolved.wrap.height);
 
   // Build <picture><source> entries from configured breakpoints (smallest maxWidth first per HTML <picture> matching)
@@ -127,7 +153,22 @@ export function ImageRenderer({ block, props: p, resolved, ctx }: TypedBlockRend
     return out;
   })();
 
-  const imgEl = imgSrc ? (
+  const imgEl = assetMissing ? (
+    <div
+      role="img"
+      aria-label={p.alt || 'Missing media asset'}
+      style={{
+        padding: '28px 16px',
+        textAlign: 'center',
+        border: `1px dashed ${ctx.theme.muted || '#94a3b8'}`,
+        borderRadius: resolved.wrap.borderRadius ?? resolved.radius,
+        fontSize: 12,
+        opacity: 0.75,
+      }}
+    >
+      Missing local asset ({rawImgSrc}). Re-select or replace in Media Library.
+    </div>
+  ) : imgSrc ? (
     <img
       src={imgSrc}
       alt={p.alt || ''}

@@ -10,7 +10,7 @@ export async function registerCustomFontAssetInBrowser(asset: MediaAsset): Promi
   if (loadedFontIds.has(asset.id)) return true;
 
   try {
-    let source: BinaryData | string | null = null;
+    let source: ArrayBuffer | string | null = null;
     if (asset.blobRef) {
       const rec = await storage.getAssetBlob(asset.blobRef);
       if (rec?.blob) {
