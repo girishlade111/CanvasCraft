@@ -106,6 +106,7 @@ export function CssUnitField({
   onCommitPreview,
   onCancelPreview,
   onReset,
+  customValidator,
 }: {
   label: string;
   propKey: string;
@@ -125,6 +126,7 @@ export function CssUnitField({
   onCommitPreview?: (next: string) => void;
   onCancelPreview?: () => void;
   onReset?: () => void;
+  customValidator?: (raw: string) => { ok: boolean; value?: string; reason?: string };
 }) {
   const [draft, setDraft] = useState(value);
   const [focused, setFocused] = useState(false);
@@ -153,7 +155,9 @@ export function CssUnitField({
       onChange('');
       return;
     }
-    const check = validateStylePropertyValue(propKey, trimmed);
+    const check = customValidator
+      ? customValidator(trimmed)
+      : validateStylePropertyValue(propKey, trimmed);
     if (!check.ok) {
       setError(check.reason || 'Invalid value');
       return;
@@ -265,7 +269,9 @@ export function CssUnitField({
               (parsedNext && (parsedNext.unit !== '' || allowedUnits.length === 0)) ||
               allowedKeywords.includes(trimmed.toLowerCase())
             ) {
-              const check = validateStylePropertyValue(propKey, trimmed);
+              const check = customValidator
+                ? customValidator(trimmed)
+                : validateStylePropertyValue(propKey, trimmed);
               if (check.ok && check.value !== undefined) {
                 onChange(check.value);
               }

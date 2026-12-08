@@ -89,6 +89,12 @@ export function TransformsSection({
           allowNegative
           min={-360}
           max={360}
+          customValidator={(raw) => {
+            const m = /^(-?\d+(?:\.\d+)?)\s*(deg)?$/i.exec(raw.trim());
+            if (!m) return { ok: false, reason: 'Expects angle in deg' };
+            const clamped = Math.max(-3600, Math.min(3600, Number(m[1])));
+            return { ok: true, value: `${clamped}deg` };
+          }}
           onChange={(v) => applyTransform({ rotate: v || '0deg' })}
           onPreview={(v) => applyTransform({ rotate: v || '0deg' }, 'preview')}
           onCommitPreview={(v) => applyTransform({ rotate: v || '0deg' }, 'commit')}
