@@ -3,14 +3,13 @@
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, EyeOff, GripVertical, Trash2 } from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
+import type { EditorContextType } from '@/contexts/editor-context';
 import { EditorProvider } from '@/contexts/editor-provider';
 import EditorLayout from '@/components/editor/editor-layout';
 import BlockRenderer from '@/components/editor/block-renderer';
 import type { BlockType } from '@/lib/editor-types';
 
-function Canvas() {
-  const context = useContext(EditorContext);
-  if (!context) return null;
+function CanvasEditor({ context }: { context: EditorContextType }) {
   const {
     project,
     activePage,
@@ -230,6 +229,12 @@ function Canvas() {
       </div>
     </div>
   );
+}
+
+function Canvas() {
+  const context = useContext(EditorContext);
+  if (!context) return null;
+  return <CanvasEditor context={context} />;
 }
 
 export default function EditorPage() {

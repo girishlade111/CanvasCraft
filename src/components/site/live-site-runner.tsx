@@ -270,7 +270,7 @@ export default function LiveSiteRunner({
           <div className="mx-auto my-16 max-w-md rounded-xl border border-black/10 bg-white p-8 text-center text-neutral-900">
             <Lock className="mx-auto mb-3 h-7 w-7 opacity-70" />
             <h2 className="text-[20px] font-semibold">Members Only Page</h2>
-            <p className="mt-2 text-[14px] opacity-75">Please sign in via the Member Portal block to access "{activePage.name}".</p>
+            <p className="mt-2 text-[14px] opacity-75">Please sign in via the Member Portal block to access &quot;{activePage.name}&quot;.</p>
           </div>
         ) : (
           blocks.map((block) => (

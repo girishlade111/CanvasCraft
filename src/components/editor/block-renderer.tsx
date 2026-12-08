@@ -791,7 +791,7 @@ export default function BlockRenderer({
             />
             {q && (
               <div style={{ marginTop: 10, padding: 12, borderRadius: radius, border: `1px solid ${theme.muted}33`, background: theme.surface, maxWidth: 480, fontSize: 13 }}>
-                {pageMatches.length + postMatches.length + prodMatches.length === 0 && <p style={{ margin: 0, opacity: 0.7 }}>No matches for "{searchQuery}".</p>}
+                {pageMatches.length + postMatches.length + prodMatches.length === 0 && <p style={{ margin: 0, opacity: 0.7 }}>No matches for &quot;{searchQuery}&quot;.</p>}
                 {pageMatches.map((pg) => (
                   <div key={pg.id} style={{ padding: '4px 0' }}>
                     <button type="button" onClick={() => onNavigate?.(`/${pg.slug}.html`)} style={{ textDecoration: 'underline', background: 'none', border: 0, cursor: 'pointer', color: theme.primary }}>Page: {pg.name}</button>

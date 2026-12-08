@@ -37,8 +37,7 @@ export default function EditorLayout({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  if (!context) return null;
-  const { inspectorTab, setInspectorTab, preview } = context;
+  const inspectorTab = context?.inspectorTab;
 
   // Auto-open right sidebar when switching to AI or Tester via header buttons
   useEffect(() => {
@@ -47,6 +46,9 @@ export default function EditorLayout({ children }: { children: React.ReactNode }
       else setMobilePanel('right');
     }
   }, [inspectorTab]);
+
+  if (!context) return null;
+  const { setInspectorTab, preview } = context;
 
   const toggleLeft = () => {
     if (window.innerWidth < 1024) setMobilePanel((panel) => (panel === 'left' ? 'none' : 'left'));

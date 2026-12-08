@@ -196,7 +196,7 @@ export default function CmsView({
             {comments.map((cm) => (
               <div key={cm.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-raised p-3">
                 <div>
-                  <div className="text-[12px] font-medium text-ink">{cm.authorName} on "{cm.itemTitle}"</div>
+                  <div className="text-[12px] font-medium text-ink">{cm.authorName} on &quot;{cm.itemTitle}&quot;</div>
                   <p className="text-[12px] text-subtle">{cm.body}</p>
                 </div>
                 <div className="flex items-center gap-1.5">
