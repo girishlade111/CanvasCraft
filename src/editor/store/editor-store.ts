@@ -1127,7 +1127,15 @@ export class EditorEngineStore {
     this.activeTransactionBaseline = null;
     this.setState((prev) => ({
       ...prev,
-      ui: { ...prev.ui, activeVariant: 'A', selectedId: null, selectedIds: [], hoveredId: null },
+      ui: {
+        ...prev.ui,
+        activeVariant: 'A',
+        selectedId: null,
+        selectedIds: [],
+        hoveredId: null,
+        activeStyleClassId: null,
+        liveStylePreview: null,
+      },
     }));
     this.commitDocument((current) => (current.activePageId === id ? current : { ...current, activePageId: id }));
   };
@@ -1245,6 +1253,9 @@ export class EditorEngineStore {
         selectedId: null,
         selectedIds: [],
         hoveredId: null,
+        activeStyleClassId: null,
+        liveStylePreview: null,
+        activeStylePseudoState: 'normal',
         activeLang: project.languages?.defaultLang || 'en',
       },
       history: { past: [], future: [] },
@@ -1326,7 +1337,14 @@ export class EditorEngineStore {
       }
       return {
         ...prev,
-        ui: { ...prev.ui, selectedId: id, selectedIds: nextIds, inspectorTab: nextTab },
+        ui: {
+          ...prev.ui,
+          selectedId: id,
+          selectedIds: nextIds,
+          inspectorTab: nextTab,
+          activeStyleClassId: null,
+          liveStylePreview: null,
+        },
       };
     });
   };
@@ -1352,6 +1370,8 @@ export class EditorEngineStore {
           selectedId: nextPrimary,
           selectedIds: normalized,
           inspectorTab: nextTab,
+          activeStyleClassId: null,
+          liveStylePreview: null,
         },
       };
     });
@@ -1441,7 +1461,11 @@ export class EditorEngineStore {
   };
 
   setDevice = (device: PreviewDevice): void => {
-    this.setState((prev) => (prev.ui.device === device ? prev : { ...prev, ui: { ...prev.ui, device } }));
+    this.setState((prev) =>
+      prev.ui.device === device
+        ? prev
+        : { ...prev, ui: { ...prev.ui, device, liveStylePreview: null } }
+    );
   };
 
   setPreview = (preview: boolean): void => {

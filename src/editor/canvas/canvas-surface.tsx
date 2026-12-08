@@ -6,6 +6,8 @@ import { ArrowDown, ArrowUp, Copy, EyeOff, GripVertical, Trash2 } from 'lucide-r
 import type { BlockType, EditorComponent, PreviewDevice, SitePage, SiteProject } from '@/lib/editor-types';
 import { ModularBlockRenderer } from '@/editor/rendering/renderer-registry';
 import { isBlockHiddenOnDevice } from '@/editor/rendering/style-resolver';
+import { ProjectStylesheet } from '@/editor/styles/css-generation/ProjectStylesheet';
+import type { StylePseudoState } from '@/editor/styles/types/style-types';
 import {
   normalizeRect,
   type Point,
@@ -46,6 +48,8 @@ export interface CanvasSurfaceProps {
   showFrameMeta?: boolean;
   useExternalOverlays?: boolean;
   interactionDisabled?: boolean;
+  forcedPseudoState?: StylePseudoState;
+  inlineFallback?: boolean;
   zoomScale?: number;
   activeDragSource?: DragSourcePayload | null;
   onHoverBlock?: (id: string | null) => void;
@@ -105,6 +109,8 @@ export function CanvasSurface({
   showFrameMeta = true,
   useExternalOverlays = false,
   interactionDisabled = false,
+  forcedPseudoState = 'normal',
+  inlineFallback = false,
   zoomScale = 1,
   activeDragSource = null,
   onHoverBlock,
@@ -336,7 +342,15 @@ export function CanvasSurface({
       }}
       onDrop={handleStageDrop}
     >
-      <div ref={stageRef} data-cc-stage-root="true" className="mx-auto w-full">
+      <div ref={stageRef} data-cc-stage-root="true" className="cc-site-root mx-auto w-full">
+        <ProjectStylesheet
+          project={project}
+          blocks={activeBlocks}
+          scopeSelector=".cc-site-root"
+          includeForcedStates
+          activeDevice={device}
+          inlineFallback={inlineFallback}
+        />
         {showFrameMeta && (
           <div className="mb-4 flex items-center justify-between gap-2">
             <span className="ui-mono text-[11px] text-subtle">
@@ -515,6 +529,8 @@ export function CanvasSurface({
                       mode="editor"
                       selectedId={selectedId}
                       selectedIds={selectedIds}
+                      forcedPseudoState={forcedPseudoState}
+                      inlineFallback={inlineFallback}
                       interactionDisabled={interactionDisabled}
                       useExternalOverlays={useExternalOverlays}
                       onSelectBlock={(childId, mods) => onSelectBlock(childId, mods)}

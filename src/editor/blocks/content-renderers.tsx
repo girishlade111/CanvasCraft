@@ -26,7 +26,7 @@ import {
   sanitizeLinkUrl,
 } from '@/lib/sanitize';
 import type { TypedBlockRenderProps } from '@/editor/rendering/render-contract';
-import { EditableText } from './shared';
+import { EditableText, pickTypographyStyles } from './shared';
 
 export function HeadingRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<HeadingProps>) {
   const { theme, device, editable, mode, onUpdateBlock } = ctx;
@@ -34,9 +34,10 @@ export function HeadingRenderer({ block, props: p, resolved, ctx }: TypedBlockRe
     onUpdateBlock?.(block.id, { props: { ...block.props, [key]: next } });
   const Tag = (p.level === 'h1' && mode !== 'editor' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2') as 'h1' | 'h2' | 'h3';
   const size = p.level === 'h1' ? (device === 'mobile' ? 28 : 42) : p.level === 'h3' ? 20 : 30;
+  const typo = pickTypographyStyles(resolved.domWrap);
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <EditableText
         tag={Tag}
         value={p.text || ''}
@@ -49,6 +50,7 @@ export function HeadingRenderer({ block, props: p, resolved, ctx }: TypedBlockRe
           fontWeight: 600,
           margin: 0,
           fontFamily: theme.headingFont || theme.font,
+          ...typo,
         }}
       />
     </div>
@@ -59,15 +61,16 @@ export function TextRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
   const { theme, editable, onUpdateBlock } = ctx;
   const editProp = (key: string) => (next: string) =>
     onUpdateBlock?.(block.id, { props: { ...block.props, [key]: next } });
+  const typo = pickTypographyStyles(resolved.domWrap);
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <EditableText
         tag="p"
         value={p.text || ''}
         editable={editable}
         onCommit={editProp('text')}
-        style={{ fontSize: theme.baseFontSize || 16, lineHeight: 1.65, maxWidth: '68ch', margin: 0 }}
+        style={{ fontSize: theme.baseFontSize || 16, lineHeight: 1.65, maxWidth: '68ch', margin: 0, ...typo }}
       />
     </div>
   );
@@ -75,7 +78,7 @@ export function TextRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
 
 export function RichTextRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<RichTextProps>) {
   return (
-    <div style={{ maxWidth: ctx.theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: ctx.theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: sanitizeHtml(p.html) }} />
     </div>
   );
@@ -85,17 +88,19 @@ export function ImageRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
   const imgSrc = sanitizeImageUrl(p.src);
   const hasExplicitHeight = Boolean(resolved.wrap.height);
   return (
-    <div style={{ maxWidth: ctx.theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: ctx.theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       {imgSrc && (
         <img
           src={imgSrc}
           alt={p.alt || ''}
+          className="cc-media-target"
           style={{
             width: '100%',
             height: hasExplicitHeight ? (p.caption ? 'calc(100% - 26px)' : '100%') : undefined,
             aspectRatio: resolved.wrap.aspectRatio,
-            objectFit: hasExplicitHeight || resolved.wrap.aspectRatio ? 'cover' : undefined,
-            borderRadius: resolved.radius,
+            objectFit: resolved.wrap.objectFit ?? (hasExplicitHeight || resolved.wrap.aspectRatio ? 'cover' : undefined),
+            objectPosition: resolved.wrap.objectPosition,
+            borderRadius: resolved.wrap.borderRadius ?? resolved.radius,
             display: 'block',
           }}
         />
@@ -108,7 +113,7 @@ export function ImageRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
 export function GalleryRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<GalleryProps>) {
   const { theme, device } = ctx;
   return (
-    <div id="work" style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div id="work" className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div
         className="cc-gallery"
         style={{
@@ -142,7 +147,7 @@ export function CarouselRenderer({ props: p, resolved, ctx }: TypedBlockRenderPr
   const currentImg = current ? sanitizeImageUrl(current.src) : '';
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       {current && (
         <div
           style={{
@@ -193,7 +198,7 @@ export function VideoRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
   const { theme } = ctx;
   const embed = safeVideoEmbedUrl(String(p.url || ''));
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       {embed ? (
         <iframe
           src={embed}
@@ -233,7 +238,7 @@ export function AudioRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
   const { theme } = ctx;
   const audioSrc = sanitizeAudioUrl(p.src);
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div style={{ padding: 18, borderRadius: resolved.radius, border: `1px solid ${theme.muted}33`, background: theme.surface }}>
         <div style={{ fontWeight: 600, fontSize: 15 }}>{p.title}</div>
         <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 10 }}>{p.artist}</div>
@@ -249,7 +254,7 @@ export function TabsRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<
   const tabItems = p.tabs || [];
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div style={{ display: 'flex', gap: 8, borderBottom: `1px solid ${theme.muted}33`, marginBottom: 16, flexWrap: 'wrap' }}>
         {tabItems.map((tab, idx) => (
           <button
@@ -280,7 +285,7 @@ export function TabsRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<
 export function AccordionRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<AccordionProps>) {
   const { theme } = ctx;
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       {(p.items || []).map((item, i) => (
         <details key={i} style={{ borderBottom: `1px solid ${theme.muted}33`, padding: '16px 0' }}>
           <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 500 }}>{item.question}</summary>
@@ -294,7 +299,7 @@ export function AccordionRenderer({ props: p, resolved, ctx }: TypedBlockRenderP
 export function TableRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<TableProps>) {
   const { theme } = ctx;
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', overflowX: 'auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', overflowX: 'auto', ...resolved.domWrap }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
         <thead>
           <tr>
@@ -324,7 +329,7 @@ export function TableRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
 export function MapRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<MapProps>) {
   const { theme } = ctx;
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <iframe
         title="Location map"
         sandbox="allow-scripts allow-same-origin"
@@ -341,14 +346,15 @@ export function SocialIconsRenderer({ props: p, resolved, ctx }: TypedBlockRende
   const { theme } = ctx;
   return (
     <div
+      className={resolved.surfaceClassName}
       style={{
-        ...resolved.wrap,
         maxWidth: theme.maxWidth,
         margin: '0 auto',
         display: 'flex',
         gap: 10,
         flexWrap: 'wrap',
         justifyContent: p.align === 'center' ? 'center' : 'flex-start',
+        ...resolved.domWrap,
       }}
     >
       {(p.links || []).map((l, idx) => (
@@ -386,7 +392,7 @@ export function SearchBarRenderer({ props: p, resolved, ctx }: TypedBlockRenderP
     q && project ? project.products.filter((pr) => pr.active && pr.title.toLowerCase().includes(q)) : [];
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <input
         type="search"
         value={searchQuery}
@@ -447,5 +453,5 @@ export function SearchBarRenderer({ props: p, resolved, ctx }: TypedBlockRenderP
 }
 
 export function EmbedRenderer({ props: p, resolved }: TypedBlockRenderProps<EmbedProps>) {
-  return <div style={resolved.wrap} dangerouslySetInnerHTML={{ __html: sanitizeHtml(p.html) }} />;
+  return <div className={resolved.surfaceClassName} style={resolved.domWrap} dangerouslySetInnerHTML={{ __html: sanitizeHtml(p.html) }} />;
 }

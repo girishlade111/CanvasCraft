@@ -6,6 +6,8 @@ import type {
   CanvasTool,
   CanvasViewportState,
   ComponentStyle,
+  CssAnimationSpec,
+  DesignToken,
   EditorComponent,
   InspectorTab,
   PreviewDevice,
@@ -14,8 +16,13 @@ import type {
   SiteTheme,
 } from '@/lib/editor-types';
 import type {
+  DesignTokenCategory,
+  StylePseudoState,
+} from '@/editor/styles/types/style-types';
+import type {
   EditorEngineState,
   EditorEngineStore,
+  LiveStylePreview,
   MutationFeedback,
 } from '@/editor/store/editor-store';
 import { getActivePageBlocks } from '@/editor/store/editor-store';
@@ -30,7 +37,48 @@ export interface EditorActions {
   ) => MutationFeedback & { blockId?: string };
   updateBlock: (id: string, patch: Partial<EditorComponent>) => MutationFeedback;
   updateBlockProps: (id: string, propPatch: Record<string, unknown>) => MutationFeedback;
-  updateBlockStyles: (id: string, stylePatch: ComponentStyle, deviceOverride?: PreviewDevice) => MutationFeedback;
+  updateBlockStyles: (
+    id: string,
+    stylePatch: ComponentStyle,
+    deviceOverride?: PreviewDevice,
+    stateOverride?: StylePseudoState
+  ) => MutationFeedback;
+  updateBlocksStylesBatch: (
+    ids: string[],
+    stylePatch: ComponentStyle,
+    deviceOverride?: PreviewDevice,
+    stateOverride?: StylePseudoState
+  ) => MutationFeedback & { updatedCount: number; skippedLocked: number };
+  updateBlockCssAnimation: (id: string, spec: CssAnimationSpec | undefined) => MutationFeedback;
+  setBlockClassNames: (id: string, classNames: string[]) => MutationFeedback;
+  assignClassToBlocks: (ids: string[], classId: string, assign: boolean) => MutationFeedback;
+  createStyleClass: (
+    name: string,
+    initialStyles?: ComponentStyle,
+    assignToBlockIds?: string[]
+  ) => MutationFeedback & { classId?: string };
+  renameStyleClass: (classId: string, newName: string) => MutationFeedback;
+  duplicateStyleClass: (classId: string) => MutationFeedback & { classId?: string };
+  updateStyleClassStyles: (
+    classId: string,
+    stylePatch: ComponentStyle,
+    deviceOverride?: PreviewDevice,
+    stateOverride?: StylePseudoState
+  ) => MutationFeedback;
+  deleteStyleClass: (classId: string, mode?: 'remove' | 'detach') => MutationFeedback;
+  createDesignToken: (
+    name: string,
+    category: DesignTokenCategory,
+    value: string
+  ) => MutationFeedback & { tokenId?: string };
+  updateDesignToken: (
+    tokenId: string,
+    patch: Partial<Pick<DesignToken, 'name' | 'value'>>
+  ) => MutationFeedback;
+  deleteDesignToken: (tokenId: string, mode?: 'detach' | 'clear') => MutationFeedback;
+  setActiveStylePseudoState: (state: StylePseudoState) => void;
+  setActiveStyleClassId: (classId: string | null) => void;
+  setLiveStylePreview: (preview: LiveStylePreview | null) => void;
   removeBlock: (id: string) => MutationFeedback;
   removeBlocks: (ids: string[]) => MutationFeedback;
   duplicateBlock: (id: string) => MutationFeedback & { copyId?: string | null };
@@ -205,6 +253,21 @@ export function buildStableEditorActions(
     updateBlock: store.updateBlock,
     updateBlockProps: store.updateBlockProps,
     updateBlockStyles: store.updateBlockStyles,
+    updateBlocksStylesBatch: store.updateBlocksStylesBatch,
+    updateBlockCssAnimation: store.updateBlockCssAnimation,
+    setBlockClassNames: store.setBlockClassNames,
+    assignClassToBlocks: store.assignClassToBlocks,
+    createStyleClass: store.createStyleClass,
+    renameStyleClass: store.renameStyleClass,
+    duplicateStyleClass: store.duplicateStyleClass,
+    updateStyleClassStyles: store.updateStyleClassStyles,
+    deleteStyleClass: store.deleteStyleClass,
+    createDesignToken: store.createDesignToken,
+    updateDesignToken: store.updateDesignToken,
+    deleteDesignToken: store.deleteDesignToken,
+    setActiveStylePseudoState: store.setActiveStylePseudoState,
+    setActiveStyleClassId: store.setActiveStyleClassId,
+    setLiveStylePreview: store.setLiveStylePreview,
     removeBlock: store.removeBlock,
     removeBlocks: store.removeBlocks,
     duplicateBlock: store.duplicateBlock,
@@ -250,6 +313,18 @@ export function buildStableEditorActions(
 
 export function useProjectState(): SiteProject {
   return useEditorSelector((s) => s.document.project);
+}
+
+export function useActiveStylePseudoState(): StylePseudoState {
+  return useEditorSelector((s) => s.ui.activeStylePseudoState);
+}
+
+export function useActiveStyleClassId(): string | null {
+  return useEditorSelector((s) => s.ui.activeStyleClassId);
+}
+
+export function useLiveStylePreview(): LiveStylePreview | null {
+  return useEditorSelector((s) => s.ui.liveStylePreview);
 }
 
 export function useOperationalStatus() {

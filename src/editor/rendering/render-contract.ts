@@ -10,6 +10,7 @@ import type {
 } from '@/lib/editor-types';
 import { shouldPersistBusinessRecord } from '@/lib/preview-policy';
 import type { ResolvedBlockStyle } from './style-resolver';
+import type { StylePseudoState } from '@/editor/styles/types/style-types';
 
 export interface RenderRuntimeContext {
   theme: SiteTheme;
@@ -22,6 +23,8 @@ export interface RenderRuntimeContext {
   editable: boolean;
   selectedId?: string | null;
   selectedIds?: string[];
+  forcedPseudoState?: StylePseudoState;
+  inlineFallback?: boolean;
   interactionDisabled?: boolean;
   useExternalOverlays?: boolean;
   cartCount: number;

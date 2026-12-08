@@ -5,6 +5,7 @@ import { Monitor, ShoppingBag, Smartphone, Tablet, X } from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
 import BlockRenderer from './block-renderer';
 import { findPage } from '@/lib/editor-data';
+import { ProjectStylesheet } from '@/editor/styles/css-generation/ProjectStylesheet';
 import type { PreviewDevice, ProductItem, SiteMember } from '@/lib/editor-types';
 
 const devices: { id: PreviewDevice; label: string; icon: typeof Monitor }[] = [
@@ -142,13 +143,20 @@ export default function Preview() {
 
       <div className="flex-1 overflow-auto">
         <div
-          className="mx-auto min-h-full"
+          className="cc-site-root mx-auto min-h-full"
           style={{
             maxWidth: device === 'desktop' ? '100%' : device === 'tablet' ? 768 : 390,
             background: project.theme.background,
             color: project.theme.text,
           }}
         >
+          <ProjectStylesheet
+            project={project}
+            blocks={visibleBlocks}
+            scopeSelector=".cc-site-root"
+            includeForcedStates={false}
+            activeDevice={device}
+          />
           {visibleBlocks.map((block) => (
             <BlockRenderer
               key={block.id}

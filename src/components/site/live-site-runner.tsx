@@ -10,6 +10,7 @@ import { sanitizeFileName, sanitizeRedirectTarget } from '@/lib/sanitize';
 import { storage } from '@/lib/storage/idb';
 import { builtInPlugins } from '@/lib/plugin-sdk';
 import { runWorkflowsForTrigger } from '@/lib/workflow-engine';
+import { ProjectStylesheet } from '@/editor/styles/css-generation/ProjectStylesheet';
 import BlockRenderer from '@/components/editor/block-renderer';
 
 export default function LiveSiteRunner({
@@ -275,7 +276,13 @@ export default function LiveSiteRunner({
         </div>
       )}
 
-      <div className="mx-auto" style={{ maxWidth: device === 'mobile' ? 390 : device === 'tablet' ? 768 : '100%' }}>
+      <div className="cc-site-root mx-auto" style={{ maxWidth: device === 'mobile' ? 390 : device === 'tablet' ? 768 : '100%' }}>
+        <ProjectStylesheet
+          project={project}
+          blocks={blocks}
+          scopeSelector=".cc-site-root"
+          includeForcedStates={false}
+        />
         {activePage.requiresAuth && !memberSession ? (
           <div className="mx-auto my-16 max-w-md rounded-xl border border-black/10 bg-white p-8 text-center text-neutral-900">
             <Lock className="mx-auto mb-3 h-7 w-7 opacity-70" />

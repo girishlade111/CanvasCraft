@@ -31,6 +31,13 @@ export interface DropTargetDescriptor {
 
 function getContainerLayoutOrientation(container: EditorComponent | null): 'horizontal' | 'vertical' {
   if (!container) return 'vertical';
+  const s = container.styles || {};
+  const disp = String(s.display || '');
+  if (disp === 'grid' || disp === 'inline-grid') return 'horizontal';
+  if (disp === 'flex' || disp === 'inline-flex') {
+    const dir = String(s.flexDirection || (container.props.direction === 'row' ? 'row' : 'column'));
+    return dir === 'row' || dir === 'row-reverse' ? 'horizontal' : 'vertical';
+  }
   if (container.type === 'Grid' || container.type === 'Columns') return 'horizontal';
   if (container.type === 'Container' && container.props.direction === 'row') return 'horizontal';
   return 'vertical';

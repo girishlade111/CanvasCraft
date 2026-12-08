@@ -14,7 +14,15 @@ import type {
 } from '@/lib/editor-types';
 import { sanitizeImageUrl, sanitizeLinkUrl, sanitizeSvg } from '@/lib/sanitize';
 import type { TypedBlockRenderProps } from '@/editor/rendering/render-contract';
-import { ContainerChildren, EditableText, LINK_CLASS, SmartLink } from './shared';
+import {
+  ContainerChildren,
+  EditableText,
+  LINK_CLASS,
+  pickTypographyStyles,
+  SmartLink,
+  splitButtonTargetStyles,
+  splitContainerLayoutStyles,
+} from './shared';
 
 export function NavbarRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<NavbarProps>) {
   const { theme, editable, cartCount, onNavigate, onOpenCart, onUpdateBlock } = ctx;
@@ -23,15 +31,16 @@ export function NavbarRenderer({ block, props: p, resolved, ctx }: TypedBlockRen
 
   return (
     <div
+      className={resolved.surfaceClassName}
       style={{
         maxWidth: theme.maxWidth,
         margin: '0 auto',
-        ...resolved.wrap,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 16,
         flexWrap: 'wrap',
+        ...resolved.domWrap,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -88,15 +97,15 @@ export function HeroRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
 
   return (
     <div
-      className="cc-hero"
+      className={`cc-hero ${resolved.surfaceClassName}`}
       style={{
         maxWidth: theme.maxWidth,
         margin: '0 auto',
-        ...resolved.wrap,
         display: 'grid',
         gap: 40,
         gridTemplateColumns: p.image && device !== 'mobile' ? '1.1fr 0.9fr' : '1fr',
         alignItems: 'center',
+        ...resolved.domWrap,
       }}
     >
       <div>
@@ -188,10 +197,12 @@ export function HeroRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
 
 export function ContainerRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<ContainerProps>) {
   const { theme, device, editable, onDropInContainer } = ctx;
+  const { outer, innerLayout } = splitContainerLayoutStyles(resolved.domWrap);
   return (
     <div
       data-cc-container-id={block.id}
-      style={resolved.wrap}
+      className={resolved.surfaceClassName}
+      style={outer}
       onDragOver={(e) => {
         if (editable) {
           e.preventDefault();
@@ -206,6 +217,7 @@ export function ContainerRenderer({ block, props: p, resolved, ctx }: TypedBlock
       }}
     >
       <div
+        className="cc-layout-target"
         style={{
           maxWidth: p.maxWidth || theme.maxWidth,
           margin: '0 auto',
@@ -214,6 +226,7 @@ export function ContainerRenderer({ block, props: p, resolved, ctx }: TypedBlock
           gap: p.gap || '16px',
           alignItems: p.align || 'stretch',
           justifyContent: p.justify || 'flex-start',
+          ...innerLayout,
         }}
       >
         <ContainerChildren childrenIds={block.children || []} ctx={ctx} />
@@ -224,10 +237,12 @@ export function ContainerRenderer({ block, props: p, resolved, ctx }: TypedBlock
 
 export function GridRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<GridProps>) {
   const { theme, device, editable, onDropInContainer } = ctx;
+  const { outer, innerLayout } = splitContainerLayoutStyles(resolved.domWrap);
   return (
     <div
       data-cc-container-id={block.id}
-      style={resolved.wrap}
+      className={resolved.surfaceClassName}
+      style={outer}
       onDragOver={(e) => {
         if (editable) {
           e.preventDefault();
@@ -242,12 +257,14 @@ export function GridRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
       }}
     >
       <div
+        className="cc-layout-target"
         style={{
           maxWidth: theme.maxWidth,
           margin: '0 auto',
           display: 'grid',
           gridTemplateColumns: device === 'mobile' ? '1fr' : `repeat(${Number(p.columns) || 3}, minmax(0, 1fr))`,
           gap: p.gap || '20px',
+          ...innerLayout,
         }}
       >
         <ContainerChildren childrenIds={block.children || []} ctx={ctx} />
@@ -259,10 +276,12 @@ export function GridRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
 export function ColumnsRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<ColumnsProps>) {
   const { theme, device, editable, onDropInContainer } = ctx;
   const cols = p.ratio === '2:1' ? '2fr 1fr' : p.ratio === '1:2' ? '1fr 2fr' : '1fr 1fr';
+  const { outer, innerLayout } = splitContainerLayoutStyles(resolved.domWrap);
   return (
     <div
       data-cc-container-id={block.id}
-      style={resolved.wrap}
+      className={resolved.surfaceClassName}
+      style={outer}
       onDragOver={(e) => {
         if (editable) {
           e.preventDefault();
@@ -277,12 +296,14 @@ export function ColumnsRenderer({ block, props: p, resolved, ctx }: TypedBlockRe
       }}
     >
       <div
+        className="cc-layout-target"
         style={{
           maxWidth: theme.maxWidth,
           margin: '0 auto',
           display: 'grid',
           gridTemplateColumns: device === 'mobile' && p.stackOnMobile !== false ? '1fr' : cols,
           gap: p.gap || '24px',
+          ...innerLayout,
         }}
       >
         <ContainerChildren childrenIds={block.children || []} ctx={ctx} />
@@ -295,19 +316,21 @@ export function FooterRenderer({ block, props: p, resolved, ctx }: TypedBlockRen
   const { theme, editable, onNavigate, onUpdateBlock } = ctx;
   const editProp = (key: string) => (next: string) =>
     onUpdateBlock?.(block.id, { props: { ...block.props, [key]: next } });
+  const typo = pickTypographyStyles(resolved.wrap);
 
   return (
     <div
+      className={resolved.surfaceClassName}
       style={{
         maxWidth: theme.maxWidth,
         margin: '0 auto',
-        ...resolved.wrap,
         display: 'flex',
         justifyContent: 'space-between',
         gap: 16,
         flexWrap: 'wrap',
         borderTop: `1px solid ${theme.muted}33`,
         paddingTop: 24,
+        ...resolved.domWrap,
       }}
     >
       <EditableText
@@ -315,7 +338,7 @@ export function FooterRenderer({ block, props: p, resolved, ctx }: TypedBlockRen
         value={p.text || ''}
         editable={editable}
         onCommit={editProp('text')}
-        style={{ fontSize: 13, opacity: 0.7 }}
+        style={{ fontSize: 13, opacity: 0.7, ...typo }}
       />
       <span style={{ display: 'flex', gap: 16 }}>
         {(p.links || []).map((item, i) => (
@@ -329,12 +352,13 @@ export function FooterRenderer({ block, props: p, resolved, ctx }: TypedBlockRen
 export function DividerRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<DividerProps>) {
   return (
     <div
+      className={resolved.surfaceClassName}
       style={{
         maxWidth: ctx.theme.maxWidth,
         margin: '0 auto',
-        ...resolved.wrap,
         paddingTop: Number(p.spacing) || 16,
         paddingBottom: Number(p.spacing) || 16,
+        ...resolved.domWrap,
       }}
     >
       <div style={{ height: 1, background: `${ctx.theme.muted}33` }} />
@@ -343,12 +367,18 @@ export function DividerRenderer({ props: p, resolved, ctx }: TypedBlockRenderPro
 }
 
 export function SpacerRenderer({ props: p, resolved }: TypedBlockRenderProps<SpacerProps>) {
-  return <div style={{ ...resolved.wrap, height: resolved.wrap.height ?? (Number(p.height) || 48) }} />;
+  return (
+    <div
+      className={resolved.surfaceClassName}
+      style={{ height: resolved.wrap.height ?? (Number(p.height) || 48), ...resolved.domWrap }}
+    />
+  );
 }
 
 export function PopupRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<PopupProps>) {
   const { theme, mode, onNavigate } = ctx;
   const [popupOpen, setPopupOpen] = useState(false);
+  const { outer, target } = splitButtonTargetStyles(resolved.domWrap);
 
   useEffect(() => {
     if (mode === 'editor') return;
@@ -359,9 +389,10 @@ export function PopupRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
   }, [mode, p.autoTrigger, p.delaySeconds]);
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...outer }}>
       <button
         type="button"
+        className="cc-btn-target"
         onClick={(e) => {
           e.stopPropagation();
           setPopupOpen(true);
@@ -375,6 +406,7 @@ export function PopupRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
           color: '#fff',
           cursor: 'pointer',
           fontSize: 14,
+          ...target,
         }}
       >
         {p.triggerLabel || 'Open Popup'}

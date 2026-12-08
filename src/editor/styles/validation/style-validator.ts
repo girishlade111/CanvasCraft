@@ -864,8 +864,9 @@ export function parseTransitions(raw: unknown): TransitionItem[] {
   const out: TransitionItem[] = [];
   entries.slice(0, 10).forEach((entry, idx) => {
     const tokens = entry.trim().match(/(?:[^\s(]+|\([^)]*\))+/g) || [];
-    if (!tokens.length) return;
-    const prop = tokens[0].toLowerCase();
+    const firstTok = tokens[0];
+    if (!firstTok) return;
+    const prop = firstTok.toLowerCase();
     if (!ALLOWED_TRANSITION_PROPS.has(prop)) return;
     const durParsed = parseCssNumberAndUnit(tokens[1] || '200ms');
     const durationMs = durParsed

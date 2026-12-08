@@ -12,6 +12,7 @@ import {
 } from '@/editor/bridge/canvas-bridge';
 import { isEditableEventTarget, matchShortcutAction } from '@/editor/canvas/shortcuts/shortcut-registry';
 import type { DragSourcePayload } from '@/editor/canvas/drag-drop/drop-target-engine';
+import type { InteractivePseudoState, StylePseudoState, StyleRecord } from '@/editor/styles/types/style-types';
 import { CanvasSurface } from './canvas-surface';
 
 class CanvasRuntimeErrorBoundary extends React.Component<
@@ -43,6 +44,8 @@ class CanvasRuntimeErrorBoundary extends React.Component<
 interface PreviewStyleOverride {
   blockId: string;
   device: PreviewDevice;
+  pseudoState?: StylePseudoState;
+  classId?: string;
   stylePatch: Record<string, string | number>;
 }
 
@@ -65,6 +68,7 @@ export function CanvasRuntime() {
   const [interactionDisabled, setInteractionDisabled] = useState(false);
   const [activeDragSource, setActiveDragSource] = useState<DragSourcePayload | null>(null);
   const [previewOverride, setPreviewOverride] = useState<PreviewStyleOverride | null>(null);
+  const [forcedPseudoState, setForcedPseudoState] = useState<StylePseudoState>('normal');
 
   const rootRef = useRef<HTMLDivElement>(null);
   const revisionRef = useRef<number>(-1);
@@ -177,9 +181,17 @@ export function CanvasRuntime() {
             setPreviewOverride({
               blockId: msg.blockId,
               device: msg.device,
+              pseudoState: msg.pseudoState,
+              classId: msg.classId,
               stylePatch: msg.stylePatch,
             });
           }
+          return;
+
+        case 'UPDATE_STYLE_PREVIEW_STATE':
+          if (projectRef.current?.id !== msg.projectId) return;
+          setSelectedId(msg.selectedId);
+          setForcedPseudoState(msg.pseudoState);
           return;
 
         case 'REQUEST_MEASUREMENTS':
@@ -253,13 +265,72 @@ export function CanvasRuntime() {
     [project]
   );
 
+  const effectiveProject = useMemo(() => {
+    if (!project || !previewOverride?.classId) return project;
+    return {
+      ...project,
+      styleClasses: (project.styleClasses || []).map((cls) => {
+        if (cls.id !== previewOverride.classId) return cls;
+        const ps = previewOverride.pseudoState || 'normal';
+        if (ps === 'normal') {
+          if (previewOverride.device === 'desktop') {
+            return { ...cls, styles: { ...cls.styles, ...previewOverride.stylePatch } };
+          }
+          return {
+            ...cls,
+            responsive: {
+              ...(cls.responsive || {}),
+              [previewOverride.device]: {
+                ...(cls.responsive?.[previewOverride.device] || {}),
+                ...previewOverride.stylePatch,
+              },
+            },
+          };
+        }
+        const st = ps as InteractivePseudoState;
+        return {
+          ...cls,
+          states: {
+            ...(cls.states || {}),
+            [st]: { ...(cls.states?.[st] || {}), ...previewOverride.stylePatch },
+          },
+        };
+      }),
+    };
+  }, [project, previewOverride]);
+
   const activeBlocks = useMemo(() => {
-    if (!project) return [];
-    const base = getActivePageBlocks(project, activeVariant);
-    if (!previewOverride) return base;
+    if (!effectiveProject) return [];
+    const base = getActivePageBlocks(effectiveProject, activeVariant);
+    if (!previewOverride || previewOverride.classId) return base;
+    const ps = previewOverride.pseudoState || 'normal';
     const patchTree = (list: EditorComponent[]): EditorComponent[] =>
       list.map((item) => {
         if (item.id === previewOverride.blockId) {
+          if (ps !== 'normal') {
+            const st = ps as InteractivePseudoState;
+            const prevStates = item.stateStyles || {};
+            if (previewOverride.device === 'desktop') {
+              return {
+                ...item,
+                stateStyles: {
+                  ...prevStates,
+                  [st]: { ...(prevStates[st] || {}), ...previewOverride.stylePatch } as StyleRecord,
+                },
+              };
+            }
+            const devStates = prevStates[previewOverride.device] || {};
+            return {
+              ...item,
+              stateStyles: {
+                ...prevStates,
+                [previewOverride.device]: {
+                  ...devStates,
+                  [st]: { ...(devStates[st] || {}), ...previewOverride.stylePatch } as StyleRecord,
+                },
+              },
+            };
+          }
           if (previewOverride.device === 'desktop') {
             return { ...item, styles: { ...item.styles, ...previewOverride.stylePatch } };
           }
@@ -281,7 +352,7 @@ export function CanvasRuntime() {
         return item;
       });
     return patchTree(base);
-  }, [project, activeVariant, previewOverride]);
+  }, [effectiveProject, activeVariant, previewOverride]);
 
   const handleStageMeasure = useCallback(
     (stageWidth: number, stageHeight: number, rects: Record<string, { left: number; top: number; right: number; bottom: number; width: number; height: number }>) => {
@@ -325,7 +396,7 @@ export function CanvasRuntime() {
         onErrorReport={(message) => postToEditor({ type: 'RUNTIME_ERROR', message })}
       >
         <CanvasSurface
-          project={project}
+          project={effectiveProject || project}
           activePage={activePage}
           activeBlocks={activeBlocks}
           activeVariant={activeVariant}
@@ -333,6 +404,7 @@ export function CanvasRuntime() {
           device={device}
           selectedId={selectedId}
           selectedIds={selectedIds}
+          forcedPseudoState={forcedPseudoState}
           showFrameMeta={false}
           useExternalOverlays
           interactionDisabled={interactionDisabled}

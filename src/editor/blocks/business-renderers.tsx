@@ -66,7 +66,7 @@ export function FormRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
   };
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <h3 style={{ fontSize: 26, fontWeight: 500, margin: '0 0 18px' }}>{p.title}</h3>
       {isMulti && (
         <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 12 }}>
@@ -191,7 +191,7 @@ export function NewsletterRenderer({ props: p, resolved, ctx }: TypedBlockRender
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div style={{ padding: 28, borderRadius: resolved.radius, border: `1px solid ${theme.muted}33`, background: theme.surface }}>
         <h3 style={{ margin: '0 0 6px', fontSize: 22 }}>{p.title}</h3>
         <p style={{ margin: '0 0 16px', fontSize: 14, opacity: 0.75 }}>{p.subtitle}</p>
@@ -277,7 +277,7 @@ export function ProductGridRenderer({ props: p, resolved, ctx }: TypedBlockRende
   const visible = shopCat === 'All' ? products : products.filter((pr) => pr.category === shopCat);
 
   return (
-    <div id="shop" style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div id="shop" className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <h3 style={{ margin: 0, fontSize: 26 }}>{p.title}</h3>
         {p.showFilter && (
@@ -393,7 +393,7 @@ export function BlogFeedRenderer({ props: p, resolved, ctx }: TypedBlockRenderPr
 
   if (activePost) {
     return (
-      <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+      <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
         <button
           type="button"
           onClick={() => setOpenPostId(null)}
@@ -469,7 +469,7 @@ export function BlogFeedRenderer({ props: p, resolved, ctx }: TypedBlockRenderPr
   }
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <h3 style={{ margin: 0, fontSize: 26 }}>{p.title}</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -542,7 +542,7 @@ export function BookingRenderer({ props: p, resolved, ctx }: TypedBlockRenderPro
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   return (
-    <div id="booking" style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div id="booking" className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div style={{ padding: 24, borderRadius: resolved.radius, border: `1px solid ${theme.muted}33`, background: theme.surface }}>
         <h3 style={{ margin: '0 0 6px', fontSize: 24 }}>{p.title}</h3>
         <p style={{ margin: '0 0 18px', fontSize: 14, opacity: 0.75 }}>{p.subtitle}</p>
@@ -628,7 +628,7 @@ export function MemberPortalRenderer({ props: p, resolved, ctx }: TypedBlockRend
   const [authMsg, setAuthMsg] = useState('');
 
   return (
-    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
+    <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <div style={{ padding: 24, borderRadius: resolved.radius, border: `1px solid ${theme.muted}33`, background: theme.surface, maxWidth: 520 }}>
         <h3 style={{ margin: '0 0 6px', fontSize: 22 }}>{p.title}</h3>
         <p style={{ margin: '0 0 16px', fontSize: 14, opacity: 0.75 }}>{p.subtitle}</p>

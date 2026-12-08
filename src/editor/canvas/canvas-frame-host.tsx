@@ -11,11 +11,13 @@ import {
 import {
   useActiveBlocks,
   useActivePage,
+  useActiveStylePseudoState,
   useCanvasViewport,
   useEditorActions,
   useEditorDevice,
   useEditorSelector,
   useHoveredId,
+  useLiveStylePreview,
   useProjectState,
   useSelectedId,
   useSelectedIds,
@@ -71,9 +73,9 @@ import {
   copyBlocksToClipboard,
   copyBlockStylesToClipboard,
   getClipboardBlocks,
-  getClipboardStylesPatch,
   hasClipboardBlocks,
   hasClipboardStyles,
+  resolveClipboardStylesForTarget,
 } from './clipboard/block-clipboard';
 import {
   isEditableEventTarget,
@@ -127,6 +129,8 @@ export function CanvasFrameHost() {
   const viewport = useCanvasViewport();
   const activeVariant = useEditorSelector((s) => s.ui.activeVariant);
   const activeLang = useEditorSelector((s) => s.ui.activeLang);
+  const activeStylePseudoState = useActiveStylePseudoState();
+  const liveStylePreview = useLiveStylePreview();
   const actions = useEditorActions();
 
   const [sessionId, setSessionId] = useState<string>('');
@@ -588,6 +592,41 @@ export function CanvasFrameHost() {
   useEffect(() => {
     if (compatibilityFallback || !runtimeReady) return;
     postToCanvas({
+      type: 'UPDATE_STYLE_PREVIEW_STATE',
+      projectId: project.id,
+      selectedId,
+      pseudoState: activeStylePseudoState,
+    });
+  }, [activeStylePseudoState, compatibilityFallback, postToCanvas, project.id, runtimeReady, selectedId]);
+
+  useEffect(() => {
+    if (compatibilityFallback || !runtimeReady) return;
+    if (!liveStylePreview) {
+      if (selectedId) {
+        postToCanvas({
+          type: 'PREVIEW_BLOCK_STYLE',
+          projectId: project.id,
+          blockId: selectedId,
+          device,
+          stylePatch: null,
+        });
+      }
+      return;
+    }
+    postToCanvas({
+      type: 'PREVIEW_BLOCK_STYLE',
+      projectId: project.id,
+      blockId: liveStylePreview.blockId,
+      device: liveStylePreview.device,
+      pseudoState: liveStylePreview.pseudoState,
+      classId: liveStylePreview.classId,
+      stylePatch: liveStylePreview.stylePatch,
+    });
+  }, [compatibilityFallback, device, liveStylePreview, postToCanvas, project.id, runtimeReady, selectedId]);
+
+  useEffect(() => {
+    if (compatibilityFallback || !runtimeReady) return;
+    postToCanvas({
       type: 'UPDATE_TOOL',
       activeTool: viewport.activeTool,
       interactionDisabled: viewport.activeTool === 'hand' || spaceHeld,
@@ -954,25 +993,27 @@ export function CanvasFrameHost() {
   );
 
   const effectiveInlineBlocks = useMemo(() => {
-    if (!compatibilityFallback || !inlinePreviewStyle) return activeBlocks;
-    const target = findBlock(activeBlocks, inlinePreviewStyle.blockId);
+    if (!compatibilityFallback) return activeBlocks;
+    const activePatch = inlinePreviewStyle ?? (liveStylePreview && !liveStylePreview.classId ? liveStylePreview : null);
+    if (!activePatch) return activeBlocks;
+    const target = findBlock(activeBlocks, activePatch.blockId);
     if (!target) return activeBlocks;
-    if (inlinePreviewStyle.device === 'desktop') {
-      return updateBlockInTree(activeBlocks, inlinePreviewStyle.blockId, {
-        styles: { ...target.styles, ...inlinePreviewStyle.stylePatch },
+    if (activePatch.device === 'desktop') {
+      return updateBlockInTree(activeBlocks, activePatch.blockId, {
+        styles: { ...target.styles, ...activePatch.stylePatch },
       });
     }
     const resp = target.responsive || {};
-    return updateBlockInTree(activeBlocks, inlinePreviewStyle.blockId, {
+    return updateBlockInTree(activeBlocks, activePatch.blockId, {
       responsive: {
         ...resp,
-        [inlinePreviewStyle.device]: {
-          ...(resp[inlinePreviewStyle.device] || {}),
-          ...inlinePreviewStyle.stylePatch,
+        [activePatch.device]: {
+          ...(resp[activePatch.device] || {}),
+          ...activePatch.stylePatch,
         },
       },
     });
-  }, [activeBlocks, compatibilityFallback, inlinePreviewStyle]);
+  }, [activeBlocks, compatibilityFallback, inlinePreviewStyle, liveStylePreview]);
 
   const lockedMap = useMemo(() => {
     const map: Record<string, boolean> = {};
@@ -1151,6 +1192,8 @@ export function CanvasFrameHost() {
                     selectedIds={selectedIds}
                     showFrameMeta={false}
                     useExternalOverlays
+                    inlineFallback
+                    forcedPseudoState={activeStylePseudoState}
                     interactionDisabled={handActive}
                     zoomScale={viewport.zoom}
                     onSelectBlock={(id, mods) => {
@@ -1344,10 +1387,16 @@ export function CanvasFrameHost() {
             copyBlocksToClipboard(list);
           }}
           onPaste={() => executeShortcutAction('edit.paste')}
-          onCopyStyles={() => copyBlockStylesToClipboard(contextMenuBlock)}
+          onCopyStyles={() =>
+            copyBlockStylesToClipboard(contextMenuBlock, { project, includeClasses: true })
+          }
           onPasteStyles={() => {
-            const patch = getClipboardStylesPatch();
-            if (patch) actions.updateBlockStyles(contextMenuBlock.id, patch, device);
+            const res = resolveClipboardStylesForTarget(contextMenuBlock.type, project);
+            if (!res) return;
+            actions.beginTransaction();
+            actions.updateBlockStyles(contextMenuBlock.id, res.patch, device);
+            if (res.classNames?.length) actions.setBlockClassNames(contextMenuBlock.id, res.classNames);
+            actions.commitTransaction();
           }}
           onMoveUp={() =>
             actions.moveBlock(

@@ -19,6 +19,7 @@ import {
   type TypedBlockRenderProps,
 } from './render-contract';
 import { resolveBlockStyle } from './style-resolver';
+import type { StylePseudoState } from '@/editor/styles/types/style-types';
 import {
   ColumnsRenderer,
   ContainerRenderer,
@@ -184,6 +185,8 @@ export interface ModularBlockRendererProps {
   sandbox?: boolean;
   selectedId?: string | null;
   selectedIds?: string[];
+  forcedPseudoState?: StylePseudoState;
+  inlineFallback?: boolean;
   interactionDisabled?: boolean;
   useExternalOverlays?: boolean;
   onSelectBlock?: (id: string, modifiers?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) => void;
@@ -212,6 +215,8 @@ export function ModularBlockRenderer({
   sandbox = false,
   selectedId,
   selectedIds,
+  forcedPseudoState = 'normal',
+  inlineFallback = false,
   interactionDisabled = false,
   useExternalOverlays = false,
   onSelectBlock,
@@ -254,12 +259,18 @@ export function ModularBlockRenderer({
     return () => io.disconnect();
   }, [block.animation?.type, normalizedMode]);
 
+  const activeForcedState: StylePseudoState =
+    normalizedMode === 'editor' && selectedId === block.id ? forcedPseudoState : 'normal';
+
   const resolved = resolveBlockStyle({
     block,
     theme,
+    project,
     device,
     mode: normalizedMode,
     isVisible,
+    forcedState: activeForcedState,
+    inlineFallback,
   });
 
   const { editable: modeEditable, canPersist } = createRenderPolicyFlags(normalizedMode, effectiveSandbox);
@@ -277,6 +288,8 @@ export function ModularBlockRenderer({
     editable,
     selectedId,
     selectedIds,
+    forcedPseudoState,
+    inlineFallback,
     interactionDisabled,
     useExternalOverlays,
     cartCount,
@@ -304,6 +317,8 @@ export function ModularBlockRenderer({
         sandbox={effectiveSandbox}
         selectedId={selectedId}
         selectedIds={selectedIds}
+        forcedPseudoState={forcedPseudoState}
+        inlineFallback={inlineFallback}
         interactionDisabled={interactionDisabled}
         useExternalOverlays={useExternalOverlays}
         onSelectBlock={onSelectBlock}
@@ -326,8 +341,18 @@ export function ModularBlockRenderer({
 
   const Renderer = hasBlockRenderer(block.type) ? BLOCK_RENDERERS[block.type] : null;
 
+  const hasItemWrap = Object.keys(resolved.itemWrap).length > 0;
+  const isSiteHidden = normalizedMode !== 'editor' && (resolved.hidden || resolved.wrap.display === 'none');
+  if (isSiteHidden) return null;
+
   return (
-    <div ref={rootRef} data-cc-block-root="true" className={normalizedMode !== 'editor' ? resolved.hoverClass : ''}>
+    <div
+      ref={rootRef}
+      data-cc-block-root="true"
+      data-cc-force-state={activeForcedState !== 'normal' ? activeForcedState : undefined}
+      style={hasItemWrap ? { width: '100%', height: '100%' } : undefined}
+      className={normalizedMode !== 'editor' ? resolved.hoverClass : ''}
+    >
       <BlockErrorBoundary blockId={block.id} blockType={String(block.type)}>
         {Renderer ? (
           <Renderer block={block} props={block.props as never} resolved={resolved} ctx={ctx} />
