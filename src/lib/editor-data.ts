@@ -199,6 +199,7 @@ export const starterProject = (name = 'North & Co.', id = uid('site')): SiteProj
     name,
     subdomain: slugify(name),
     activePageId: 'page-home',
+    homepagePageId: 'page-home',
     theme: { ...defaultTheme },
     breakpoints: cloneDefaultBreakpoints(),
     globals: {
@@ -208,7 +209,7 @@ export const starterProject = (name = 'North & Co.', id = uid('site')): SiteProj
       footerBlock,
     },
     pages: [
-      makePage('page-home', 'Home', 'index', `${name} | Everyday Ceramics`, 'Small-batch stoneware made to be used every day.', [
+      { ...makePage('page-home', 'Home', 'index', `${name} | Everyday Ceramics`, 'Small-batch stoneware made to be used every day.', [
         structuredClone(navBlock),
         seedBlock('seed-home-hero', 'Hero'),
         seedBlock('seed-home-stats', 'StatsCounter'),
@@ -216,7 +217,7 @@ export const starterProject = (name = 'North & Co.', id = uid('site')): SiteProj
         seedBlock('seed-home-testimonial', 'Testimonial'),
         seedBlock('seed-home-newsletter', 'Newsletter'),
         structuredClone(footerBlock),
-      ]),
+      ]), isHomepage: true },
       makePage('page-shop', 'Shop', 'shop', `Shop | ${name}`, 'Browse ceramics and studio sets.', [
         structuredClone(navBlock),
         seedBlock('seed-shop-heading', 'Heading', { text: 'Studio Shop', level: 'h1' }),

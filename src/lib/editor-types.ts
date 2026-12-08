@@ -224,15 +224,46 @@ export type TypedEditorComponent<T extends BlockType = BlockType> = {
 
 export type RenderMode = 'editor' | 'preview' | 'staging' | 'local-live' | 'export';
 
+export type PageLifecycleStatus = 'draft' | 'active' | 'hidden' | 'excluded';
+
+export interface PageFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DeletedPageSnapshot {
+  id: string;
+  deletedAt: number;
+  page: SitePage;
+  index: number;
+}
+
 export interface SitePage {
   id: string;
   name: string;
   slug: string;
   title: string;
   description: string;
+  ogTitle?: string;
+  ogDescription?: string;
   ogImage?: string;
   canonicalUrl?: string;
   noIndex?: boolean;
+  noFollow?: boolean;
+  includeInSitemap?: boolean;
+  lang?: string;
+  parentId?: string | null;
+  folderId?: string | null;
+  isHomepage?: boolean;
+  status?: PageLifecycleStatus;
+  hideFromNav?: boolean;
+  excludeFromExport?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
   isDynamic?: boolean;
   collectionId?: string;
   requiresAuth?: boolean;
@@ -462,6 +493,7 @@ export interface RedirectRule {
   from: string;
   to: string;
   code: 301 | 302;
+  enabled?: boolean;
 }
 
 export interface SeoSettings {
@@ -521,23 +553,149 @@ export interface SiteGlobals {
   globalAssignments?: GlobalComponentAssignment[];
 }
 
+export type VersionSnapshotType =
+  | 'manual'
+  | 'auto_pre_restore'
+  | 'auto_pre_import'
+  | 'auto_pre_bulk'
+  | 'publish';
+
 export interface SiteVersion {
   id: string;
   siteId: string;
   label: string;
+  description?: string;
+  snapshotType?: VersionSnapshotType;
+  schemaVersion?: number;
+  sourceRevision?: number;
+  sizeBytes?: number;
+  pageCount?: number;
+  assetIds?: string[];
   createdAt: number;
   projectSnapshot: string;
+}
+
+export type AssetKind = 'image' | 'svg' | 'document' | 'audio' | 'video' | 'font';
+
+export interface ResponsiveAssetVariant {
+  id: string;
+  width: number;
+  height: number;
+  mimeType: string;
+  sizeBytes: number;
+  blobRef?: string;
+  dataUrl?: string;
+  createdAt: number;
 }
 
 export interface MediaAsset {
   id: string;
   name: string;
   folder: string;
+  folderId?: string | null;
   mimeType: string;
+  assetKind?: AssetKind;
   width: number;
   height: number;
   sizeBytes: number;
   dataUrl: string;
+  blobRef?: string;
+  checksum?: string;
+  altText?: string;
+  caption?: string;
+  description?: string;
+  tags?: string[];
+  attribution?: string;
+  variants?: ResponsiveAssetVariant[];
+  parentAssetId?: string;
+  isDerivative?: boolean;
+  fontFamily?: string;
+  trashedAt?: number;
+  updatedAt?: number;
+  createdAt: number;
+}
+
+export interface AssetFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AssetBlobRecord {
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
+  checksum: string;
+  blob: Blob;
+  createdAt: number;
+}
+
+export type ProjectLifecycleStatus = 'active' | 'archived' | 'trashed';
+
+export interface ProjectThumbnailRecord {
+  kind: 'schematic' | 'snapshot';
+  dataUrl: string;
+  updatedAt: number;
+  width: number;
+  height: number;
+}
+
+export interface ProjectMetadataRecord {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  tags: string[];
+  folderId: string | null;
+  favorite: boolean;
+  status: ProjectLifecycleStatus;
+  createdAt: number;
+  updatedAt: number;
+  lastOpenedAt: number;
+  archivedAt?: number;
+  deletedAt?: number;
+  originalFolderId?: string | null;
+  pageCount: number;
+  subdomain: string;
+  publishedAt?: number;
+  estimatedSizeBytes: number;
+  thumbnail?: ProjectThumbnailRecord;
+}
+
+export interface ProjectFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CustomSiteTemplate {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  tags: string[];
+  version: string;
+  sourceProjectId?: string;
+  pageCount: number;
+  thumbnail?: ProjectThumbnailRecord;
+  projectBlueprint: string;
+  requiredAssetIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RecoveryRecord {
+  id: string;
+  siteId: string;
+  reason: 'corrupted_document' | 'interrupted_import' | 'interrupted_duplication' | 'migration_failure' | 'quota_failure';
+  rawPayload: string;
+  issues: string[];
   createdAt: number;
 }
 
@@ -570,11 +728,17 @@ export interface SiteProject {
   id: string;
   version: 2;
   name: string;
+  description?: string;
+  category?: string;
+  tags?: string[];
   subdomain: string;
   publishedAt?: number;
   publishedSnapshot?: string;
   pages: SitePage[];
   activePageId: string;
+  homepagePageId?: string;
+  pageFolders?: PageFolder[];
+  deletedPages?: DeletedPageSnapshot[];
   theme: SiteTheme;
   breakpoints?: ResponsiveBreakpoint[];
   styleClasses?: StyleClassDefinition[];

@@ -69,7 +69,7 @@ export interface EditorContextType {
   repairRecoveryProject: () => void;
   dismissRecoveryAsFresh: () => void;
   versions: SiteVersion[];
-  saveVersion: (label?: string) => Promise<void>;
+  saveVersion: (label?: string, description?: string) => Promise<void>;
   restoreVersion: (versionId: string) => void;
   publishSite: () => Promise<void>;
   peers: MultiplayerPeer[];

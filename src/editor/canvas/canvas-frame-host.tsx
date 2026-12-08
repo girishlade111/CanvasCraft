@@ -84,9 +84,9 @@ import {
 import {
   copyBlocksToClipboard,
   copyBlockStylesToClipboard,
-  getClipboardBlocks,
   hasClipboardBlocks,
   hasClipboardStyles,
+  resolveClipboardBlocksPaste,
   resolveClipboardStylesForTarget,
 } from './clipboard/block-clipboard';
 import {
@@ -323,14 +323,33 @@ export function CanvasFrameHost() {
           const targets = currSelectedIds.length
             ? currSelectedIds.map((id) => findBlock(blocks, id)).filter((b): b is EditorComponent => Boolean(b))
             : [];
-          if (targets.length) copyBlocksToClipboard(targets, project.id);
+          if (targets.length) copyBlocksToClipboard(targets, project);
           return;
         }
         case 'edit.paste': {
           const existingIds = new Set(Array.from(blockIndex.keys()));
-          const copies = getClipboardBlocks(existingIds, project);
+          const resolution = resolveClipboardBlocksPaste(existingIds, project, { mode: 'transfer' });
+          if (!resolution.ok) {
+            if (resolution.reason && hasClipboardBlocks()) {
+              toast({
+                variant: 'destructive',
+                title: 'Paste blocked to prevent content loss',
+                description: resolution.reason,
+              });
+            }
+            return;
+          }
+          const copies = resolution.blocks;
           if (!copies.length) return;
           actions.beginTransaction();
+          if (resolution.nextProject && resolution.transferredDefinitionsCount > 0) {
+            actions.updateProject((curr) => ({
+              ...curr,
+              componentDefinitions: resolution.nextProject!.componentDefinitions,
+              styleClasses: resolution.nextProject!.styleClasses,
+              designTokens: resolution.nextProject!.designTokens,
+            }));
+          }
           const anchorId = currSelectedId;
           let targetParentId: string | undefined;
           let insertIdx = blocks.length;
@@ -1700,7 +1719,7 @@ export function CanvasFrameHost() {
             const list = selectedIds.length > 1
               ? selectedIds.map((id) => blockIndex.get(id)).filter((b): b is EditorComponent => Boolean(b))
               : [contextMenuBlock];
-            copyBlocksToClipboard(list, project.id);
+            copyBlocksToClipboard(list, project);
           }}
           onPaste={() => executeShortcutAction('edit.paste')}
           onCopyStyles={() =>

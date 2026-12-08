@@ -187,8 +187,41 @@ export interface EditorActions {
   commitTransaction: () => void;
   cancelTransaction: () => boolean;
   addPage: () => void;
+  addPageWithOptions: (opts?: {
+    mode?: 'blank' | 'starter' | 'duplicate' | 'section';
+    name?: string;
+    slug?: string;
+    sourcePageId?: string;
+    sectionBlocks?: EditorComponent[];
+    parentId?: string | null;
+    folderId?: string | null;
+  }) => MutationFeedback & { pageId?: string };
+  duplicatePage: (pageId: string) => MutationFeedback & { pageId?: string };
+  setHomepage: (pageId: string) => MutationFeedback;
+  updatePageSlugSafely: (
+    pageId: string,
+    rawSlug: string,
+    opts?: { updateInternalLinks?: boolean }
+  ) => MutationFeedback & { slug?: string };
+  movePageHierarchy: (
+    pageId: string,
+    targetParentId: string | null,
+    targetFolderId?: string | null
+  ) => MutationFeedback;
+  createPageFolder: (name: string, parentId?: string | null) => MutationFeedback & { folderId?: string };
+  renamePageFolder: (folderId: string, name: string) => MutationFeedback;
+  deletePageFolder: (folderId: string, strategy?: 'move-to-parent' | 'cancel') => MutationFeedback;
   updatePage: (id: string, patch: Partial<SitePage>) => void;
   deletePage: (id: string) => void;
+  deletePageSafely: (
+    id: string,
+    opts?: {
+      childStrategy?: 'promote' | 'delete-children' | 'cancel';
+      linkStrategy?: 'clear' | 'retarget';
+      replacementPageId?: string;
+    }
+  ) => MutationFeedback;
+  restoreDeletedPage: (snapshotId: string) => MutationFeedback & { pageId?: string };
   setActivePage: (id: string) => void;
   reorderPage: (id: string, direction: -1 | 1) => void;
   updateTheme: (patch: Partial<SiteTheme>) => void;
@@ -508,8 +541,18 @@ export function buildStableEditorActions(
     commitTransaction: () => store.commitTransaction(),
     cancelTransaction: () => store.cancelTransaction(),
     addPage: store.addPage,
+    addPageWithOptions: store.addPageWithOptions,
+    duplicatePage: store.duplicatePage,
+    setHomepage: store.setHomepage,
+    updatePageSlugSafely: store.updatePageSlugSafely,
+    movePageHierarchy: store.movePageHierarchy,
+    createPageFolder: store.createPageFolder,
+    renamePageFolder: store.renamePageFolder,
+    deletePageFolder: store.deletePageFolder,
     updatePage: store.updatePage,
     deletePage: store.deletePage,
+    deletePageSafely: store.deletePageSafely,
+    restoreDeletedPage: store.restoreDeletedPage,
     setActivePage: store.setActivePage,
     reorderPage: store.reorderPage,
     updateTheme: store.updateTheme,

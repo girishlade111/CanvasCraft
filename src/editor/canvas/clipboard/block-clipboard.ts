@@ -1,6 +1,20 @@
-import type { BlockType, ComponentStyle, EditorComponent, SiteProject } from '@/lib/editor-types';
+import type {
+  BlockType,
+  ComponentDefinition,
+  ComponentStyle,
+  DesignToken,
+  EditorComponent,
+  SiteProject,
+  StyleClassDefinition,
+} from '@/lib/editor-types';
 import { cloneWithNewIds } from '@/lib/block-tree';
 import { EditorComponentSchema } from '@/lib/project-schema';
+import { detachComponentInstanceToBlocks } from '@/editor/components/component-resolver';
+import {
+  collectBlockDependencies,
+  transferDependenciesToProject,
+  type DependencySourceContext,
+} from '@/features/portability/dependency-transfer';
 import {
   getBlockStyleCapabilities,
   getCssPropertyDef,
@@ -26,9 +40,10 @@ import type {
 
 export interface ClipboardBlocksPayload {
   kind: 'canvascraft-blocks';
-  version: 1;
+  version: 2;
   sourceProjectId?: string;
   blocks: EditorComponent[];
+  sourceContext?: DependencySourceContext;
   copiedAt: number;
 }
 
@@ -51,24 +66,221 @@ let memoryStylesClipboard: ClipboardStylesPayload | null = null;
 
 export function copyBlocksToClipboard(
   blocks: EditorComponent[],
-  sourceProjectId?: string
+  sourceProjectOrId?: string | SiteProject
 ): ClipboardBlocksPayload | null {
   if (!blocks.length) return null;
+  const sourceProject =
+    typeof sourceProjectOrId === 'object' && sourceProjectOrId !== null ? sourceProjectOrId : undefined;
+  const sourceProjectId =
+    typeof sourceProjectOrId === 'string' ? sourceProjectOrId : sourceProject?.id;
+
   const sanitized = blocks.map((b) => {
     const copy = structuredClone(b);
     delete copy.locked;
     delete copy.lockedBy;
     return copy;
   });
+
+  let sourceContext: DependencySourceContext | undefined;
+  if (sourceProject) {
+    const deps = collectBlockDependencies(sanitized, {
+      projectId: sourceProject.id,
+      componentDefinitions: sourceProject.componentDefinitions,
+      styleClasses: sourceProject.styleClasses,
+      designTokens: sourceProject.designTokens,
+    });
+    const defSet = new Set(deps.definitionIds);
+    const clsSet = new Set(deps.classIds);
+    const tokSet = new Set(deps.tokenIds);
+    const defs: ComponentDefinition[] = (sourceProject.componentDefinitions || [])
+      .filter((d) => defSet.has(d.id))
+      .map((d) => structuredClone(d));
+    const classes: StyleClassDefinition[] = (sourceProject.styleClasses || [])
+      .filter((c) => clsSet.has(c.id))
+      .map((c) => structuredClone(c));
+    const tokens: DesignToken[] = (sourceProject.designTokens || [])
+      .filter((t) => tokSet.has(t.id))
+      .map((t) => structuredClone(t));
+    if (defs.length || classes.length || tokens.length) {
+      sourceContext = {
+        projectId: sourceProject.id,
+        componentDefinitions: defs,
+        styleClasses: classes,
+        designTokens: tokens,
+      };
+    }
+  }
+
   const payload: ClipboardBlocksPayload = {
     kind: 'canvascraft-blocks',
-    version: 1,
+    version: 2,
     sourceProjectId,
     blocks: sanitized,
+    sourceContext,
     copiedAt: Date.now(),
   };
   memoryBlocksClipboard = payload;
   return payload;
+}
+
+export interface ClipboardPasteResolution {
+  ok: boolean;
+  reason?: string;
+  blocks: EditorComponent[];
+  nextProject?: SiteProject;
+  transferredDefinitionsCount: number;
+  detachedCount: number;
+  missingDefinitionIds: string[];
+  canDetach: boolean;
+}
+
+export function resolveClipboardBlocksPaste(
+  existingIds: Set<string>,
+  targetProject: SiteProject,
+  opts?: { mode?: 'transfer' | 'detach' | 'reject' }
+): ClipboardPasteResolution {
+  if (!memoryBlocksClipboard || !memoryBlocksClipboard.blocks.length) {
+    return {
+      ok: false,
+      reason: 'Clipboard is empty.',
+      blocks: [],
+      transferredDefinitionsCount: 0,
+      detachedCount: 0,
+      missingDefinitionIds: [],
+      canDetach: false,
+    };
+  }
+
+  const mode = opts?.mode ?? 'transfer';
+  const parsedBlocks: EditorComponent[] = [];
+  for (const raw of memoryBlocksClipboard.blocks) {
+    const parsed = EditorComponentSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        reason: 'Clipboard contains invalid block data; paste rejected to protect document integrity.',
+        blocks: [],
+        transferredDefinitionsCount: 0,
+        detachedCount: 0,
+        missingDefinitionIds: [],
+        canDetach: false,
+      };
+    }
+    const clean = structuredClone(parsed.data);
+    delete clean.locked;
+    delete clean.lockedBy;
+    parsedBlocks.push(clean);
+  }
+
+  const targetDeps = collectBlockDependencies(parsedBlocks, {
+    projectId: targetProject.id,
+    componentDefinitions: targetProject.componentDefinitions,
+    styleClasses: targetProject.styleClasses,
+    designTokens: targetProject.designTokens,
+  });
+
+  if (targetDeps.unresolvedDefinitionIds.length === 0) {
+    const used = new Set(existingIds);
+    const cloned = parsedBlocks.map((b) => cloneWithNewIds(b, 0, used));
+    return {
+      ok: true,
+      blocks: cloned,
+      nextProject: targetProject,
+      transferredDefinitionsCount: 0,
+      detachedCount: 0,
+      missingDefinitionIds: [],
+      canDetach: false,
+    };
+  }
+
+  const srcCtx = memoryBlocksClipboard.sourceContext;
+  const srcDefIds = new Set((srcCtx?.componentDefinitions || []).map((d) => d.id));
+  const allResolvableFromClipboard = targetDeps.unresolvedDefinitionIds.every((id) => srcDefIds.has(id));
+
+  if (!allResolvableFromClipboard || mode === 'reject') {
+    return {
+      ok: false,
+      reason: `Cannot paste component instance(s): missing component definition(s) [${targetDeps.unresolvedDefinitionIds.join(', ')}] in target project.`,
+      blocks: [],
+      transferredDefinitionsCount: 0,
+      detachedCount: 0,
+      missingDefinitionIds: targetDeps.unresolvedDefinitionIds,
+      canDetach: allResolvableFromClipboard,
+    };
+  }
+
+  if (mode === 'detach' && srcCtx) {
+    const syntheticSourceProject: SiteProject = {
+      ...targetProject,
+      componentDefinitions: [
+        ...(targetProject.componentDefinitions || []),
+        ...(srcCtx.componentDefinitions || []).filter(
+          (d) => !(targetProject.componentDefinitions || []).some((td) => td.id === d.id)
+        ),
+      ],
+    };
+    const used = new Set(existingIds);
+    const detachedOut: EditorComponent[] = [];
+    let detachedCount = 0;
+
+    const detachTree = (block: EditorComponent): EditorComponent[] => {
+      if (block.type === 'ComponentInstance' && block.componentInstance?.definitionId) {
+        const targetHas = (targetProject.componentDefinitions || []).some(
+          (d) => d.id === block.componentInstance?.definitionId
+        );
+        if (!targetHas) {
+          detachedCount += 1;
+          return detachComponentInstanceToBlocks(syntheticSourceProject, block, used);
+        }
+      }
+      const copy = cloneWithNewIds(block, 0, used);
+      if (copy.children?.length) {
+        copy.children = copy.children.flatMap((ch) => detachTree(ch));
+      }
+      return [copy];
+    };
+
+    for (const blk of parsedBlocks) {
+      detachedOut.push(...detachTree(blk));
+    }
+    return {
+      ok: true,
+      blocks: detachedOut,
+      nextProject: targetProject,
+      transferredDefinitionsCount: 0,
+      detachedCount,
+      missingDefinitionIds: [],
+      canDetach: true,
+    };
+  }
+
+  const transfer = transferDependenciesToProject(parsedBlocks, srcCtx!, targetProject, {
+    conflictStrategy: 'reuse_identical',
+    existingBlockIds: existingIds,
+    regenerateBlockIds: true,
+  });
+
+  if (!transfer.ok) {
+    return {
+      ok: false,
+      reason: transfer.reason || 'Cross-project dependency transfer failed.',
+      blocks: [],
+      transferredDefinitionsCount: 0,
+      detachedCount: 0,
+      missingDefinitionIds: transfer.unresolvedDefinitionIds,
+      canDetach: allResolvableFromClipboard,
+    };
+  }
+
+  return {
+    ok: true,
+    blocks: transfer.blocks,
+    nextProject: transfer.nextProject,
+    transferredDefinitionsCount: transfer.addedDefinitions.length,
+    detachedCount: 0,
+    missingDefinitionIds: [],
+    canDetach: true,
+  };
 }
 
 export function getClipboardBlocks(

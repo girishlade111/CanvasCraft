@@ -23,6 +23,22 @@ export type TabSyncMessage =
       type: 'project_deleted';
       clientId: string;
       projectId: string;
+    }
+  | {
+      type: 'project_trashed';
+      clientId: string;
+      projectId: string;
+    }
+  | {
+      type: 'project_restored';
+      clientId: string;
+      projectId: string;
+    }
+  | {
+      type: 'project_meta_updated';
+      clientId: string;
+      projectId: string;
+      name?: string;
     };
 
 export function parseTabSyncMessage(
@@ -82,6 +98,31 @@ export function parseTabSyncMessage(
       type: 'project_deleted',
       clientId: msg.clientId,
       projectId: msg.projectId,
+    };
+  }
+
+  if (msg.type === 'project_trashed') {
+    return {
+      type: 'project_trashed',
+      clientId: msg.clientId,
+      projectId: msg.projectId,
+    };
+  }
+
+  if (msg.type === 'project_restored') {
+    return {
+      type: 'project_restored',
+      clientId: msg.clientId,
+      projectId: msg.projectId,
+    };
+  }
+
+  if (msg.type === 'project_meta_updated') {
+    return {
+      type: 'project_meta_updated',
+      clientId: msg.clientId,
+      projectId: msg.projectId,
+      name: typeof msg.name === 'string' ? msg.name.slice(0, 120) : undefined,
     };
   }
 

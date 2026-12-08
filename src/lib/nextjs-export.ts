@@ -165,10 +165,25 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   });
   files['src/app/globals.css'] = `@tailwind base;\n@tailwind components;\n@tailwind utilities;\n${projectCss ? `\n${projectCss}\n` : ''}`;
 
+  const homepageId =
+    project.pages.find((p) => p.id === project.homepagePageId)?.id ||
+    project.pages.find((p) => p.isHomepage)?.id ||
+    project.pages.find((p) => p.slug === 'index')?.id ||
+    project.pages[0]?.id;
+
+  const exportablePages = project.pages.filter(
+    (page) => page.id === homepageId || (!page.excludeFromExport && page.status !== 'excluded')
+  );
+  const orderedPages = [
+    ...exportablePages.filter((p) => p.id === homepageId),
+    ...exportablePages.filter((p) => p.id !== homepageId),
+  ];
+
   const usedRoutes = new Set<string>();
-  project.pages.forEach((page) => {
+  orderedPages.forEach((page) => {
     const cleanSlug = safeSlug(page.slug, 'page');
-    let routePath = cleanSlug === 'index' ? 'src/app/page.tsx' : `src/app/${cleanSlug}/page.tsx`;
+    const isHome = page.id === homepageId;
+    let routePath = isHome || cleanSlug === 'index' ? 'src/app/page.tsx' : `src/app/${cleanSlug}/page.tsx`;
     let suffix = 2;
     while (usedRoutes.has(routePath)) {
       routePath = `src/app/${cleanSlug}-${suffix}/page.tsx`;

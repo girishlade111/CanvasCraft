@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import type { SiteProject, SiteVersion } from '@/lib/editor-types';
+import type { SiteProject } from '@/lib/editor-types';
 import type { EditorContextType } from './editor-context';
 import { EditorContext } from './editor-context';
 import { findPage, starterProject, uid } from '@/lib/editor-data';
@@ -12,6 +12,8 @@ import type { NormalizeResult } from '@/lib/project-schema';
 import { AutosaveCoordinator } from '@/lib/autosave-coordinator';
 import { evaluateSyncConflict, parseTabSyncMessage } from '@/lib/tab-sync';
 import { EditorEngineStore, getActivePageBlocks, normalizeIncomingProject } from '@/editor/store/editor-store';
+import { recordProjectOpened, buildProjectMetadata } from '@/features/projects/metadata';
+import { createProjectVersionSnapshot } from '@/features/versions/version-manager';
 import {
   buildStableEditorActions,
   EditorStoreContext,
@@ -57,7 +59,14 @@ export function EditorProvider({
   if (!autosaveRef.current) {
     autosaveRef.current = new AutosaveCoordinator({
       debounceMs: 350,
-      persist: (proj) => storage.saveSite(proj),
+      persist: async (proj) => {
+        const res = await storage.saveSite(proj);
+        if (res.ok) {
+          const prevMeta = await storage.getProjectMeta(proj.id);
+          await storage.saveProjectMeta(buildProjectMetadata(proj, prevMeta || undefined));
+        }
+        return res;
+      },
       onStatusChange: (status) => {
         store.setOperationalState({
           saveState: status.saveState,
@@ -192,6 +201,7 @@ export function EditorProvider({
         store.loadProjectClean(target);
         autosaveRef.current?.setPaused(false);
         autosaveRef.current?.loadProject(target, true);
+        void recordProjectOpened(target.id, target);
 
         const siteVersions = await storage.listVersions(target.id);
         if (!cancelled) {
@@ -285,14 +295,34 @@ export function EditorProvider({
         return;
       }
 
-      if (msg.type === 'project_deleted') {
+      if (msg.type === 'project_deleted' || msg.type === 'project_trashed') {
         store.setOperationalState({ deletedRemotely: true });
         autosaveRef.current?.setPaused(true);
         toastRef.current({
           variant: 'destructive',
-          title: 'Project deleted in another tab',
-          description: 'Autosave paused to avoid recreating a deleted site. Export JSON to keep a copy.',
+          title: msg.type === 'project_trashed' ? 'Project moved to trash' : 'Project deleted in another tab',
+          description: 'Autosave paused to avoid recreating or overwriting trashed/deleted site. Export JSON to keep a copy.',
         });
+        return;
+      }
+
+      if (msg.type === 'project_restored') {
+        store.setOperationalState({ deletedRemotely: false });
+        autosaveRef.current?.setPaused(false);
+        toastRef.current({
+          title: 'Project restored in another tab',
+          description: 'Autosave resumed.',
+        });
+        return;
+      }
+
+      if (msg.type === 'project_meta_updated' && msg.name) {
+        const curr = store.project;
+        if (curr.name !== msg.name) {
+          const nextProj = { ...curr, name: msg.name };
+          store.loadProjectClean(nextProj);
+          autosaveRef.current?.acceptRemote(nextProj);
+        }
         return;
       }
 
@@ -484,23 +514,22 @@ export function EditorProvider({
   }, [store]);
 
   const saveVersion = useCallback(
-    async (label?: string) => {
+    async (label?: string, description?: string) => {
       const current = store.project;
-      const snap: SiteVersion = {
-        id: uid('ver'),
-        siteId: current.id,
+      const rev = autosaveRef.current?.getStatus().revision ?? 0;
+      const result = await createProjectVersionSnapshot(current, {
         label: label || `Snapshot (${new Date().toLocaleTimeString()})`,
-        createdAt: Date.now(),
-        projectSnapshot: JSON.stringify(current),
-      };
-      const result = await storage.saveVersion(snap);
-      if (!result.ok) {
+        description,
+        snapshotType: 'manual',
+        sourceRevision: rev,
+      });
+      if (!result.ok || !result.version) {
         toastRef.current({ variant: 'destructive', title: 'Version not saved', description: result.error || 'Storage write failed.' });
         return;
       }
       const prev = store.getState().operational.versions;
-      store.setOperationalState({ versions: [snap, ...prev] });
-      toastRef.current({ title: 'Version saved', description: snap.label });
+      store.setOperationalState({ versions: [result.version, ...prev] });
+      toastRef.current({ title: 'Version saved', description: result.version.label });
     },
     [store]
   );
@@ -509,6 +538,14 @@ export function EditorProvider({
     (versionId: string) => {
       const found = store.getState().operational.versions.find((v) => v.id === versionId);
       if (!found) return;
+      if (store.getState().operational.syncConflict) {
+        toastRef.current({
+          variant: 'destructive',
+          title: 'Resolve tab conflict first',
+          description: 'Resolve the active multi-tab conflict before restoring a version.',
+        });
+        return;
+      }
       try {
         const result = normalizeIncomingProject(JSON.parse(found.projectSnapshot));
         if (result.fatal) {
@@ -519,9 +556,27 @@ export function EditorProvider({
           });
           return;
         }
-        store.commitDocument(() => result.project);
+        const current = store.project;
+        const rev = autosaveRef.current?.getStatus().revision ?? 0;
+        void createProjectVersionSnapshot(current, {
+          label: `Auto-backup before restoring "${found.label}"`,
+          snapshotType: 'auto_pre_restore',
+          sourceRevision: rev,
+        }).then((autoRes) => {
+          if (autoRes.ok && autoRes.version) {
+            const list = store.getState().operational.versions;
+            store.setOperationalState({ versions: [autoRes.version, ...list] });
+          }
+        });
+        const restored: SiteProject = {
+          ...result.project,
+          id: current.id,
+          publishedAt: current.publishedAt,
+          publishedSnapshot: current.publishedSnapshot,
+        };
+        store.commitDocument(() => restored);
         store.selectBlock(null);
-        toastRef.current({ title: 'Rolled back', description: `Restored "${found.label}".` });
+        toastRef.current({ title: 'Version restored', description: `Restored "${found.label}" (auto-backup created).` });
       } catch {
         toastRef.current({ variant: 'destructive', title: 'Rollback failed', description: 'Invalid snapshot JSON.' });
       }

@@ -60,10 +60,13 @@ export default function LiveSiteRunner({
         }
       }
       setProject(runtimeSite);
-      setPageId(runtimeSite.pages[0]?.id || '');
+      const homePage =
+        runtimeSite.pages.find((p) => p.id === runtimeSite.homepagePageId) ||
+        runtimeSite.pages.find((p) => p.isHomepage) ||
+        runtimeSite.pages.find((p) => p.slug === 'index') ||
+        runtimeSite.pages[0];
+      setPageId(homePage?.id || '');
       setLang(runtimeSite.languages?.defaultLang || 'en');
-
-      const homePage = runtimeSite.pages[0];
       if (homePage?.abTest?.enabled) {
         const picked: 'A' | 'B' = Math.random() * 100 < homePage.abTest.trafficSplit ? 'B' : 'A';
         setVariant(picked);

@@ -435,18 +435,24 @@ function pageHtml(
 
   const ogImg = sanitizeImageUrl(page.ogImage);
   const canonical = sanitizeLinkUrl(page.canonicalUrl);
+  const ogTitle = page.ogTitle || page.title || project.name;
+  const ogDesc = page.ogDescription || page.description;
+  const pageLang = safeSlug(page.lang || lang, lang);
+  const robotsDirectives: string[] = [];
+  if (page.noIndex) robotsDirectives.push('noindex');
+  if (page.noFollow) robotsDirectives.push('nofollow');
 
   return `<!doctype html>
-<html lang="${esc(lang)}">
+<html lang="${esc(pageLang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page.title || project.name)}</title>
 <meta name="description" content="${esc(page.description)}">
-${page.noIndex ? '<meta name="robots" content="noindex,nofollow">' : ''}
+${robotsDirectives.length > 0 ? `<meta name="robots" content="${robotsDirectives.join(',')}">` : ''}
 ${page.canonicalUrl && canonical !== '#' ? `<link rel="canonical" href="${esc(canonical)}">` : ''}
-<meta property="og:title" content="${esc(page.title || project.name)}">
-<meta property="og:description" content="${esc(page.description)}">
+<meta property="og:title" content="${esc(ogTitle)}">
+<meta property="og:description" content="${esc(ogDesc)}">
 ${ogImg ? `<meta property="og:image" content="${esc(ogImg)}">` : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="${fontUrl}">
@@ -471,10 +477,16 @@ export function generateSite(project: SiteProject): Record<string, string> {
     ? Array.from(new Set(project.languages.enabledLangs.map((l) => safeSlug(l, defaultLang))))
     : [defaultLang];
 
+  const homepageId =
+    project.pages.find((p) => p.id === project.homepagePageId)?.id ||
+    project.pages.find((p) => p.isHomepage)?.id ||
+    project.pages.find((p) => p.slug === 'index')?.id ||
+    project.pages[0]?.id;
+
   const usedHtmlFiles = new Set<string>();
-  const claimFileName = (baseSlug: string): string => {
+  const claimFileName = (baseSlug: string, isHome = false): string => {
     const clean = safeSlug(baseSlug, 'page');
-    let candidate = clean === 'index' ? 'index.html' : `${clean}.html`;
+    let candidate = isHome || clean === 'index' ? 'index.html' : `${clean}.html`;
     let n = 2;
     while (usedHtmlFiles.has(candidate)) {
       candidate = `${clean}-${n}.html`;
@@ -484,8 +496,19 @@ export function generateSite(project: SiteProject): Record<string, string> {
     return candidate;
   };
 
-  project.pages.forEach((page) => {
-    const fileName = claimFileName(page.slug);
+  const exportablePages = project.pages.filter(
+    (page) => page.id === homepageId || (!page.excludeFromExport && page.status !== 'excluded')
+  );
+
+  // Claim homepage first so it always gets index.html
+  const orderedPages = [
+    ...exportablePages.filter((p) => p.id === homepageId),
+    ...exportablePages.filter((p) => p.id !== homepageId),
+  ];
+
+  orderedPages.forEach((page) => {
+    const isHome = page.id === homepageId;
+    const fileName = claimFileName(page.slug, isHome);
     files[fileName] = pageHtml(project, page, defaultLang);
 
     langs.forEach((lang) => {
@@ -526,11 +549,12 @@ export function generateSite(project: SiteProject): Record<string, string> {
     const baseUrl = project.customDomain.domain
       ? `https://${esc(project.customDomain.domain.replace(/[^a-zA-Z0-9.-]/g, ''))}`
       : `https://${safeSlug(project.subdomain, 'site')}.canvascraft.app`;
-    const urls = project.pages
-      .filter((p) => !p.noIndex)
+    const urls = exportablePages
+      .filter((p) => !p.noIndex && p.includeInSitemap !== false && p.status !== 'draft')
       .map((p) => {
         const s = safeSlug(p.slug, 'page');
-        return `  <url><loc>${baseUrl}/${s === 'index' ? '' : `${s}.html`}</loc></url>`;
+        const isHome = p.id === homepageId;
+        return `  <url><loc>${baseUrl}/${isHome || s === 'index' ? '' : `${s}.html`}</loc></url>`;
       })
       .join('\n');
     files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`;

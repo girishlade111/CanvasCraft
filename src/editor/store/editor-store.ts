@@ -11,11 +11,13 @@ import type {
   ComponentStyle,
   ComponentVariantDef,
   CssAnimationSpec,
+  DeletedPageSnapshot,
   DesignToken,
   EditorComponent,
   GlobalComponentAssignment,
   GlobalComponentRole,
   InspectorTab,
+  PageFolder,
   PreviewDevice,
   ResponsiveAnimationOverride,
   ResponsiveBreakpoint,
@@ -29,6 +31,22 @@ import type {
   StyleClassDefinition,
   ViewportHeightMode,
 } from '@/lib/editor-types';
+import {
+  suggestUniqueSlug,
+  validatePageSlug,
+} from '@/features/pages/slug-validator';
+import {
+  retargetOrClearInternalPageLinks,
+  rewriteInternalPageLinks,
+} from '@/features/pages/link-tracker';
+import {
+  duplicatePageRecord,
+  getPageDepth,
+  getProjectHomepage,
+  MAX_PAGE_HIERARCHY_DEPTH,
+  wouldCreatePageCycle,
+  wouldCreatePageFolderCycle,
+} from '@/features/pages/page-hierarchy';
 import {
   BASE_BREAKPOINT_ID,
   DEFAULT_DESKTOP_VIEWPORT_HEIGHT,
@@ -1715,24 +1733,64 @@ export class EditorEngineStore {
   // Page & Theme & Project Actions
   // -------------------------------------------------------------------------
   addPage = (): void => {
-    if (!this.canEditStructure) return;
+    this.addPageWithOptions({ mode: 'starter' });
+  };
+
+  addPageWithOptions = (opts?: {
+    mode?: 'blank' | 'starter' | 'duplicate' | 'section';
+    name?: string;
+    slug?: string;
+    sourcePageId?: string;
+    sectionBlocks?: EditorComponent[];
+    parentId?: string | null;
+    folderId?: string | null;
+  }): MutationFeedback & { pageId?: string } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot add pages.' };
+    if (opts?.mode === 'duplicate' && opts.sourcePageId) {
+      return this.duplicatePage(opts.sourcePageId);
+    }
+
     const id = uid('page');
     const res = this.commitDocument((current) => {
-      const used = new Set(current.pages.map((page) => page.slug));
-      let slug = 'new-page';
-      let suffix = 2;
-      while (used.has(slug)) slug = `new-page-${suffix++}`;
-      const nav = current.globals?.headerBlock ? structuredClone(current.globals.headerBlock) : makeBlock('Navbar');
-      nav.id = uid('navbar');
-      const footer = current.globals?.footerBlock ? structuredClone(current.globals.footerBlock) : makeBlock('Footer');
-      footer.id = uid('footer');
+      const pageName = opts?.name?.trim().slice(0, 120) || 'New page';
+      const candidateSlug = opts?.slug ? opts.slug : pageName === 'New page' ? 'new-page' : pageName;
+      const slug = suggestUniqueSlug(candidateSlug, current.pages);
+      const now = Date.now();
+      let blocks: EditorComponent[] = [];
+      if (opts?.mode === 'section' && opts.sectionBlocks?.length) {
+        blocks = cloneBlocksForSection(opts.sectionBlocks);
+      } else if (opts?.mode !== 'blank') {
+        const hasGlobalHeader = (current.globals?.globalAssignments || []).some(
+          (a) => a.enabled && a.role === 'header'
+        );
+        const hasGlobalFooter = (current.globals?.globalAssignments || []).some(
+          (a) => a.enabled && a.role === 'footer'
+        );
+        if (!hasGlobalHeader) {
+          const nav = current.globals?.headerBlock ? structuredClone(current.globals.headerBlock) : makeBlock('Navbar');
+          nav.id = uid('navbar');
+          blocks.push(nav);
+        }
+        blocks.push(makeBlock('Heading'), makeBlock('Text'));
+        if (!hasGlobalFooter) {
+          const footer = current.globals?.footerBlock ? structuredClone(current.globals.footerBlock) : makeBlock('Footer');
+          footer.id = uid('footer');
+          blocks.push(footer);
+        }
+      }
       const page: SitePage = {
         id,
-        name: 'New page',
+        name: pageName,
         slug,
-        title: `New page | ${current.name}`,
+        title: `${pageName} | ${current.name}`,
         description: '',
-        blocks: [nav, makeBlock('Heading'), makeBlock('Text'), footer],
+        status: 'active',
+        isHomepage: false,
+        parentId: opts?.parentId ?? null,
+        folderId: opts?.folderId ?? null,
+        createdAt: now,
+        updatedAt: now,
+        blocks,
       };
       return { ...current, pages: [...current.pages, page], activePageId: id };
     });
@@ -1742,34 +1800,296 @@ export class EditorEngineStore {
         ui: { ...prev.ui, selectedId: null, selectedIds: [], inspectorTab: 'page' },
       }));
     }
+    return { ...res, pageId: res.ok ? id : undefined };
   };
 
-  updatePage = (id: string, patch: Partial<SitePage>): void => {
-    this.commitDocument((current) => ({
+  duplicatePage = (pageId: string): MutationFeedback & { pageId?: string } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot duplicate pages.' };
+    const copy = duplicatePageRecord(this.state.document.project, pageId);
+    if (!copy) return { ok: false, reason: 'Source page not found.' };
+    const res = this.commitDocument((current) => {
+      const idx = current.pages.findIndex((p) => p.id === pageId);
+      const nextPages = [...current.pages];
+      if (idx >= 0) nextPages.splice(idx + 1, 0, copy);
+      else nextPages.push(copy);
+      return { ...current, pages: nextPages, activePageId: copy.id };
+    });
+    if (res.ok) {
+      this.setState((prev) => ({
+        ...prev,
+        ui: { ...prev.ui, selectedId: null, selectedIds: [], inspectorTab: 'page' },
+      }));
+    }
+    return { ...res, pageId: res.ok ? copy.id : undefined };
+  };
+
+  setHomepage = (pageId: string): MutationFeedback => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot change homepage.' };
+    if (!this.state.document.project.pages.some((p) => p.id === pageId)) {
+      return { ok: false, reason: 'Page not found.' };
+    }
+    return this.commitDocument((current) => ({
       ...current,
-      pages: current.pages.map((page) => {
-        if (page.id !== id) return page;
-        const merged = { ...page, ...patch };
-        if (patch.name != null && patch.slug == null) merged.slug = slugify(patch.name);
-        return merged;
-      }),
+      homepagePageId: pageId,
+      pages: current.pages.map((p) => ({
+        ...p,
+        isHomepage: p.id === pageId,
+        status: p.id === pageId && p.status === 'draft' ? 'active' : p.status,
+      })),
     }));
   };
 
-  deletePage = (id: string): void => {
-    if (!this.canEditStructure) return;
+  updatePageSlugSafely = (
+    pageId: string,
+    rawSlug: string,
+    opts?: { updateInternalLinks?: boolean }
+  ): MutationFeedback & { slug?: string } => {
+    const pages = this.state.document.project.pages;
+    const target = pages.find((p) => p.id === pageId);
+    if (!target) return { ok: false, reason: 'Page not found.' };
+    const check = validatePageSlug(rawSlug, pages, pageId);
+    if (!check.ok) {
+      return { ok: false, reason: check.error || 'Invalid URL slug.' };
+    }
+    const oldSlug = target.slug;
+    const newSlug = check.normalized;
     const res = this.commitDocument((current) => {
-      if (current.pages.length <= 1) return current;
-      const pages = current.pages.filter((page) => page.id !== id);
-      return {
+      let next: SiteProject = {
         ...current,
-        pages,
-        activePageId: current.activePageId === id ? pages[0].id : current.activePageId,
+        pages: current.pages.map((p) =>
+          p.id === pageId ? { ...p, slug: newSlug, updatedAt: Date.now() } : p
+        ),
       };
+      if (opts?.updateInternalLinks) {
+        next = rewriteInternalPageLinks(next, pageId, oldSlug, newSlug);
+      }
+      return next;
     });
+    return { ...res, slug: res.ok ? newSlug : undefined };
+  };
+
+  movePageHierarchy = (
+    pageId: string,
+    targetParentId: string | null,
+    targetFolderId?: string | null
+  ): MutationFeedback => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot reorganize pages.' };
+    const pages = this.state.document.project.pages;
+    if (!pages.some((p) => p.id === pageId)) return { ok: false, reason: 'Page not found.' };
+    if (targetParentId !== null) {
+      if (!pages.some((p) => p.id === targetParentId)) {
+        return { ok: false, reason: 'Target parent page not found.' };
+      }
+      if (wouldCreatePageCycle(pages, pageId, targetParentId)) {
+        return { ok: false, reason: 'Cannot nest a page inside itself or its child.' };
+      }
+      if (getPageDepth(pages, targetParentId) + 1 >= MAX_PAGE_HIERARCHY_DEPTH) {
+        return { ok: false, reason: `Maximum page nesting depth (${MAX_PAGE_HIERARCHY_DEPTH}) reached.` };
+      }
+    }
+    return this.commitDocument((current) => ({
+      ...current,
+      pages: current.pages.map((p) =>
+        p.id === pageId
+          ? {
+              ...p,
+              parentId: targetParentId,
+              ...(targetFolderId !== undefined ? { folderId: targetFolderId } : {}),
+              updatedAt: Date.now(),
+            }
+          : p
+      ),
+    }));
+  };
+
+  createPageFolder = (name: string, parentId: string | null = null): MutationFeedback & { folderId?: string } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot create page folders.' };
+    const clean = name.trim().slice(0, 80);
+    if (!clean) return { ok: false, reason: 'Folder name cannot be empty.' };
+    const now = Date.now();
+    const folder: PageFolder = {
+      id: uid('pgfld'),
+      name: clean,
+      parentId,
+      sortOrder: (this.state.document.project.pageFolders || []).length,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const res = this.commitDocument((current) => ({
+      ...current,
+      pageFolders: [...(current.pageFolders || []), folder],
+    }));
+    return { ...res, folderId: res.ok ? folder.id : undefined };
+  };
+
+  renamePageFolder = (folderId: string, name: string): MutationFeedback => {
+    const clean = name.trim().slice(0, 80);
+    if (!clean) return { ok: false, reason: 'Folder name cannot be empty.' };
+    return this.commitDocument((current) => ({
+      ...current,
+      pageFolders: (current.pageFolders || []).map((f) =>
+        f.id === folderId ? { ...f, name: clean, updatedAt: Date.now() } : f
+      ),
+    }));
+  };
+
+  deletePageFolder = (folderId: string, strategy: 'move-to-parent' | 'cancel' = 'move-to-parent'): MutationFeedback => {
+    if (strategy === 'cancel') return { ok: false, reason: 'Cancelled.' };
+    const folders = this.state.document.project.pageFolders || [];
+    const target = folders.find((f) => f.id === folderId);
+    if (!target) return { ok: false, reason: 'Page folder not found.' };
+    return this.commitDocument((current) => ({
+      ...current,
+      pageFolders: (current.pageFolders || [])
+        .filter((f) => f.id !== folderId)
+        .map((f) => (f.parentId === folderId && !wouldCreatePageFolderCycle(folders, f.id, target.parentId) ? { ...f, parentId: target.parentId } : f)),
+      pages: current.pages.map((p) => (p.folderId === folderId ? { ...p, folderId: target.parentId } : p)),
+    }));
+  };
+
+  updatePage = (id: string, patch: Partial<SitePage>): void => {
+    this.commitDocument((current) => {
+      const nextPages = current.pages.map((page) => {
+        if (page.id !== id) return page;
+        const merged: SitePage = { ...page, ...patch, updatedAt: Date.now() };
+        if (patch.slug !== undefined) {
+          const check = validatePageSlug(patch.slug, current.pages, id);
+          merged.slug = check.ok ? check.normalized : page.slug;
+        }
+        return merged;
+      });
+      return { ...current, pages: nextPages };
+    });
+  };
+
+  deletePageSafely = (
+    id: string,
+    opts?: {
+      childStrategy?: 'promote' | 'delete-children' | 'cancel';
+      linkStrategy?: 'clear' | 'retarget';
+      replacementPageId?: string;
+    }
+  ): MutationFeedback => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot delete pages.' };
+    if (opts?.childStrategy === 'cancel') return { ok: false, reason: 'Cancelled.' };
+    const proj = this.state.document.project;
+    if (proj.pages.length <= 1) {
+      return { ok: false, reason: 'A website must keep at least one active page.' };
+    }
+    const target = proj.pages.find((p) => p.id === id);
+    if (!target) return { ok: false, reason: 'Page not found.' };
+
+    const home = getProjectHomepage(proj);
+    if (home.id === id) {
+      return { ok: false, reason: 'Set another page as Homepage before deleting the current homepage.' };
+    }
+
+    const res = this.commitDocument((current) => {
+      const idx = current.pages.findIndex((p) => p.id === id);
+      const tgt = current.pages[idx];
+      if (!tgt || current.pages.length <= 1) return current;
+
+      const toDeleteIds = new Set<string>([id]);
+      if (opts?.childStrategy === 'delete-children') {
+        let added = true;
+        while (added) {
+          added = false;
+          for (const candidate of current.pages) {
+            if (candidate.parentId && toDeleteIds.has(candidate.parentId) && !toDeleteIds.has(candidate.id)) {
+              if (candidate.id === getProjectHomepage(current).id) {
+                continue;
+              }
+              toDeleteIds.add(candidate.id);
+              added = true;
+            }
+          }
+        }
+      }
+
+      const remaining = current.pages
+        .filter((p) => !toDeleteIds.has(p.id))
+        .map((p) => (p.parentId && toDeleteIds.has(p.parentId) ? { ...p, parentId: tgt.parentId ?? null } : p));
+      if (remaining.length === 0) return current;
+
+      const snapshot: DeletedPageSnapshot = {
+        id: uid('delpg'),
+        deletedAt: Date.now(),
+        page: structuredClone(tgt),
+        index: idx,
+      };
+      const prevDeleted = current.deletedPages || [];
+      const nextDeleted = [snapshot, ...prevDeleted].slice(0, 15);
+
+      const replacement = opts?.replacementPageId
+        ? remaining.find((p) => p.id === opts.replacementPageId) || null
+        : null;
+
+      let nextProj: SiteProject = {
+        ...current,
+        pages: remaining,
+        activePageId: toDeleteIds.has(current.activePageId) ? remaining[0].id : current.activePageId,
+        deletedPages: nextDeleted,
+        globals: {
+          ...current.globals,
+          globalAssignments: current.globals?.globalAssignments?.map((a) => ({
+            ...a,
+            excludedPageIds: a.excludedPageIds?.filter((pid) => !toDeleteIds.has(pid)),
+          })),
+        },
+      };
+
+      if (opts?.linkStrategy === 'retarget' || opts?.linkStrategy === 'clear') {
+        nextProj = retargetOrClearInternalPageLinks(nextProj, tgt, replacement);
+      }
+      return nextProj;
+    });
+
     if (res.ok) {
       this.setState((prev) => ({ ...prev, ui: { ...prev.ui, selectedId: null, selectedIds: [] } }));
     }
+    return res;
+  };
+
+  deletePage = (id: string): void => {
+    const proj = this.state.document.project;
+    if (proj.pages.length <= 1) return;
+    const home = getProjectHomepage(proj);
+    if (home.id === id) {
+      this.hooks.onNotify?.({
+        variant: 'destructive',
+        title: 'Cannot delete homepage',
+        description: 'Assign another page as Homepage first before deleting this page.',
+      });
+      return;
+    }
+    this.deletePageSafely(id, { childStrategy: 'promote', linkStrategy: 'clear' });
+  };
+
+  restoreDeletedPage = (snapshotId: string): MutationFeedback & { pageId?: string } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot restore pages.' };
+    const snap = (this.state.document.project.deletedPages || []).find((d) => d.id === snapshotId);
+    if (!snap) return { ok: false, reason: 'Deleted page snapshot not found.' };
+
+    let restoredId = snap.page.id;
+    const res = this.commitDocument((current) => {
+      const restored = structuredClone(snap.page);
+      if (current.pages.some((p) => p.id === restored.id)) {
+        restored.id = uid('page');
+      }
+      restoredId = restored.id;
+      restored.isHomepage = false;
+      restored.slug = suggestUniqueSlug(restored.slug || restored.name, current.pages);
+      restored.updatedAt = Date.now();
+      const at = Math.max(0, Math.min(snap.index, current.pages.length));
+      const nextPages = [...current.pages.slice(0, at), restored, ...current.pages.slice(at)];
+      return {
+        ...current,
+        pages: nextPages,
+        activePageId: restored.id,
+        deletedPages: (current.deletedPages || []).filter((d) => d.id !== snapshotId),
+      };
+    });
+    return { ...res, pageId: res.ok ? restoredId : undefined };
   };
 
   setActivePage = (id: string): void => {
@@ -1807,7 +2127,9 @@ export class EditorEngineStore {
   };
 
   renameProject = (name: string): void => {
-    this.commitDocument((current) => ({ ...current, name, subdomain: slugify(name) }));
+    const clean = name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
+    if (!clean) return;
+    this.commitDocument((current) => ({ ...current, name: clean }));
   };
 
   // -------------------------------------------------------------------------

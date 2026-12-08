@@ -164,9 +164,22 @@ export const SitePageSchema = z
     slug: z.string().max(500).catch('page'),
     title: z.string().max(500).catch('Page'),
     description: z.string().max(5000).catch(''),
+    ogTitle: z.string().max(500).optional(),
+    ogDescription: z.string().max(5000).optional(),
     ogImage: z.string().max(2_000_000).optional(),
     canonicalUrl: z.string().max(2000).optional(),
     noIndex: z.boolean().optional(),
+    noFollow: z.boolean().optional(),
+    includeInSitemap: z.boolean().optional(),
+    lang: z.string().max(20).optional(),
+    parentId: z.string().max(200).nullable().optional(),
+    folderId: z.string().max(200).nullable().optional(),
+    isHomepage: z.boolean().optional(),
+    status: z.enum(['draft', 'active', 'hidden', 'excluded']).optional(),
+    hideFromNav: z.boolean().optional(),
+    excludeFromExport: z.boolean().optional(),
+    createdAt: z.number().optional(),
+    updatedAt: z.number().optional(),
     isDynamic: z.boolean().optional(),
     collectionId: z.string().optional(),
     requiresAuth: z.boolean().optional(),
@@ -210,9 +223,21 @@ export const SiteProjectSchema = z
     id: z.string().min(1).max(200),
     version: z.literal(2),
     name: z.string().max(500).catch('Untitled Site'),
+    description: z.string().max(2000).optional(),
+    category: z.string().max(120).optional(),
+    tags: z.array(z.string().max(60)).max(30).optional(),
     subdomain: z.string().max(200).catch('site'),
     pages: z.array(SitePageSchema).min(1),
     activePageId: z.string().min(1),
+    homepagePageId: z.string().min(1).optional(),
+    pageFolders: z.array(z.object({
+      id: IdSchema,
+      name: z.string().min(1).max(120),
+      parentId: z.string().max(200).nullable(),
+      sortOrder: z.number().finite(),
+      createdAt: z.number().finite(),
+      updatedAt: z.number().finite(),
+    }).passthrough()).max(100).optional(),
     theme: SiteThemeSchema,
     breakpoints: z.array(ResponsiveBreakpointSchema).max(16).optional(),
     styleClasses: z.array(StyleClassSchema).max(500).optional(),
@@ -678,9 +703,24 @@ function processPages(
       description: typeof raw.description === 'string' ? raw.description : '',
       blocks: processBlocks(raw.blocks, repairs, new Set(), 0, allowDestructive, idRemaps),
     };
+    if (typeof raw.ogTitle === 'string') page.ogTitle = raw.ogTitle;
+    if (typeof raw.ogDescription === 'string') page.ogDescription = raw.ogDescription;
     if (typeof raw.ogImage === 'string') page.ogImage = raw.ogImage;
     if (typeof raw.canonicalUrl === 'string') page.canonicalUrl = raw.canonicalUrl;
     if (typeof raw.noIndex === 'boolean') page.noIndex = raw.noIndex;
+    if (typeof raw.noFollow === 'boolean') page.noFollow = raw.noFollow;
+    if (typeof raw.includeInSitemap === 'boolean') page.includeInSitemap = raw.includeInSitemap;
+    if (typeof raw.lang === 'string') page.lang = raw.lang;
+    if (typeof raw.parentId === 'string' || raw.parentId === null) page.parentId = raw.parentId;
+    if (typeof raw.folderId === 'string' || raw.folderId === null) page.folderId = raw.folderId;
+    if (typeof raw.isHomepage === 'boolean') page.isHomepage = raw.isHomepage;
+    if (raw.status === 'draft' || raw.status === 'active' || raw.status === 'hidden' || raw.status === 'excluded') {
+      page.status = raw.status;
+    }
+    if (typeof raw.hideFromNav === 'boolean') page.hideFromNav = raw.hideFromNav;
+    if (typeof raw.excludeFromExport === 'boolean') page.excludeFromExport = raw.excludeFromExport;
+    if (typeof raw.createdAt === 'number') page.createdAt = raw.createdAt;
+    if (typeof raw.updatedAt === 'number') page.updatedAt = raw.updatedAt;
     if (typeof raw.isDynamic === 'boolean') page.isDynamic = raw.isDynamic;
     if (typeof raw.collectionId === 'string') page.collectionId = raw.collectionId;
     if (typeof raw.requiresAuth === 'boolean') page.requiresAuth = raw.requiresAuth;
@@ -725,6 +765,18 @@ function finalizeProject(
   const activePageExists = pages.some((page) => page.id === requestedActive);
   if (!activePageExists) repairs.push('activePageId pointed at a missing page; reset to first page');
 
+  const requestedHomepage = typeof migrated.homepagePageId === 'string'
+    ? (pageIdRemap.get(migrated.homepagePageId) ?? migrated.homepagePageId)
+    : '';
+  const explicitHomepage = pages.find((p) => p.id === requestedHomepage)
+    ?? pages.find((p) => p.isHomepage)
+    ?? pages.find((p) => p.slug === 'index')
+    ?? pages[0];
+  const normalizedPages = pages.map((p) => ({
+    ...p,
+    isHomepage: p.id === explicitHomepage.id,
+  }));
+
   const themeParsed = SiteThemeSchema.safeParse(migrated.theme ?? {});
   if (!themeParsed.success) repairs.push('theme was invalid; defaults applied');
 
@@ -735,8 +787,9 @@ function finalizeProject(
     id: typeof migrated.id === 'string' && migrated.id ? migrated.id : fallback.id,
     name: typeof migrated.name === 'string' && migrated.name ? migrated.name : fallback.name,
     subdomain: typeof migrated.subdomain === 'string' ? migrated.subdomain : fallback.subdomain,
-    pages,
-    activePageId: activePageExists ? requestedActive : pages[0].id,
+    pages: normalizedPages,
+    activePageId: activePageExists ? requestedActive : normalizedPages[0].id,
+    homepagePageId: explicitHomepage.id,
     theme: { ...fallback.theme, ...(themeParsed.success ? themeParsed.data : {}) },
     breakpoints: getProjectBreakpoints(migrated as SiteProject),
     styleClasses: Array.isArray(migrated.styleClasses)
