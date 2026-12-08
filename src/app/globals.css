@@ -28,28 +28,39 @@
 
 @layer base {
   :root {
-    /* Framed sheet — one tinted ground, one white sheet, no shadow. */
+    /* Studio Canvas tokens: warm-cool neutral ground, pure white surfaces, precision teal accent */
     --ground: #f9fbfc;
     --surface: #ffffff;
-    --raised: #f4f6f8;
-    --active: #ebedee;
-    --line: #e8eaec;
-    --rule: #f0f1f2;
-    --control: #cdced1;
+    --raised: #f2f5f7;
+    --active: #e6ebef;
+    --line: #e2e6ea;
+    --rule: #eef1f4;
+    --control: #cbd2d9;
     --ink: #131416;
-    --subtle-ink: #5d5f60;
+    --subtle-ink: #555a60;
     --brand: #1b6c80;
+    --brand-hover: #145666;
     --brand-soft: #e7f1f3;
-    --positive: #1e7b4f;
+    --positive: #16794c;
+    --positive-soft: #e6f5ed;
     --negative: #c4242a;
+    --negative-soft: #fdeced;
+
+    /* Dark studio band tokens */
+    --obsidian: #0f1419;
+    --obsidian-surface: #161d24;
+    --obsidian-raised: #1d2630;
+    --obsidian-line: #27323f;
+    --obsidian-ink: #f4f6f8;
+    --obsidian-subtle: #9aa5b1;
 
     --radius-sheet: 16px;
-    --radius-card: 8px;
+    --radius-card: 10px;
     --radius-control: 6px;
 
-    --font: 'IBM Plex Sans', Inter, system-ui, sans-serif;
-    --font-mono: 'IBM Plex Mono', ui-monospace, monospace; /* taste-skill-ignore: IDs and keys only */
-    --page-x: clamp(24px, 4vw, 64px);
+    --font: var(--font-geist-sans), 'IBM Plex Sans', system-ui, sans-serif;
+    --font-mono: var(--font-geist-mono), 'IBM Plex Mono', ui-monospace, monospace;
+    --page-x: clamp(20px, 4vw, 48px);
 
     --dur: 220ms;
     --dur-fast: 120ms;
@@ -67,13 +78,13 @@
     --secondary: 210 22% 96%;
     --secondary-foreground: 220 7% 8%;
     --muted: 210 22% 96%;
-    --muted-foreground: 200 2% 37%;
+    --muted-foreground: 212 6% 36%;
     --accent: 192 65% 30%;
     --accent-foreground: 0 0% 100%;
     --destructive: 358 69% 46%;
     --destructive-foreground: 0 0% 100%;
-    --border: 210 10% 92%;
-    --input: 225 4% 81%;
+    --border: 210 14% 90%;
+    --input: 210 14% 83%;
     --ring: 192 65% 30%;
     --radius: 0.375rem;
 
@@ -83,7 +94,7 @@
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 210 22% 96%;
     --sidebar-accent-foreground: 220 7% 8%;
-    --sidebar-border: 210 10% 92%;
+    --sidebar-border: 210 14% 90%;
     --sidebar-ring: 192 65% 30%;
   }
 
@@ -119,29 +130,34 @@
 
 @layer utilities {
   .num { font-variant-numeric: tabular-nums; }
-  .ui-mono { font-family: var(--font-mono); } /* taste-skill-ignore: IDs and keys only */
+  .ui-mono { font-family: var(--font-mono); }
   .flat-field { background: var(--raised); }
   .text-muted { color: var(--subtle-ink); }
+  .studio-grid-bg {
+    background-color: var(--raised);
+    background-image: radial-gradient(circle, rgba(19, 20, 22, 0.11) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
 }
 
 /* Entrance: content is visible by default; the client adds .is-pending only after mount. */
 .reveal.is-pending {
   opacity: 0;
-  transform: translateY(18px);
+  transform: translateY(14px);
 }
 
 .reveal {
-  transition: opacity 520ms var(--ease), transform 520ms var(--ease);
+  transition: opacity 480ms var(--ease), transform 480ms var(--ease);
   transition-delay: var(--reveal-delay, 0ms);
 }
 
 .rise {
-  animation: rise 620ms var(--ease) both;
+  animation: rise 560ms var(--ease) both;
   animation-delay: var(--rise-delay, 0ms);
 }
 
 @keyframes rise {
-  from { opacity: 0; transform: translateY(18px); }
+  from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -154,25 +170,7 @@
   50% { opacity: 0.55; }
 }
 
-.drift {
-  animation: drift 22s ease-in-out infinite alternate;
-}
-
-@keyframes drift {
-  from { transform: scale(1.04) translate3d(0, 0, 0); }
-  to { transform: scale(1.12) translate3d(-1.5%, -1.5%, 0); }
-}
-
-.cursor-nudge {
-  animation: nudge 2.8s var(--ease) infinite;
-}
-
-@keyframes nudge {
-  0%, 100% { transform: translate(0, 0); opacity: 1; }
-  45% { transform: translate(14px, 10px); opacity: 1; }
-  55% { transform: translate(14px, 10px); opacity: 0.35; }
-}
-
+/* Exported site layout classes used by src/lib/editor-export.ts */
 @media (max-width: 720px) {
   .cc-hero { grid-template-columns: 1fr !important; }
   .cc-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
