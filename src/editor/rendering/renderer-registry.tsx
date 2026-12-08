@@ -183,9 +183,16 @@ export interface ModularBlockRendererProps {
   mode?: 'editor' | 'site' | RenderMode;
   sandbox?: boolean;
   selectedId?: string | null;
-  onSelectBlock?: (id: string) => void;
+  selectedIds?: string[];
+  interactionDisabled?: boolean;
+  useExternalOverlays?: boolean;
+  onSelectBlock?: (id: string, modifiers?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) => void;
   onUpdateBlock?: (id: string, patch: Partial<EditorComponent>) => void;
   onDropInContainer?: (parentId: string, event: React.DragEvent) => void;
+  onDragOverContainer?: (parentId: string, event: React.DragEvent) => void;
+  onDragStartBlock?: (blockId: string, event: React.DragEvent) => void;
+  onDragEndBlock?: () => void;
+  onContextMenuBlock?: (blockId: string, event: React.MouseEvent) => void;
   onNavigate?: (url: string) => void;
   onAddToCart?: (product: ProductItem, variantName?: string) => void;
   onOpenCart?: () => void;
@@ -204,9 +211,16 @@ export function ModularBlockRenderer({
   mode = 'site',
   sandbox = false,
   selectedId,
+  selectedIds,
+  interactionDisabled = false,
+  useExternalOverlays = false,
   onSelectBlock,
   onUpdateBlock,
   onDropInContainer,
+  onDragOverContainer,
+  onDragStartBlock,
+  onDragEndBlock,
+  onContextMenuBlock,
   onNavigate,
   onAddToCart,
   onOpenCart,
@@ -248,7 +262,9 @@ export function ModularBlockRenderer({
     isVisible,
   });
 
-  const { editable, canPersist } = createRenderPolicyFlags(normalizedMode, effectiveSandbox);
+  const { editable: modeEditable, canPersist } = createRenderPolicyFlags(normalizedMode, effectiveSandbox);
+  const blockLocked = Boolean(block.locked || block.lockedBy);
+  const editable = modeEditable && !blockLocked && !interactionDisabled;
 
   const ctx: RenderRuntimeContext = {
     theme,
@@ -260,11 +276,18 @@ export function ModularBlockRenderer({
     canPersist,
     editable,
     selectedId,
+    selectedIds,
+    interactionDisabled,
+    useExternalOverlays,
     cartCount,
     memberSession,
     onSelectBlock,
     onUpdateBlock,
     onDropInContainer,
+    onDragOverContainer,
+    onDragStartBlock,
+    onDragEndBlock,
+    onContextMenuBlock,
     onNavigate,
     onAddToCart,
     onOpenCart,
@@ -280,9 +303,16 @@ export function ModularBlockRenderer({
         mode={normalizedMode}
         sandbox={effectiveSandbox}
         selectedId={selectedId}
+        selectedIds={selectedIds}
+        interactionDisabled={interactionDisabled}
+        useExternalOverlays={useExternalOverlays}
         onSelectBlock={onSelectBlock}
         onUpdateBlock={onUpdateBlock}
         onDropInContainer={onDropInContainer}
+        onDragOverContainer={onDragOverContainer}
+        onDragStartBlock={onDragStartBlock}
+        onDragEndBlock={onDragEndBlock}
+        onContextMenuBlock={onContextMenuBlock}
         onNavigate={onNavigate}
         onAddToCart={onAddToCart}
         onOpenCart={onOpenCart}

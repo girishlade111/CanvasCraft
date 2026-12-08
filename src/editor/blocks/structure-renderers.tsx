@@ -195,7 +195,6 @@ export function ContainerRenderer({ block, props: p, resolved, ctx }: TypedBlock
       onDragOver={(e) => {
         if (editable) {
           e.preventDefault();
-          e.stopPropagation();
         }
       }}
       onDrop={(e) => {
@@ -232,7 +231,6 @@ export function GridRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
       onDragOver={(e) => {
         if (editable) {
           e.preventDefault();
-          e.stopPropagation();
         }
       }}
       onDrop={(e) => {
@@ -268,7 +266,6 @@ export function ColumnsRenderer({ block, props: p, resolved, ctx }: TypedBlockRe
       onDragOver={(e) => {
         if (editable) {
           e.preventDefault();
-          e.stopPropagation();
         }
       }}
       onDrop={(e) => {

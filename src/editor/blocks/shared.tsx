@@ -125,8 +125,9 @@ export function ContainerChildren({
   childrenIds: RenderRuntimeContext['renderChild'] extends (c: infer C) => unknown ? C[] : never;
   ctx: RenderRuntimeContext;
 }) {
+  const isEditorMode = ctx.mode === 'editor';
   if (childrenIds.length === 0) {
-    if (!ctx.editable) return null;
+    if (!isEditorMode) return null;
     return (
       <div
         style={{
@@ -145,25 +146,60 @@ export function ContainerChildren({
 
   return (
     <>
-      {childrenIds.map((child) => (
-        <div
-          key={child.id}
-          data-cc-block-id={child.id}
-          onClick={(e) => {
-            if (ctx.editable && ctx.onSelectBlock) {
+      {childrenIds.map((child) => {
+        const isChildSelected = Boolean(
+          ctx.selectedId === child.id || ctx.selectedIds?.includes(child.id)
+        );
+        const childLocked = Boolean(child.locked || child.lockedBy);
+        const canDragChild = isEditorMode && !ctx.interactionDisabled && !childLocked;
+        return (
+          <div
+            key={child.id}
+            data-cc-block-id={child.id}
+            data-cc-selected={isChildSelected ? 'true' : undefined}
+            draggable={canDragChild}
+            onDragStart={(e) => {
+              if (!canDragChild) {
+                e.preventDefault();
+                return;
+              }
               e.stopPropagation();
-              ctx.onSelectBlock(child.id);
+              ctx.onDragStartBlock?.(child.id, e);
+            }}
+            onDragEnd={() => ctx.onDragEndBlock?.()}
+            onClick={(e) => {
+              if (isEditorMode && !ctx.interactionDisabled && ctx.onSelectBlock) {
+                e.stopPropagation();
+                ctx.onSelectBlock(child.id, {
+                  shiftKey: e.shiftKey,
+                  ctrlKey: e.ctrlKey,
+                  metaKey: e.metaKey,
+                });
+              }
+            }}
+            onContextMenu={(e) => {
+              if (isEditorMode && !ctx.interactionDisabled && ctx.onContextMenuBlock) {
+                e.preventDefault();
+                e.stopPropagation();
+                ctx.onContextMenuBlock(child.id, e);
+              }
+            }}
+            className={
+              isEditorMode
+                ? `relative rounded-md ${
+                    !ctx.useExternalOverlays
+                      ? isChildSelected
+                        ? 'ring-2 ring-brand'
+                        : 'hover:ring-1 hover:ring-control'
+                      : ''
+                  }`
+                : ''
             }
-          }}
-          className={
-            ctx.editable
-              ? `relative rounded-md ${ctx.selectedId === child.id ? 'ring-2 ring-brand' : 'hover:ring-1 hover:ring-control'}`
-              : ''
-          }
-        >
-          {ctx.renderChild(child)}
-        </div>
-      ))}
+          >
+            {ctx.renderChild(child)}
+          </div>
+        );
+      })}
     </>
   );
 }

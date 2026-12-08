@@ -1,14 +1,17 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { PreviewDevice, SiteProject } from '@/lib/editor-types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { BlockType, EditorComponent, PreviewDevice, SiteProject } from '@/lib/editor-types';
 import { findPage } from '@/lib/editor-data';
+import { updateBlock as updateBlockInTree } from '@/lib/block-tree';
 import { getActivePageBlocks, normalizeIncomingProject } from '@/editor/store/editor-store';
 import { sanitizeCssColor, sanitizeCssValue } from '@/lib/sanitize';
 import {
   makeBridgeEnvelope,
   parseEditorToCanvasMessage,
 } from '@/editor/bridge/canvas-bridge';
+import { isEditableEventTarget, matchShortcutAction } from '@/editor/canvas/shortcuts/shortcut-registry';
+import type { DragSourcePayload } from '@/editor/canvas/drag-drop/drop-target-engine';
 import { CanvasSurface } from './canvas-surface';
 
 class CanvasRuntimeErrorBoundary extends React.Component<
@@ -37,6 +40,20 @@ class CanvasRuntimeErrorBoundary extends React.Component<
   }
 }
 
+interface PreviewStyleOverride {
+  blockId: string;
+  device: PreviewDevice;
+  stylePatch: Record<string, string | number>;
+}
+
+function applyPreviewOverride(
+  blocks: EditorComponent[],
+  override: PreviewStyleOverride | null
+): EditorComponent[] {
+  if (!override) return blocks;
+  return updateBlockInTree(blocks, override.blockId, {});
+}
+
 export function CanvasRuntime() {
   const [sessionId, setSessionId] = useState<string>('');
   const [project, setProject] = useState<SiteProject | null>(null);
@@ -44,6 +61,10 @@ export function CanvasRuntime() {
   const [activeLang, setActiveLang] = useState<string>('en');
   const [device, setDevice] = useState<PreviewDevice>('desktop');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [interactionDisabled, setInteractionDisabled] = useState(false);
+  const [activeDragSource, setActiveDragSource] = useState<DragSourcePayload | null>(null);
+  const [previewOverride, setPreviewOverride] = useState<PreviewStyleOverride | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const revisionRef = useRef<number>(-1);
@@ -65,7 +86,7 @@ export function CanvasRuntime() {
     }
   }, []);
 
-  const postToEditor = (payload: Record<string, unknown>) => {
+  const postToEditor = useCallback((payload: Record<string, unknown>) => {
     if (typeof window === 'undefined' || !sessionRef.current || !window.parent || window.parent === window) {
       return;
     }
@@ -73,7 +94,7 @@ export function CanvasRuntime() {
       makeBridgeEnvelope(sessionRef.current, payload),
       window.location.origin
     );
-  };
+  }, []);
 
   useEffect(() => {
     if (!sessionId || typeof window === 'undefined') return;
@@ -105,11 +126,13 @@ export function CanvasRuntime() {
             return;
           }
           revisionRef.current = msg.revision;
+          setPreviewOverride(null);
           setProject(normalized.project);
           setActiveVariant(msg.activeVariant);
           setActiveLang(msg.activeLang);
           setDevice(msg.device);
           setSelectedId(msg.selectedId);
+          setSelectedIds(msg.selectedIds ?? (msg.selectedId ? [msg.selectedId] : []));
           return;
         }
 
@@ -126,16 +149,47 @@ export function CanvasRuntime() {
 
         case 'UPDATE_SELECTION':
           setSelectedId(msg.selectedId);
+          setSelectedIds(msg.selectedIds ?? (msg.selectedId ? [msg.selectedId] : []));
           return;
 
         case 'UPDATE_HOVER':
+          return;
+
+        case 'UPDATE_TOOL':
+          setInteractionDisabled(Boolean(msg.interactionDisabled || msg.activeTool === 'hand'));
+          return;
+
+        case 'UPDATE_ACTIVE_DRAG':
+          setActiveDragSource(
+            msg.dragSource
+              ? msg.dragSource.kind === 'new'
+                ? { kind: 'new', blockType: msg.dragSource.blockType as BlockType }
+                : { kind: 'existing', blockId: msg.dragSource.blockId }
+              : null
+          );
+          return;
+
+        case 'PREVIEW_BLOCK_STYLE':
+          if (projectRef.current?.id !== msg.projectId) return;
+          if (!msg.stylePatch) {
+            setPreviewOverride(null);
+          } else {
+            setPreviewOverride({
+              blockId: msg.blockId,
+              device: msg.device,
+              stylePatch: msg.stylePatch,
+            });
+          }
+          return;
+
+        case 'REQUEST_MEASUREMENTS':
           return;
       }
     };
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [sessionId]);
+  }, [postToEditor, sessionId]);
 
   useEffect(() => {
     if (!sessionId || typeof window === 'undefined') return;
@@ -147,27 +201,38 @@ export function CanvasRuntime() {
         postToEditor({ type: 'KEY_ACTION', projectId: pid, action: 'save' });
         return;
       }
-      const target = event.target as HTMLElement | null;
-      if (target && (target.matches('input, textarea, select') || target.isContentEditable)) {
-        return;
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        postToEditor({ type: 'KEY_ACTION', projectId: pid, action: event.shiftKey ? 'redo' : 'undo' });
-        return;
-      }
-      if (event.key === 'Delete' || event.key === 'Backspace') {
-        event.preventDefault();
-        postToEditor({ type: 'KEY_ACTION', projectId: pid, action: 'delete' });
-        return;
-      }
-      if (event.key === 'Escape') {
-        postToEditor({ type: 'KEY_ACTION', projectId: pid, action: 'escape' });
-      }
+      if (isEditableEventTarget(event.target)) return;
+
+      const shortcut = matchShortcutAction(event);
+      if (!shortcut) return;
+
+      const actionMap: Record<string, string> = {
+        'edit.undo': 'undo',
+        'edit.redo': 'redo',
+        'file.save': 'save',
+        'edit.escape': 'escape',
+        'edit.delete': 'delete',
+        'edit.duplicate': 'duplicate',
+        'edit.copy': 'copy',
+        'edit.paste': 'paste',
+        'tool.select': 'tool_select',
+        'tool.hand': 'tool_hand',
+        'zoom.fit': 'fit',
+        'zoom.in': 'zoom_in',
+        'zoom.out': 'zoom_out',
+        'zoom.reset': 'zoom_reset',
+        'edit.moveUp': 'move_up',
+        'edit.moveDown': 'move_down',
+        'help.shortcuts': 'help',
+      };
+      const mapped = actionMap[shortcut];
+      if (!mapped) return;
+      event.preventDefault();
+      postToEditor({ type: 'KEY_ACTION', projectId: pid, action: mapped });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sessionId]);
+  }, [postToEditor, sessionId]);
 
   // Report natural canvas document height to host
   useEffect(() => {
@@ -181,15 +246,57 @@ export function CanvasRuntime() {
     const ro = new ResizeObserver(notifyHeight);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [sessionId, project, device]);
+  }, [sessionId, project, device, previewOverride, postToEditor]);
 
   const activePage = useMemo(
     () => (project ? findPage(project, project.activePageId) : null),
     [project]
   );
-  const activeBlocks = useMemo(
-    () => (project ? getActivePageBlocks(project, activeVariant) : []),
-    [project, activeVariant]
+
+  const activeBlocks = useMemo(() => {
+    if (!project) return [];
+    const base = getActivePageBlocks(project, activeVariant);
+    if (!previewOverride) return base;
+    const patchTree = (list: EditorComponent[]): EditorComponent[] =>
+      list.map((item) => {
+        if (item.id === previewOverride.blockId) {
+          if (previewOverride.device === 'desktop') {
+            return { ...item, styles: { ...item.styles, ...previewOverride.stylePatch } };
+          }
+          const resp = item.responsive || {};
+          return {
+            ...item,
+            responsive: {
+              ...resp,
+              [previewOverride.device]: {
+                ...(resp[previewOverride.device] || {}),
+                ...previewOverride.stylePatch,
+              },
+            },
+          };
+        }
+        if (item.children?.length) {
+          return { ...item, children: patchTree(item.children) };
+        }
+        return item;
+      });
+    return patchTree(base);
+  }, [project, activeVariant, previewOverride]);
+
+  const handleStageMeasure = useCallback(
+    (stageWidth: number, stageHeight: number, rects: Record<string, { left: number; top: number; right: number; bottom: number; width: number; height: number }>) => {
+      const pid = projectRef.current?.id;
+      if (!pid) return;
+      postToEditor({
+        type: 'ELEMENT_GEOMETRY_UPDATE',
+        projectId: pid,
+        revision: revisionRef.current < 0 ? 0 : revisionRef.current,
+        stageWidth,
+        stageHeight,
+        rects,
+      });
+    },
+    [postToEditor]
   );
 
   if (!project || !activePage) {
@@ -209,6 +316,9 @@ export function CanvasRuntime() {
     fontFamily: sanitizeCssValue(project.theme.font, 'IBM Plex Sans'),
   } as React.CSSProperties;
 
+  // Keep tree helper import used cleanly if needed
+  void applyPreviewOverride;
+
   return (
     <div ref={rootRef} style={themeVars} className="min-h-screen bg-transparent">
       <CanvasRuntimeErrorBoundary
@@ -222,11 +332,44 @@ export function CanvasRuntime() {
           activeLang={activeLang}
           device={device}
           selectedId={selectedId}
+          selectedIds={selectedIds}
           showFrameMeta={false}
-          onSelectBlock={(id) => {
+          useExternalOverlays
+          interactionDisabled={interactionDisabled}
+          activeDragSource={activeDragSource}
+          onSelectBlock={(id, mods) => {
             setSelectedId(id);
-            postToEditor({ type: 'SELECT_ELEMENT', projectId: project.id, blockId: id });
+            postToEditor({
+              type: 'SELECT_ELEMENT',
+              projectId: project.id,
+              blockId: id,
+              shiftKey: mods?.shiftKey,
+              ctrlKey: mods?.ctrlKey,
+              metaKey: mods?.metaKey,
+            });
           }}
+          onHoverBlock={(id) => {
+            postToEditor({ type: 'HOVER_ELEMENT', projectId: project.id, blockId: id });
+          }}
+          onContextMenuBlock={(blockId, clientX, clientY) => {
+            postToEditor({
+              type: 'CONTEXT_MENU_REQUEST',
+              projectId: project.id,
+              blockId,
+              clientX,
+              clientY,
+            });
+          }}
+          onDropTargetChange={(target, clientX, clientY) => {
+            postToEditor({
+              type: 'DROP_TARGET_CHANGED',
+              projectId: project.id,
+              target,
+              clientX,
+              clientY,
+            });
+          }}
+          onStageMeasure={handleStageMeasure}
           onInsertBlock={(type, index, parentId) => {
             postToEditor({
               type: 'REQUEST_ELEMENT_INSERT',
@@ -234,6 +377,7 @@ export function CanvasRuntime() {
               blockType: type,
               index,
               parentId,
+              interactionId: `ins_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             });
           }}
           onUpdateBlockProp={(id, patch) => {
@@ -259,6 +403,7 @@ export function CanvasRuntime() {
               blockId: id,
               toIndex,
               targetParentId,
+              interactionId: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             });
           }}
           onDuplicateBlock={(id) => {

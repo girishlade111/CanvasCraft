@@ -155,7 +155,7 @@ export default function EditorLayout({ children }: { children: React.ReactNode }
           </aside>
         )}
 
-        <main className="min-w-0 flex-1 overflow-auto rounded-2xl border border-line bg-raised">{children}</main>
+        <main className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-line bg-raised">{children}</main>
 
         {!rightOpen && (
           <Button
