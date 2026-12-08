@@ -72,7 +72,10 @@ export function measureStageElements(
   nodes.forEach((node) => {
     const id = node.getAttribute('data-cc-block-id');
     if (!id) return;
-    const r = node.getBoundingClientRect();
+    const blockRoot = node.querySelector<HTMLElement>(':scope > [data-cc-block-root]');
+    const innerEl = (blockRoot?.firstElementChild as HTMLElement | null) ?? node;
+    const innerRect = innerEl.getBoundingClientRect();
+    const r = innerRect.width > 0 || innerRect.height > 0 ? innerRect : node.getBoundingClientRect();
     rects[id] = normalizeRect(
       (r.left - stageRect.left) / safeZoom,
       (r.top - stageRect.top) / safeZoom,

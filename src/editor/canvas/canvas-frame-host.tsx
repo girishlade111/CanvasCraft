@@ -1045,7 +1045,15 @@ export function CanvasFrameHost() {
         onFitToScreen={handleFitToScreen}
         onResetViewport={actions.resetViewport}
         onTogglePreference={(key) => actions.setViewport({ [key]: !viewport[key] })}
-        onToggleFallback={() => setCompatibilityFallback((prev) => !prev)}
+        onToggleFallback={() => {
+          if (compatibilityFallback) {
+            reloadIsolatedCanvas();
+          } else {
+            setRuntimeReady(false);
+            setRuntimeError(null);
+            setCompatibilityFallback(true);
+          }
+        }}
         shortcutsOpen={shortcutsOpen}
         onOpenShortcutsChange={setShortcutsOpen}
       />

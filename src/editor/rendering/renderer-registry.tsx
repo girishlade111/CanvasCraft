@@ -327,7 +327,7 @@ export function ModularBlockRenderer({
   const Renderer = hasBlockRenderer(block.type) ? BLOCK_RENDERERS[block.type] : null;
 
   return (
-    <div ref={rootRef} className={normalizedMode !== 'editor' ? resolved.hoverClass : ''}>
+    <div ref={rootRef} data-cc-block-root="true" className={normalizedMode !== 'editor' ? resolved.hoverClass : ''}>
       <BlockErrorBoundary blockId={block.id} blockType={String(block.type)}>
         {Renderer ? (
           <Renderer block={block} props={block.props as never} resolved={resolved} ctx={ctx} />
