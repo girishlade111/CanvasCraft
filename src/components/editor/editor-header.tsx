@@ -34,6 +34,8 @@ import { generateSite } from '@/lib/editor-export';
 import { generateNextJsProject } from '@/lib/nextjs-export';
 import type { PreviewDevice, TeamRole } from '@/lib/editor-types';
 import { useToast } from '@/hooks/use-toast';
+import { resolveProjectAssetsForPortableExport } from '@/features/assets/asset-resolver';
+import { exportPortableProjectPackage } from '@/features/portability/package-codec';
 
 const devices: { id: PreviewDevice; label: string; icon: typeof Monitor }[] = [
   { id: 'desktop', label: 'Desktop', icon: Monitor },
@@ -265,13 +267,44 @@ export default function EditorHeader() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => downloadZip(generateSite(project), 'static-html')}>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const resolved = await resolveProjectAssetsForPortableExport(project);
+                await downloadZip(generateSite(resolved.project), 'static-html');
+              }}
+            >
               <Download className="mr-2 h-4 w-4" /> Static HTML / CSS / JS (.zip)
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => downloadZip(generateNextJsProject(project), 'nextjs-react')}>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const resolved = await resolveProjectAssetsForPortableExport(project);
+                await downloadZip(generateNextJsProject(resolved.project), 'nextjs-react');
+              }}
+            >
               <Download className="mr-2 h-4 w-4" /> Next.js + Tailwind React (.zip)
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={async () => {
+                const res = await exportPortableProjectPackage(project, { mode: 'backup' });
+                if (!res.ok || !res.blob) {
+                  toast({ variant: 'destructive', title: 'Export failed', description: res.error });
+                  return;
+                }
+                const url = URL.createObjectURL(res.blob);
+                const anchor = document.createElement('a');
+                anchor.href = url;
+                anchor.download = res.fileName || 'project.canvascraft.zip';
+                anchor.click();
+                URL.revokeObjectURL(url);
+                toast({
+                  title: 'Portable package ready',
+                  description: `${res.manifest?.includedAssets.length || 0} asset(s), ${res.manifest?.includedVersionIds.length || 0} version(s).`,
+                });
+              }}
+            >
+              <Download className="mr-2 h-4 w-4" /> Portable Package (.canvascraft.zip)
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={downloadProjectJson}>
               <Download className="mr-2 h-4 w-4" /> Project JSON
             </DropdownMenuItem>

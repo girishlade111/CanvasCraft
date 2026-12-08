@@ -2,86 +2,183 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Database, Inbox, LayoutGrid, Pencil, Rocket, ShoppingBag, TrendingUp } from 'lucide-react';
-import type { SiteProject } from '@/lib/editor-types';
+import { useRouter } from 'next/navigation';
+import {
+  Archive,
+  ArrowLeft,
+  Clock,
+  Database,
+  Folder,
+  HardDrive,
+  Inbox,
+  LayoutGrid,
+  LayoutTemplate,
+  Pencil,
+  Plus,
+  Rocket,
+  ShoppingBag,
+  Star,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
+import type {
+  CustomSiteTemplate,
+  ProjectFolder,
+  ProjectMetadataRecord,
+  SiteProject,
+} from '@/lib/editor-types';
 import { starterProject } from '@/lib/editor-data';
 import { normalizeProject } from '@/lib/project-schema';
 import { storage } from '@/lib/storage/idb';
 import { useToast } from '@/hooks/use-toast';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
-import SitesView from '@/components/dashboard/sites-view';
 import CmsView from '@/components/dashboard/cms-view';
 import CommerceView from '@/components/dashboard/commerce-view';
 import InboxBookingView from '@/components/dashboard/inbox-booking-view';
 import GrowthDevView from '@/components/dashboard/growth-dev-view';
+import {
+  buildProjectMetadata,
+  syncDashboardProjectMetadata,
+} from '@/features/projects/metadata';
+import {
+  ProjectsWorkspace,
+  type WorkspaceSectionView,
+} from '@/features/dashboard/projects-workspace';
+import { TemplateGalleryView } from '@/features/dashboard/template-gallery';
+import { StorageMaintenancePanel } from '@/features/dashboard/storage-panel';
+import { ProjectWizardModal } from '@/features/dashboard/project-wizard-modal';
 
-type DashboardTab = 'sites' | 'cms' | 'commerce' | 'inbox' | 'growth';
+type DashboardTab =
+  | WorkspaceSectionView
+  | 'templates'
+  | 'storage'
+  | 'cms'
+  | 'commerce'
+  | 'inbox'
+  | 'growth';
 
-const navTabs: { id: DashboardTab; label: string; icon: typeof LayoutGrid }[] = [
-  { id: 'sites', label: 'Sites & Templates', icon: LayoutGrid },
+const workspaceNav: { id: DashboardTab; label: string; icon: typeof LayoutGrid }[] = [
+  { id: 'all', label: 'All Projects', icon: LayoutGrid },
+  { id: 'recent', label: 'Recent', icon: Clock },
+  { id: 'favorites', label: 'Favorites', icon: Star },
+  { id: 'folders', label: 'Folders', icon: Folder },
+  { id: 'templates', label: 'Templates', icon: LayoutTemplate },
+  { id: 'archived', label: 'Archived', icon: Archive },
+  { id: 'trash', label: 'Trash', icon: Trash2 },
+  { id: 'storage', label: 'Storage', icon: HardDrive },
+];
+
+const siteSuiteNav: { id: DashboardTab; label: string; icon: typeof Database }[] = [
   { id: 'cms', label: 'CMS & Blog', icon: Database },
   { id: 'commerce', label: 'E-Commerce', icon: ShoppingBag },
-  { id: 'inbox', label: 'Forms, Bookings & Members', icon: Inbox },
-  { id: 'growth', label: 'Analytics, SEO, Workflows & API', icon: TrendingUp },
+  { id: 'inbox', label: 'Forms & Bookings', icon: Inbox },
+  { id: 'growth', label: 'SEO & Analytics', icon: TrendingUp },
 ];
 
 export default function DashboardPage() {
   const { toast } = useToast();
+  const router = useRouter();
   const [sites, setSites] = useState<SiteProject[]>([]);
+  const [metas, setMetas] = useState<ProjectMetadataRecord[]>([]);
+  const [folders, setFolders] = useState<ProjectFolder[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<CustomSiteTemplate[]>([]);
   const [activeSiteId, setActiveSiteId] = useState<string>('');
-  const [tab, setTab] = useState<DashboardTab>('sites');
+  const [tab, setTab] = useState<DashboardTab>('all');
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardFolderId, setWizardFolderId] = useState<string | null>(null);
 
-  const reloadSites = useCallback(async () => {
-    const rawList = await storage.listSites();
-    let all: SiteProject[] = [];
-    if (!rawList.length) {
-      const legacy = storage.readLegacyProject();
-      const firstResult = legacy
-        ? normalizeProject(legacy, starterProject())
-        : { project: starterProject(), fatal: false };
-      const first = firstResult.fatal ? starterProject() : firstResult.project;
-      const saveRes = await storage.saveSite(first);
-      if (!saveRes.ok) {
-        toast({ variant: 'destructive', title: 'Storage error', description: saveRes.error || 'Could not save initial site.' });
-      }
-      all = [first];
-    } else {
-      for (const raw of rawList) {
-        const res = normalizeProject(raw, starterProject(raw?.name || 'Site', raw?.id || 'site'));
-        if (!res.fatal) {
-          all.push(res.project);
-        } else {
-          console.warn('[CanvasCraft] Skipped invalid stored site in dashboard:', raw?.id, res.issues);
+  const reloadWorkspace = useCallback(async () => {
+    try {
+      setLoadError(null);
+      const [rawList, existingMetas, rawFolders, rawCustomTpls] = await Promise.all([
+        storage.listSites(),
+        storage.listProjectMeta(),
+        storage.listProjectFolders(),
+        storage.listCustomTemplates(),
+      ]);
+
+      let all: SiteProject[] = [];
+      if (!rawList.length) {
+        const legacy = storage.readLegacyProject();
+        const firstResult = legacy
+          ? normalizeProject(legacy, starterProject())
+          : { project: starterProject(), fatal: false };
+        const first = firstResult.fatal ? starterProject() : firstResult.project;
+        const firstMeta = buildProjectMetadata(first);
+        const saveRes = await storage.saveSiteWithMeta(first, firstMeta);
+        if (!saveRes.ok) {
+          toast({
+            variant: 'destructive',
+            title: 'Storage error',
+            description: saveRes.error || 'Could not save initial site.',
+          });
         }
+        all = [first];
+      } else {
+        for (const raw of rawList) {
+          const res = normalizeProject(raw, starterProject(raw?.name || 'Site', raw?.id || 'site'));
+          if (!res.fatal) {
+            all.push(res.project);
+          } else {
+            console.warn('[CanvasCraft] Skipped invalid stored site in dashboard:', raw?.id, res.issues);
+          }
+        }
+        all.sort((a, b) => b.updatedAt - a.updatedAt);
       }
-      all.sort((a, b) => b.updatedAt - a.updatedAt);
+
+      const syncedMetas = await syncDashboardProjectMetadata(all, existingMetas);
+      setSites(all);
+      setMetas(syncedMetas);
+      setFolders(rawFolders);
+      setCustomTemplates(rawCustomTpls.sort((a, b) => b.updatedAt - a.updatedAt));
+
+      const savedId = storage.getActiveSiteId();
+      const valid = all.find((s) => s.id === savedId) || all[0];
+      if (valid) {
+        setActiveSiteId(valid.id);
+        storage.setActiveSiteId(valid.id);
+      }
+      setLoaded(true);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Failed to load workspace from IndexedDB.');
+      setLoaded(true);
     }
-    setSites(all);
-    const savedId = storage.getActiveSiteId();
-    const valid = all.find((s) => s.id === savedId) || all[0];
-    if (valid) {
-      setActiveSiteId(valid.id);
-      storage.setActiveSiteId(valid.id);
-    }
-    setLoaded(true);
   }, [toast]);
 
   useEffect(() => {
-    void reloadSites();
-  }, [reloadSites]);
+    void reloadWorkspace();
+  }, [reloadWorkspace]);
 
   const activeSite = sites.find((s) => s.id === activeSiteId) ?? sites[0];
 
   const handleUpdateSite = async (next: SiteProject) => {
     const stamped = { ...next, updatedAt: Date.now() };
-    const saveRes = await storage.saveSite(stamped);
+    const prevMeta = metas.find((m) => m.id === stamped.id);
+    const nextMeta = buildProjectMetadata(stamped, prevMeta);
+    const saveRes = await storage.saveSiteWithMeta(stamped, nextMeta);
     if (!saveRes.ok) {
-      toast({ variant: 'destructive', title: 'Save failed', description: saveRes.error || 'Could not save site changes.' });
+      toast({
+        variant: 'destructive',
+        title: 'Save failed',
+        description: saveRes.error || 'Could not save site changes.',
+      });
       return;
     }
     setSites((prev) => prev.map((s) => (s.id === stamped.id ? stamped : s)));
+    setMetas((prev) => prev.map((m) => (m.id === nextMeta.id ? nextMeta : m)));
+  };
+
+  const countBySection = (id: DashboardTab): number | null => {
+    if (id === 'all') return metas.filter((m) => m.status === 'active').length;
+    if (id === 'favorites') return metas.filter((m) => m.status === 'active' && m.favorite).length;
+    if (id === 'archived') return metas.filter((m) => m.status === 'archived').length;
+    if (id === 'trash') return metas.filter((m) => m.status === 'trashed').length;
+    if (id === 'folders') return folders.length;
+    if (id === 'templates') return customTemplates.length;
+    return null;
   };
 
   return (
@@ -93,19 +190,33 @@ export default function DashboardPage() {
             <Icons.logo className="h-5 w-5 text-brand" />
             <strong className="text-[15px] font-semibold">CanvasCraft Studio</strong>
           </Link>
+          <span className="hidden rounded-md border border-line bg-raised px-2 py-0.5 text-[11px] text-subtle md:inline">
+            Local Browser Workspace (IndexedDB)
+          </span>
           {activeSite && (
-            <span className="hidden rounded-md border border-line bg-raised px-2.5 py-1 text-[12px] text-subtle sm:inline">
-              Active site: <strong className="text-ink">{activeSite.name}</strong>
+            <span className="hidden rounded-md border border-line bg-raised px-2.5 py-1 text-[12px] text-subtle lg:inline">
+              Active: <strong className="text-ink">{activeSite.name}</strong>
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setWizardFolderId(null);
+              setWizardOpen(true);
+            }}
+            className="h-8 gap-1.5 text-[12px]"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Website
+          </Button>
           {activeSite && (
             <>
-              <Button size="sm" variant="outline" className="h-8 gap-1.5 text-[12px]" asChild>
+              <Button size="sm" variant="outline" className="hidden h-8 gap-1.5 text-[12px] sm:inline-flex" asChild>
                 <Link href={`/staging/${activeSite.id}`} target="_blank">
-                  <Rocket className="h-3.5 w-3.5" /> Test Staging
+                  <Rocket className="h-3.5 w-3.5" /> Preview Staging
                 </Link>
               </Button>
               <Button size="sm" className="h-8 gap-1.5 bg-brand text-[12px] text-white" asChild>
@@ -118,49 +229,136 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
-        <nav className="mb-6 flex gap-1.5 overflow-auto border-b border-line pb-3">
-          {navTabs.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 text-[13px] transition-colors ${
-                tab === id
-                  ? 'bg-ink font-medium text-white'
-                  : 'border border-line bg-surface text-subtle hover:text-ink'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
-        </nav>
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-[220px_1fr] lg:px-6">
+        <aside className="space-y-5">
+          <nav aria-label="Workspace navigation" className="space-y-1">
+            <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-subtle">
+              Workspace
+            </div>
+            {workspaceNav.map(({ id, label, icon: Icon }) => {
+              const badge = countBySection(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={`flex h-9 w-full items-center justify-between rounded-lg px-2.5 text-[13px] transition-colors ${
+                    tab === id
+                      ? 'bg-ink font-medium text-white'
+                      : 'text-subtle hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-4 w-4" />
+                    <span>{label}</span>
+                  </span>
+                  {badge !== null && (
+                    <span className={`ui-mono text-[11px] ${tab === id ? 'text-white/80' : 'text-subtle'}`}>
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-        {!loaded ? (
-          <div className="rounded-xl border border-line bg-surface p-8 text-center text-[13px] text-subtle">
-            Loading sites from IndexedDB...
-          </div>
-        ) : !activeSite ? null : (
-          <>
-            {tab === 'sites' && (
-              <SitesView
-                sites={sites}
-                activeSiteId={activeSite.id}
-                onSelectSite={(id) => {
-                  setActiveSiteId(id);
-                  storage.setActiveSiteId(id);
-                }}
-                onSitesChanged={reloadSites}
-              />
-            )}
-            {tab === 'cms' && <CmsView site={activeSite} onUpdateSite={handleUpdateSite} />}
-            {tab === 'commerce' && <CommerceView site={activeSite} onUpdateSite={handleUpdateSite} />}
-            {tab === 'inbox' && <InboxBookingView site={activeSite} onUpdateSite={handleUpdateSite} />}
-            {tab === 'growth' && <GrowthDevView site={activeSite} onUpdateSite={handleUpdateSite} />}
-          </>
-        )}
+          {activeSite && (
+            <nav aria-label="Active site tools" className="space-y-1 border-t border-line pt-4">
+              <div className="truncate px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-subtle">
+                Site Suite: {activeSite.name}
+              </div>
+              {siteSuiteNav.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={`flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-[13px] transition-colors ${
+                    tab === id
+                      ? 'bg-ink font-medium text-white'
+                      : 'text-subtle hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </nav>
+          )}
+        </aside>
+
+        <main className="min-w-0">
+          {!loaded ? (
+            <div className="rounded-xl border border-line bg-surface p-10 text-center text-[13px] text-subtle">
+              Loading workspace from IndexedDB...
+            </div>
+          ) : loadError ? (
+            <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-6 text-[13px] text-red-900">
+              <strong>Could not load workspace:</strong> {loadError}
+            </div>
+          ) : (
+            <>
+              {(tab === 'all' ||
+                tab === 'recent' ||
+                tab === 'favorites' ||
+                tab === 'folders' ||
+                tab === 'archived' ||
+                tab === 'trash') && (
+                <ProjectsWorkspace
+                  metas={metas}
+                  folders={folders}
+                  customTemplates={customTemplates}
+                  activeSiteId={activeSite?.id || ''}
+                  section={tab}
+                  onSelectSite={(id) => {
+                    setActiveSiteId(id);
+                    storage.setActiveSiteId(id);
+                  }}
+                  onReload={reloadWorkspace}
+                  onOpenWizard={(fid) => {
+                    setWizardFolderId(fid ?? null);
+                    setWizardOpen(true);
+                  }}
+                />
+              )}
+
+              {tab === 'templates' && (
+                <TemplateGalleryView
+                  customTemplates={customTemplates}
+                  onReload={reloadWorkspace}
+                  onOpenEditor={(siteId) => {
+                    setActiveSiteId(siteId);
+                    storage.setActiveSiteId(siteId);
+                    router.push(`/editor?site=${siteId}`);
+                  }}
+                />
+              )}
+
+              {tab === 'storage' && <StorageMaintenancePanel onDataChanged={reloadWorkspace} />}
+
+              {activeSite && tab === 'cms' && <CmsView site={activeSite} onUpdateSite={handleUpdateSite} />}
+              {activeSite && tab === 'commerce' && <CommerceView site={activeSite} onUpdateSite={handleUpdateSite} />}
+              {activeSite && tab === 'inbox' && <InboxBookingView site={activeSite} onUpdateSite={handleUpdateSite} />}
+              {activeSite && tab === 'growth' && <GrowthDevView site={activeSite} onUpdateSite={handleUpdateSite} />}
+            </>
+          )}
+        </main>
       </div>
+
+      <ProjectWizardModal
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        folders={folders}
+        customTemplates={customTemplates}
+        initialFolderId={wizardFolderId}
+        onCreated={async (siteId, openEditorAfter) => {
+          setActiveSiteId(siteId);
+          storage.setActiveSiteId(siteId);
+          await reloadWorkspace();
+          if (openEditorAfter) {
+            router.push(`/editor?site=${siteId}`);
+          }
+        }}
+      />
     </div>
   );
 }

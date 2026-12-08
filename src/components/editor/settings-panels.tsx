@@ -1,12 +1,14 @@
 "use client";
 
 import { useContext, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Box, Download, Edit3, Globe, Plus, Trash2, Upload } from 'lucide-react';
+import { Box, Download, Edit3, Globe, Plus, Trash2, Upload } from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
 import { useEditorActions } from '@/editor/selectors/use-editor-selectors';
 import type { GlobalComponentRole } from '@/lib/editor-types';
-import { fontLibrary, themePresets, uid } from '@/lib/editor-data';
+import { fontLibrary, themePresets } from '@/lib/editor-data';
 import { autoTranslateProject, supportedLanguages } from '@/lib/translator';
+import { AdvancedPagePanel } from '@/features/pages/advanced-page-panel';
+import { VersionHistorySection } from '@/features/versions/version-history-panel';
 
 function Field({
   label,
@@ -78,44 +80,21 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function PagePanel() {
   const context = useContext(EditorContext);
   if (!context) return null;
-  const { project, activePage, updatePage, addPage, deletePage, reorderPage, setActivePage } = context;
-  const index = project.pages.findIndex((page) => page.id === activePage.id);
+  const { activePage, updatePage } = context;
 
   return (
     <div className="flex-1 overflow-auto">
-      <Section title="Pages">
-        <div className="space-y-0.5">
-          {project.pages.map((page) => (
-            <div key={page.id} className={`flex h-9 items-center gap-1 rounded-md px-2 ${page.id === activePage.id ? 'bg-soft' : 'hover:bg-raised'}`}>
-              <button type="button" onClick={() => setActivePage(page.id)} className="min-w-0 flex-1 truncate text-left text-[12px] text-ink">
-                {page.name}
-              </button>
-              <span className="ui-mono text-[10px] text-subtle">/{page.slug}</span>
-            </div>
-          ))}
-        </div>
-        <button type="button" onClick={addPage} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-[12px] text-ink hover:bg-raised">
-          <Plus className="h-3.5 w-3.5" /> Add page
-        </button>
-      </Section>
-
-      <Section title="Page & SEO Settings">
-        <Field label="Page name" value={activePage.name} onChange={(v) => updatePage(activePage.id, { name: v })} />
-        <Field label="URL slug" value={activePage.slug} onChange={(v) => updatePage(activePage.id, { slug: v.toLowerCase().replace(/[^a-z0-9-]/g, '-') || 'page' })} placeholder="about" />
-        <Field label="SEO Title" value={activePage.title} onChange={(v) => updatePage(activePage.id, { title: v })} />
-        <Field label="Meta Description" value={activePage.description} onChange={(v) => updatePage(activePage.id, { description: v })} multiline />
-        <Field label="Canonical URL" value={activePage.canonicalUrl || ''} onChange={(v) => updatePage(activePage.id, { canonicalUrl: v })} placeholder="https://..." />
-        <label className="flex items-center justify-between text-[12px] text-ink">
-          Hide from search (noindex)
-          <input type="checkbox" checked={Boolean(activePage.noIndex)} onChange={(e) => updatePage(activePage.id, { noIndex: e.target.checked })} className="h-4 w-4 accent-brand" />
-        </label>
+      <AdvancedPagePanel />
+      <Section title="Access & A/B Testing">
         <label className="flex items-center justify-between text-[12px] text-ink">
           Members-only gated page
-          <input type="checkbox" checked={Boolean(activePage.requiresAuth)} onChange={(e) => updatePage(activePage.id, { requiresAuth: e.target.checked })} className="h-4 w-4 accent-brand" />
+          <input
+            type="checkbox"
+            checked={Boolean(activePage.requiresAuth)}
+            onChange={(e) => updatePage(activePage.id, { requiresAuth: e.target.checked })}
+            className="h-4 w-4 accent-brand"
+          />
         </label>
-      </Section>
-
-      <Section title="A/B Split Testing">
         <label className="flex items-center justify-between text-[12px] text-ink">
           Enable Variant B Test
           <input
@@ -127,7 +106,9 @@ export function PagePanel() {
                   enabled: e.target.checked,
                   variantBName: activePage.abTest?.variantBName || 'Variant B',
                   trafficSplit: activePage.abTest?.trafficSplit ?? 50,
-                  blocksB: activePage.abTest?.blocksB?.length ? activePage.abTest.blocksB : structuredClone(activePage.blocks),
+                  blocksB: activePage.abTest?.blocksB?.length
+                    ? activePage.abTest.blocksB
+                    : structuredClone(activePage.blocks),
                 },
               })
             }
@@ -163,20 +144,6 @@ export function PagePanel() {
             </div>
           </div>
         )}
-      </Section>
-
-      <Section title="Order and removal">
-        <div className="flex gap-2">
-          <button type="button" disabled={index === 0} onClick={() => reorderPage(activePage.id, -1)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-[12px] disabled:opacity-30">
-            <ArrowUp className="h-3.5 w-3.5" /> Up
-          </button>
-          <button type="button" disabled={index === project.pages.length - 1} onClick={() => reorderPage(activePage.id, 1)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-[12px] disabled:opacity-30">
-            <ArrowDown className="h-3.5 w-3.5" /> Down
-          </button>
-        </div>
-        <button type="button" disabled={project.pages.length <= 1} onClick={() => deletePage(activePage.id)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-[12px] text-negative disabled:opacity-30">
-          <Trash2 className="h-3.5 w-3.5" /> Delete page
-        </button>
       </Section>
     </div>
   );
@@ -470,7 +437,9 @@ export function SitePanel() {
         </p>
       </Section>
 
-      <Section title="Project Backup">
+      <VersionHistorySection />
+
+      <Section title="Project Backup (JSON)">
         <button type="button" onClick={download} className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-line px-2.5 text-[12px] text-ink hover:bg-raised">
           <Download className="h-3.5 w-3.5" /> Download JSON
         </button>

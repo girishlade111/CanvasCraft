@@ -303,6 +303,7 @@ export function sanitizeUrl(input: unknown): string {
 export function sanitizeImageUrl(input: unknown): string {
   const value = normalizeUrlInput(input);
   if (!value || value.startsWith('#')) return '';
+  if (/^cc-asset:\/\/[A-Za-z0-9_.:-]+$/.test(value)) return value;
   if (isSafeRelativePath(value)) return value;
 
   const rasterMatch = /^data:image\/(png|jpe?g|gif|webp|avif);base64,([A-Za-z0-9+/=]+)$/i.exec(value);

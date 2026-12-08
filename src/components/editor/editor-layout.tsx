@@ -61,6 +61,8 @@ export default function EditorLayout({ children }: { children: React.ReactNode }
     recoveryState,
     repairRecoveryProject,
     dismissRecoveryAsFresh,
+    versions,
+    restoreVersion,
   } = context;
 
   const downloadRecoveryJson = () => {
@@ -96,6 +98,11 @@ export default function EditorLayout({ children }: { children: React.ReactNode }
             <Button size="sm" variant="outline" onClick={downloadRecoveryJson} className="h-7 bg-white text-[11px]">
               Export Raw JSON
             </Button>
+            {versions.length > 0 && (
+              <Button size="sm" variant="outline" onClick={() => restoreVersion(versions[0].id)} className="h-7 bg-white text-[11px]">
+                Restore Latest Snapshot
+              </Button>
+            )}
             {recoveryState.requiresRepair && (
               <Button size="sm" onClick={repairRecoveryProject} className="h-7 bg-amber-700 text-[11px] text-white hover:bg-amber-800">
                 Repair &amp; Recover
