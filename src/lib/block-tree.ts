@@ -1,12 +1,35 @@
-import type { EditorComponent } from '@/lib/editor-types';
+import type { BlockType, EditorComponent } from '@/lib/editor-types';
 import { uid } from '@/lib/editor-data';
 
 /**
- * Pure element-tree operations. Kept out of the React provider so the
- * invariants (no orphan ids, no cycles, atomic moves) are testable.
+ * Pure, atomic element-tree operations. Kept out of the React provider so the
+ * invariants (valid parent/container, no cycles, depth bounds, unique ids) are
+ * strictly testable.
  */
 
 export const MAX_TREE_DEPTH = 100;
+
+export const CONTAINER_BLOCK_TYPES = new Set<BlockType>(['Container', 'Grid', 'Columns']);
+
+export function isContainerBlock(type: BlockType | string): boolean {
+  return CONTAINER_BLOCK_TYPES.has(type as BlockType);
+}
+
+export type TreeMutationStatus =
+  | 'SUCCESS'
+  | 'INVALID_SOURCE'
+  | 'INVALID_PARENT'
+  | 'INVALID_CONTAINER'
+  | 'INVALID_INDEX'
+  | 'CYCLE_DETECTED'
+  | 'DEPTH_LIMIT_EXCEEDED'
+  | 'DUPLICATE_ID';
+
+export interface TreeMutationResult {
+  status: TreeMutationStatus;
+  blocks: EditorComponent[];
+  reason?: string;
+}
 
 export function findBlock(blocks: EditorComponent[], id: string | null | undefined, depth = 0): EditorComponent | null {
   if (!id || depth > MAX_TREE_DEPTH) return null;
@@ -18,6 +41,29 @@ export function findBlock(blocks: EditorComponent[], id: string | null | undefin
     }
   }
   return null;
+}
+
+export function getNodeDepth(blocks: EditorComponent[], id: string, depth = 0): number | null {
+  if (depth > MAX_TREE_DEPTH) return null;
+  for (const block of blocks) {
+    if (block.id === id) return depth;
+    if (block.children?.length) {
+      const found = getNodeDepth(block.children, id, depth + 1);
+      if (found !== null) return found;
+    }
+  }
+  return null;
+}
+
+export function subtreeMaxDepth(block: EditorComponent, depth = 0): number {
+  if (!block.children?.length) return depth;
+  let max = depth;
+  for (const child of block.children) {
+    const childDepth = subtreeMaxDepth(child, depth + 1);
+    if (childDepth > max) max = childDepth;
+    if (max > MAX_TREE_DEPTH + 1) return max;
+  }
+  return max;
 }
 
 export function isDescendant(
@@ -80,7 +126,7 @@ function insertInto(
     const candidate = blocks[position];
     if (candidate.id === parentId) {
       const children = candidate.children || [];
-      const at = index == null ? children.length : Math.max(0, Math.min(index, children.length));
+      const at = index == null ? children.length : Math.max(0, Math.min(Math.floor(index), children.length));
       const next = [...blocks];
       next[position] = {
         ...candidate,
@@ -101,24 +147,82 @@ function insertInto(
   return { blocks, inserted: false };
 }
 
+/**
+ * Atomic insert with explicit status reporting. Never falls back to root when
+ * an explicit `parentId` is missing or is not a container block.
+ */
+export function insertBlockResult(
+  blocks: EditorComponent[],
+  block: EditorComponent,
+  index?: number,
+  parentId?: string
+): TreeMutationResult {
+  if (index !== undefined && (!Number.isFinite(index) || index < 0)) {
+    return { status: 'INVALID_INDEX', blocks, reason: 'Insertion index must be a non-negative finite number.' };
+  }
+
+  const existingIds = new Set(collectBlockIds(blocks));
+  const incomingIds = collectBlockIds([block]);
+  for (const incomingId of incomingIds) {
+    if (existingIds.has(incomingId)) {
+      return { status: 'DUPLICATE_ID', blocks, reason: `Block id "${incomingId}" already exists in the tree.` };
+    }
+  }
+
+  const incomingDepth = subtreeMaxDepth(block);
+
+  if (parentId !== undefined) {
+    if (!parentId) {
+      return { status: 'INVALID_PARENT', blocks, reason: 'Parent id cannot be empty.' };
+    }
+    const parent = findBlock(blocks, parentId);
+    if (!parent) {
+      return { status: 'INVALID_PARENT', blocks, reason: `Target parent "${parentId}" was not found.` };
+    }
+    if (!isContainerBlock(parent.type)) {
+      return {
+        status: 'INVALID_CONTAINER',
+        blocks,
+        reason: `Block type "${parent.type}" cannot contain child blocks.`,
+      };
+    }
+    const parentDepth = getNodeDepth(blocks, parentId);
+    if (parentDepth === null || parentDepth + 1 + incomingDepth > MAX_TREE_DEPTH) {
+      return {
+        status: 'DEPTH_LIMIT_EXCEEDED',
+        blocks,
+        reason: `Insertion would exceed max tree depth (${MAX_TREE_DEPTH}).`,
+      };
+    }
+    const inserted = insertInto(blocks, block, index, parentId, 0);
+    if (!inserted.inserted) {
+      return { status: 'INVALID_PARENT', blocks, reason: `Could not insert into parent "${parentId}".` };
+    }
+    return { status: 'SUCCESS', blocks: inserted.blocks };
+  }
+
+  if (incomingDepth > MAX_TREE_DEPTH) {
+    return {
+      status: 'DEPTH_LIMIT_EXCEEDED',
+      blocks,
+      reason: `Block subtree exceeds max tree depth (${MAX_TREE_DEPTH}).`,
+    };
+  }
+
+  const at = index == null ? blocks.length : Math.max(0, Math.min(Math.floor(index), blocks.length));
+  return {
+    status: 'SUCCESS',
+    blocks: [...blocks.slice(0, at), block, ...blocks.slice(at)],
+  };
+}
+
 export function insertBlock(
   blocks: EditorComponent[],
   block: EditorComponent,
   index?: number,
   parentId?: string
 ): EditorComponent[] {
-  const at = index == null ? blocks.length : Math.max(0, Math.min(index, blocks.length));
-
-  if (!parentId) {
-    return [...blocks.slice(0, at), block, ...blocks.slice(at)];
-  }
-
-  const result = insertInto(blocks, block, index, parentId, 0);
-  // Parent id was stale: keep the block at the root instead of dropping it.
-  if (!result.inserted) {
-    return [...blocks.slice(0, at), block, ...blocks.slice(at)];
-  }
-  return result.blocks;
+  return insertBlockResult(blocks, block, index, parentId).blocks;
 }
 
 function locate(
@@ -140,70 +244,151 @@ function locate(
 }
 
 /**
- * Atomic move: validates the destination before removing anything, refuses
- * moves into the block's own subtree, and corrects the target index when the
- * source sits earlier in the same parent.
+ * Atomic move with explicit outcome reporting:
+ * - Validates source existence, finite non-negative index, target parent,
+ *   container capability, cycle avoidance, and resulting subtree depth before
+ *   mutating anything.
+ * - Adjusts destination index when moving forward within the same parent.
  */
+export function moveBlockResult(
+  blocks: EditorComponent[],
+  id: string,
+  toIndex: number,
+  targetParentId?: string
+): TreeMutationResult {
+  if (!Number.isFinite(toIndex) || toIndex < 0) {
+    return { status: 'INVALID_INDEX', blocks, reason: 'Target index must be a non-negative finite number.' };
+  }
+
+  const source = locate(blocks, id);
+  if (!source) {
+    return { status: 'INVALID_SOURCE', blocks, reason: `Source block "${id}" was not found.` };
+  }
+
+  const movedSubtreeDepth = subtreeMaxDepth(source.block);
+
+  if (targetParentId !== undefined) {
+    if (!targetParentId) {
+      return { status: 'INVALID_PARENT', blocks, reason: 'Target parent id cannot be empty.' };
+    }
+    if (targetParentId === id) {
+      return { status: 'CYCLE_DETECTED', blocks, reason: 'Cannot move a block into itself.' };
+    }
+    const targetParent = findBlock(blocks, targetParentId);
+    if (!targetParent) {
+      return { status: 'INVALID_PARENT', blocks, reason: `Target parent "${targetParentId}" was not found.` };
+    }
+    if (!isContainerBlock(targetParent.type)) {
+      return {
+        status: 'INVALID_CONTAINER',
+        blocks,
+        reason: `Block type "${targetParent.type}" cannot contain child blocks.`,
+      };
+    }
+    if (isDescendant(blocks, id, targetParentId)) {
+      return { status: 'CYCLE_DETECTED', blocks, reason: 'Cannot move a block into its own descendant.' };
+    }
+    const parentDepth = getNodeDepth(blocks, targetParentId);
+    if (parentDepth === null || parentDepth + 1 + movedSubtreeDepth > MAX_TREE_DEPTH) {
+      return {
+        status: 'DEPTH_LIMIT_EXCEEDED',
+        blocks,
+        reason: `Move would exceed max tree depth (${MAX_TREE_DEPTH}).`,
+      };
+    }
+  } else if (movedSubtreeDepth > MAX_TREE_DEPTH) {
+    return {
+      status: 'DEPTH_LIMIT_EXCEEDED',
+      blocks,
+      reason: `Move would exceed max tree depth (${MAX_TREE_DEPTH}).`,
+    };
+  }
+
+  let index = Math.floor(toIndex);
+  if ((source.parentId ?? undefined) === targetParentId && source.index < index) {
+    index -= 1;
+  }
+
+  const stripped = removeBlock(blocks, id);
+  const inserted = insertBlockResult(stripped, source.block, index, targetParentId);
+  if (inserted.status !== 'SUCCESS') {
+    return { status: inserted.status, blocks, reason: inserted.reason };
+  }
+  return inserted;
+}
+
 export function moveBlock(
   blocks: EditorComponent[],
   id: string,
   toIndex: number,
   targetParentId?: string
 ): EditorComponent[] {
-  const source = locate(blocks, id);
-  if (!source) return blocks;
-
-  if (targetParentId) {
-    if (targetParentId === id) return blocks;
-    if (!findBlock(blocks, targetParentId)) return blocks;
-    if (isDescendant(blocks, id, targetParentId)) return blocks;
-  }
-
-  let index = toIndex;
-  if ((source.parentId ?? undefined) === (targetParentId ?? undefined) && source.index < index) {
-    index -= 1;
-  }
-
-  const stripped = removeBlock(blocks, id);
-  return insertBlock(stripped, source.block, index, targetParentId);
+  return moveBlockResult(blocks, id, toIndex, targetParentId).blocks;
 }
 
-export function cloneWithNewIds(block: EditorComponent, depth = 0): EditorComponent {
+export function cloneWithNewIds(
+  block: EditorComponent,
+  depth = 0,
+  usedIds: Set<string> = new Set()
+): EditorComponent {
   if (depth > MAX_TREE_DEPTH) {
     throw new Error('Block tree is too deep to duplicate.');
   }
-  return {
+  let nextId = uid(block.type.toLowerCase());
+  while (usedIds.has(nextId)) {
+    nextId = uid(block.type.toLowerCase());
+  }
+  usedIds.add(nextId);
+
+  const cloned: EditorComponent = {
     ...structuredClone(block),
-    id: uid(block.type.toLowerCase()),
-    children: block.children?.map((child) => cloneWithNewIds(child, depth + 1)),
+    id: nextId,
   };
+  if (block.children) {
+    cloned.children = block.children.map((child) => cloneWithNewIds(child, depth + 1, usedIds));
+  }
+  return cloned;
 }
 
 export function duplicateBlock(
   blocks: EditorComponent[],
   id: string
 ): { next: EditorComponent[]; copyId: string | null } {
-  const index = blocks.findIndex((block) => block.id === id);
-  if (index >= 0) {
-    const copy = cloneWithNewIds(blocks[index]);
-    return {
-      next: [...blocks.slice(0, index + 1), copy, ...blocks.slice(index + 1)],
-      copyId: copy.id,
-    };
-  }
+  const usedIds = new Set(collectBlockIds(blocks));
 
-  let copyId: string | null = null;
-  const next = blocks.map((block) => {
-    if (block.children?.length && !copyId) {
-      const result = duplicateBlock(block.children, id);
-      if (result.copyId) {
-        copyId = result.copyId;
-        return { ...block, children: result.next };
+  const duplicateInList = (
+    list: EditorComponent[],
+    depth: number
+  ): { next: EditorComponent[]; copyId: string | null } => {
+    if (depth > MAX_TREE_DEPTH) return { next: list, copyId: null };
+    const index = list.findIndex((block) => block.id === id);
+    if (index >= 0) {
+      const target = list[index];
+      if (depth + subtreeMaxDepth(target) > MAX_TREE_DEPTH) {
+        return { next: list, copyId: null };
       }
+      const copy = cloneWithNewIds(target, depth, usedIds);
+      return {
+        next: [...list.slice(0, index + 1), copy, ...list.slice(index + 1)],
+        copyId: copy.id,
+      };
     }
-    return block;
-  });
-  return { next, copyId };
+
+    let copyId: string | null = null;
+    const next = list.map((block) => {
+      if (block.children?.length && !copyId) {
+        const result = duplicateInList(block.children, depth + 1);
+        if (result.copyId) {
+          copyId = result.copyId;
+          return { ...block, children: result.next };
+        }
+      }
+      return block;
+    });
+    return { next, copyId };
+  };
+
+  return duplicateInList(blocks, 0);
 }
 
 export function collectBlockIds(blocks: EditorComponent[], depth = 0, output: string[] = []): string[] {

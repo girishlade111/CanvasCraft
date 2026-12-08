@@ -1,17 +1,21 @@
 import { z } from 'zod';
 import type { BlockType, EditorComponent, SitePage, SiteProject } from '@/lib/editor-types';
 import { MAX_TREE_DEPTH } from '@/lib/block-tree';
-import { uid, slugify } from '@/lib/editor-data';
+import { migrateProjectStrict, uid, slugify } from '@/lib/editor-data';
 
 /**
- * Boundary validation for untrusted project JSON: imports, version restores,
- * IndexedDB boot loads, and BroadcastChannel sync payloads.
+ * Boundary validation, non-destructive normalization, and explicit recovery
+ * for untrusted project JSON (imports, version restores, IndexedDB boot loads,
+ * and BroadcastChannel sync payloads).
  *
  * Design rules:
- * - Validate structure, ids, and block types. Preserve unknown props so future
- *   block features do not get stripped by an older build.
- * - Never throw for a recoverable project. Return a sanitized clone plus the
- *   list of repairs, so the caller can log or toast.
+ * 1. Runtime validation (`validateProject`) inspects without modifying data.
+ * 2. Compatible schema migration (`migrateProjectStrict`) only upgrades
+ *    supported versions (v1 and v2). Unsupported versions are rejected.
+ * 3. Non-destructive normalization (`normalizeProject`) never silently drops
+ *    unknown block types, excessively deep subtrees, or malformed pages.
+ * 4. Explicit recovery (`repairProject`) runs only on explicit user confirmation
+ *    and reports every affected path.
  */
 
 export const BLOCK_TYPES: BlockType[] = [
@@ -41,7 +45,6 @@ const AnimationSchema = z
 
 const StyleRecord = z.record(z.string(), z.any()).catch({});
 
-/** Recursive component schema. Depth is capped by normalizeBlockTree below. */
 export const EditorComponentSchema: z.ZodType<EditorComponent> = z.lazy(() =>
   z
     .object({
@@ -117,7 +120,7 @@ export const SiteThemeSchema = z
 export const SiteProjectSchema = z
   .object({
     id: z.string().min(1).max(200),
-    version: z.literal(2).catch(2),
+    version: z.literal(2),
     name: z.string().max(500).catch('Untitled Site'),
     subdomain: z.string().max(200).catch('site'),
     pages: z.array(SitePageSchema).min(1),
@@ -126,49 +129,302 @@ export const SiteProjectSchema = z
   })
   .passthrough();
 
-export interface NormalizeResult {
-  project: SiteProject;
-  repairs: string[];
-  /** Fatal problems that prevent trusting the data at all. */
-  fatal: boolean;
+export type ProjectIssueCode =
+  | 'INVALID_PROJECT_OBJECT'
+  | 'UNSUPPORTED_VERSION'
+  | 'MISSING_PAGES'
+  | 'MALFORMED_PAGE'
+  | 'INVALID_BLOCKS_ARRAY'
+  | 'MALFORMED_BLOCK'
+  | 'UNKNOWN_BLOCK_TYPE'
+  | 'DEPTH_LIMIT_EXCEEDED'
+  | 'INVALID_ID'
+  | 'DUPLICATE_ID'
+  | 'MISSING_ACTIVE_PAGE'
+  | 'INVALID_THEME';
+
+export interface ProjectValidationIssue {
+  path: string;
+  code: ProjectIssueCode;
+  message: string;
+  repairable: boolean;
 }
 
-function normalizeBlocks(
+export interface ProjectValidationResult {
+  valid: boolean;
+  fatal: boolean;
+  requiresRepair: boolean;
+  detectedVersion: unknown;
+  issues: ProjectValidationIssue[];
+}
+
+export interface NormalizeResult {
+  project: SiteProject;
+  originalRaw: unknown;
+  repairs: string[];
+  issues: ProjectValidationIssue[];
+  /** Fatal problems or destructive-content errors that refuse silent normalization. */
+  fatal: boolean;
+  /** True when explicit destructive repair (`repairProject`) can recover partial data. */
+  requiresRepair: boolean;
+}
+
+function inspectBlocks(
   input: unknown,
-  repairs: string[],
-  seen: Set<string>,
+  path: string,
+  issues: ProjectValidationIssue[],
+  seenIds: Set<string>,
   depth: number
-): EditorComponent[] {
+): void {
   if (!Array.isArray(input)) {
-    if (input != null) repairs.push('blocks was not an array; replaced with []');
-    return [];
-  }
-  if (depth > MAX_TREE_DEPTH) {
-    repairs.push('block tree exceeded max depth; deeper children dropped');
-    return [];
+    issues.push({
+      path,
+      code: 'INVALID_BLOCKS_ARRAY',
+      message: `${path} must be an array of blocks.`,
+      repairable: true,
+    });
+    return;
   }
 
-  const output: EditorComponent[] = [];
-  for (const candidate of input) {
-    if (!candidate || typeof candidate !== 'object') {
-      repairs.push('dropped a non-object block');
+  if (depth > MAX_TREE_DEPTH) {
+    issues.push({
+      path,
+      code: 'DEPTH_LIMIT_EXCEEDED',
+      message: `${path} exceeds max block depth (${MAX_TREE_DEPTH}).`,
+      repairable: true,
+    });
+    return;
+  }
+
+  for (let i = 0; i < input.length; i += 1) {
+    const candidate = input[i];
+    const itemPath = `${path}[${i}]`;
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      issues.push({
+        path: itemPath,
+        code: 'MALFORMED_BLOCK',
+        message: `${itemPath} is not a valid block object.`,
+        repairable: true,
+      });
       continue;
     }
     const raw = candidate as Record<string, any>;
     const type = String(raw.type ?? '');
     if (!BLOCK_TYPE_SET.has(type)) {
-      repairs.push(`dropped block with unknown type "${type}"`);
+      issues.push({
+        path: `${itemPath}.type`,
+        code: 'UNKNOWN_BLOCK_TYPE',
+        message: `${itemPath} has unsupported block type "${type}".`,
+        repairable: true,
+      });
+    }
+
+    if (typeof raw.id !== 'string' || !IdSchema.safeParse(raw.id).success) {
+      issues.push({
+        path: `${itemPath}.id`,
+        code: 'INVALID_ID',
+        message: `${itemPath} has an invalid block id.`,
+        repairable: true,
+      });
+    } else if (seenIds.has(raw.id)) {
+      issues.push({
+        path: `${itemPath}.id`,
+        code: 'DUPLICATE_ID',
+        message: `${itemPath} has duplicate block id "${raw.id}".`,
+        repairable: true,
+      });
+    } else {
+      seenIds.add(raw.id);
+    }
+
+    if (raw.children !== undefined) {
+      inspectBlocks(raw.children, `${itemPath}.children`, issues, seenIds, depth + 1);
+    }
+  }
+}
+
+/**
+ * Pure structural & schema validation. Never modifies or drops user data.
+ */
+export function validateProject(raw: unknown): ProjectValidationResult {
+  const issues: ProjectValidationIssue[] = [];
+
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    issues.push({
+      path: '',
+      code: 'INVALID_PROJECT_OBJECT',
+      message: 'Project payload is not an object.',
+      repairable: false,
+    });
+    return { valid: false, fatal: true, requiresRepair: false, detectedVersion: undefined, issues };
+  }
+
+  const input = raw as Record<string, any>;
+  const detectedVersion = input.version;
+
+  if (detectedVersion !== undefined && detectedVersion !== 1 && detectedVersion !== 2) {
+    issues.push({
+      path: 'version',
+      code: 'UNSUPPORTED_VERSION',
+      message: `Unsupported project schema version "${String(detectedVersion)}".`,
+      repairable: false,
+    });
+  }
+
+  if (!Array.isArray(input.pages) || input.pages.length === 0) {
+    issues.push({
+      path: 'pages',
+      code: 'MISSING_PAGES',
+      message: 'Project has no valid pages array.',
+      repairable: false,
+    });
+    return { valid: false, fatal: true, requiresRepair: false, detectedVersion, issues };
+  }
+
+  const pageIds = new Set<string>();
+  for (let i = 0; i < input.pages.length; i += 1) {
+    const p = input.pages[i];
+    const pagePath = `pages[${i}]`;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) {
+      issues.push({
+        path: pagePath,
+        code: 'MALFORMED_PAGE',
+        message: `${pagePath} is not a valid page object.`,
+        repairable: true,
+      });
+      continue;
+    }
+
+    const pageObj = p as Record<string, any>;
+    if (typeof pageObj.id !== 'string' || !IdSchema.safeParse(pageObj.id).success) {
+      issues.push({
+        path: `${pagePath}.id`,
+        code: 'INVALID_ID',
+        message: `${pagePath} has an invalid page id.`,
+        repairable: true,
+      });
+    } else if (pageIds.has(pageObj.id)) {
+      issues.push({
+        path: `${pagePath}.id`,
+        code: 'DUPLICATE_ID',
+        message: `${pagePath} has duplicate page id "${pageObj.id}".`,
+        repairable: true,
+      });
+    } else {
+      pageIds.add(pageObj.id);
+    }
+
+    inspectBlocks(pageObj.blocks, `${pagePath}.blocks`, issues, new Set<string>(), 0);
+
+    if (pageObj.abTest && typeof pageObj.abTest === 'object' && pageObj.abTest.blocksB !== undefined) {
+      inspectBlocks(pageObj.abTest.blocksB, `${pagePath}.abTest.blocksB`, issues, new Set<string>(), 0);
+    }
+  }
+
+  if (input.globals && typeof input.globals === 'object') {
+    const globalSeen = new Set<string>();
+    if (input.globals.headerBlock !== undefined) {
+      inspectBlocks([input.globals.headerBlock], 'globals.headerBlock', issues, globalSeen, 0);
+    }
+    if (input.globals.footerBlock !== undefined) {
+      inspectBlocks([input.globals.footerBlock], 'globals.footerBlock', issues, globalSeen, 0);
+    }
+  }
+
+  const destructiveOrFatalCodes = new Set<ProjectIssueCode>([
+    'INVALID_PROJECT_OBJECT',
+    'UNSUPPORTED_VERSION',
+    'MISSING_PAGES',
+    'MALFORMED_PAGE',
+    'INVALID_BLOCKS_ARRAY',
+    'MALFORMED_BLOCK',
+    'UNKNOWN_BLOCK_TYPE',
+    'DEPTH_LIMIT_EXCEEDED',
+  ]);
+
+  const hasDestructiveIssue = issues.some((issue) => destructiveOrFatalCodes.has(issue.code));
+  const hasUnrepairableFatal = issues.some((issue) => !issue.repairable);
+  const canExplicitRepair =
+    hasDestructiveIssue &&
+    !hasUnrepairableFatal &&
+    issues.every((issue) => issue.repairable);
+
+  return {
+    valid: issues.length === 0,
+    fatal: hasDestructiveIssue,
+    requiresRepair: canExplicitRepair,
+    detectedVersion,
+    issues,
+  };
+}
+
+function remapTranslationKeys(
+  project: SiteProject,
+  idRemaps: Array<{ oldId: string; newId: string; occurrencesBefore: number }>
+): void {
+  if (!idRemaps.length || !project.languages?.translations) return;
+  for (const langMap of Object.values(project.languages.translations)) {
+    if (!langMap || typeof langMap !== 'object') continue;
+    for (const { oldId, newId } of idRemaps) {
+      const prefix = `${oldId}:`;
+      for (const [key, val] of Object.entries(langMap)) {
+        if (key.startsWith(prefix)) {
+          const propKey = key.slice(prefix.length);
+          const nextKey = `${newId}:${propKey}`;
+          if (!(nextKey in langMap)) {
+            langMap[nextKey] = val;
+          }
+        }
+      }
+    }
+  }
+}
+
+function processBlocks(
+  input: unknown,
+  repairs: string[],
+  seen: Set<string>,
+  depth: number,
+  allowDestructive: boolean,
+  idRemaps: Array<{ oldId: string; newId: string; occurrencesBefore: number }>
+): EditorComponent[] {
+  if (!Array.isArray(input)) {
+    if (allowDestructive && input != null) {
+      repairs.push('blocks was not an array; replaced with []');
+    }
+    return [];
+  }
+  if (depth > MAX_TREE_DEPTH) {
+    if (allowDestructive) {
+      repairs.push(`block tree exceeded max depth (${MAX_TREE_DEPTH}); deeper children dropped`);
+    }
+    return [];
+  }
+
+  const output: EditorComponent[] = [];
+  for (const candidate of input) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      if (allowDestructive) repairs.push('dropped a non-object block');
+      continue;
+    }
+    const raw = candidate as Record<string, any>;
+    const type = String(raw.type ?? '');
+    if (!BLOCK_TYPE_SET.has(type)) {
+      if (allowDestructive) {
+        repairs.push(`dropped block with unknown type "${type}"`);
+      }
       continue;
     }
 
     let id = typeof raw.id === 'string' && IdSchema.safeParse(raw.id).success ? raw.id : '';
     if (!id) {
       id = uid(type.toLowerCase());
-      repairs.push(`block of type ${type} had an invalid id; reassigned`);
+      repairs.push(`block of type ${type} had an invalid id; reassigned to "${id}"`);
     }
     if (seen.has(id)) {
       const original = id;
       id = uid(type.toLowerCase());
+      idRemaps.push({ oldId: original, newId: id, occurrencesBefore: 1 });
       repairs.push(`duplicate block id "${original}" reassigned to "${id}"`);
     }
     seen.add(id);
@@ -176,8 +432,8 @@ function normalizeBlocks(
     const block: EditorComponent = {
       id,
       type: type as BlockType,
-      props: raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props) ? raw.props : {},
-      styles: raw.styles && typeof raw.styles === 'object' && !Array.isArray(raw.styles) ? raw.styles : {},
+      props: raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props) ? { ...raw.props } : {},
+      styles: raw.styles && typeof raw.styles === 'object' && !Array.isArray(raw.styles) ? { ...raw.styles } : {},
     };
     if (raw.responsive && typeof raw.responsive === 'object') block.responsive = raw.responsive;
     if (raw.animation && typeof raw.animation === 'object') block.animation = raw.animation;
@@ -192,30 +448,43 @@ function normalizeBlocks(
     }
 
     if (Array.isArray(raw.children) && raw.children.length > 0) {
-      block.children = normalizeBlocks(raw.children, repairs, seen, depth + 1);
+      block.children = processBlocks(raw.children, repairs, seen, depth + 1, allowDestructive, idRemaps);
+    } else if (Array.isArray(raw.children)) {
+      block.children = [];
     }
     output.push(block);
   }
   return output;
 }
 
-function normalizePages(input: unknown, repairs: string[], seen: Set<string>): SitePage[] {
-  if (!Array.isArray(input)) return [];
+function processPages(
+  input: unknown,
+  repairs: string[],
+  seen: Set<string>,
+  allowDestructive: boolean,
+  idRemaps: Array<{ oldId: string; newId: string; occurrencesBefore: number }>
+): { pages: SitePage[]; pageIdRemap: Map<string, string> } {
+  const pageIdRemap = new Map<string, string>();
+  if (!Array.isArray(input)) return { pages: [], pageIdRemap };
   const pages: SitePage[] = [];
   for (const candidate of input) {
-    if (!candidate || typeof candidate !== 'object') {
-      repairs.push('dropped a non-object page');
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      if (allowDestructive) repairs.push('dropped a non-object page');
       continue;
     }
     const raw = candidate as Record<string, any>;
-    let id = typeof raw.id === 'string' && IdSchema.safeParse(raw.id).success ? raw.id : '';
+    const originalId = typeof raw.id === 'string' ? raw.id : '';
+    let id = originalId && IdSchema.safeParse(originalId).success ? originalId : '';
     if (!id) {
       id = uid('page');
-      repairs.push('page had an invalid id; reassigned');
+      repairs.push(`page had an invalid id; reassigned to "${id}"`);
     }
     if (seen.has(id)) {
+      const dup = id;
       id = uid('page');
-      repairs.push('duplicate page id reassigned');
+      repairs.push(`duplicate page id "${dup}" reassigned to "${id}"`);
+    } else if (originalId && originalId !== id) {
+      pageIdRemap.set(originalId, id);
     }
     seen.add(id);
 
@@ -225,7 +494,7 @@ function normalizePages(input: unknown, repairs: string[], seen: Set<string>): S
       slug: slugify(typeof raw.slug === 'string' ? raw.slug : raw.name || 'page'),
       title: typeof raw.title === 'string' ? raw.title : typeof raw.name === 'string' ? raw.name : 'Page',
       description: typeof raw.description === 'string' ? raw.description : '',
-      blocks: normalizeBlocks(raw.blocks, repairs, new Set(), 0),
+      blocks: processBlocks(raw.blocks, repairs, new Set(), 0, allowDestructive, idRemaps),
     };
     if (typeof raw.ogImage === 'string') page.ogImage = raw.ogImage;
     if (typeof raw.canonicalUrl === 'string') page.canonicalUrl = raw.canonicalUrl;
@@ -239,76 +508,157 @@ function normalizePages(input: unknown, repairs: string[], seen: Set<string>): S
         enabled: Boolean(raw.abTest.enabled),
         variantBName: typeof raw.abTest.variantBName === 'string' ? raw.abTest.variantBName : 'Variant B',
         trafficSplit: Number.isFinite(raw.abTest.trafficSplit) ? Math.min(100, Math.max(0, raw.abTest.trafficSplit)) : 50,
-        blocksB: normalizeBlocks(raw.abTest.blocksB, repairs, new Set(), 0),
+        blocksB: processBlocks(raw.abTest.blocksB ?? [], repairs, new Set(), 0, allowDestructive, idRemaps),
       };
     }
     pages.push(page);
   }
-  return pages;
+  return { pages, pageIdRemap };
 }
 
-/**
- * Validate and repair a project object. The fallback project is supplied by
- * the caller (normally `starterProject`) so this module has no circular import.
- */
-export function normalizeProject(raw: unknown, fallback: SiteProject): NormalizeResult {
-  const repairs: string[] = [];
-
-  if (!raw || typeof raw !== 'object') {
-    return { project: fallback, repairs: ['project was not an object'], fatal: true };
-  }
-
-  const input = raw as Record<string, any>;
-  const pages = normalizePages(input.pages, repairs, new Set());
+function finalizeProject(
+  migrated: Record<string, any>,
+  fallback: SiteProject,
+  repairs: string[],
+  issues: ProjectValidationIssue[],
+  allowDestructive: boolean,
+  originalRaw: unknown
+): NormalizeResult {
+  const idRemaps: Array<{ oldId: string; newId: string; occurrencesBefore: number }> = [];
+  const { pages, pageIdRemap } = processPages(migrated.pages, repairs, new Set(), allowDestructive, idRemaps);
   if (pages.length === 0) {
-    return { project: fallback, repairs: [...repairs, 'project had no valid pages'], fatal: true };
+    return {
+      project: fallback,
+      originalRaw,
+      repairs: [...repairs, 'project had no valid pages'],
+      issues,
+      fatal: true,
+      requiresRepair: false,
+    };
   }
 
-  const activePageExists = pages.some((page) => page.id === input.activePageId);
+  const requestedActive = typeof migrated.activePageId === 'string'
+    ? (pageIdRemap.get(migrated.activePageId) ?? migrated.activePageId)
+    : '';
+  const activePageExists = pages.some((page) => page.id === requestedActive);
   if (!activePageExists) repairs.push('activePageId pointed at a missing page; reset to first page');
 
-  const themeParsed = SiteThemeSchema.safeParse(input.theme ?? {});
+  const themeParsed = SiteThemeSchema.safeParse(migrated.theme ?? {});
   if (!themeParsed.success) repairs.push('theme was invalid; defaults applied');
 
   const merged: SiteProject = {
     ...fallback,
-    ...input,
+    ...migrated,
     version: 2,
-    id: typeof input.id === 'string' && input.id ? input.id : fallback.id,
-    name: typeof input.name === 'string' && input.name ? input.name : fallback.name,
-    subdomain: typeof input.subdomain === 'string' ? input.subdomain : fallback.subdomain,
+    id: typeof migrated.id === 'string' && migrated.id ? migrated.id : fallback.id,
+    name: typeof migrated.name === 'string' && migrated.name ? migrated.name : fallback.name,
+    subdomain: typeof migrated.subdomain === 'string' ? migrated.subdomain : fallback.subdomain,
     pages,
-    activePageId: activePageExists ? input.activePageId : pages[0].id,
+    activePageId: activePageExists ? requestedActive : pages[0].id,
     theme: { ...fallback.theme, ...(themeParsed.success ? themeParsed.data : {}) },
-    globals: { ...fallback.globals, ...(input.globals && typeof input.globals === 'object' ? input.globals : {}) },
-    payments: { ...fallback.payments, ...(input.payments && typeof input.payments === 'object' ? input.payments : {}) },
-    seo: { ...fallback.seo, ...(input.seo && typeof input.seo === 'object' ? input.seo : {}) },
-    cookies: { ...fallback.cookies, ...(input.cookies && typeof input.cookies === 'object' ? input.cookies : {}) },
-    languages: { ...fallback.languages, ...(input.languages && typeof input.languages === 'object' ? input.languages : {}) },
-    customDomain: { ...fallback.customDomain, ...(input.customDomain && typeof input.customDomain === 'object' ? input.customDomain : {}) },
-    collections: Array.isArray(input.collections) ? input.collections : fallback.collections,
-    cmsItems: Array.isArray(input.cmsItems) ? input.cmsItems : fallback.cmsItems,
-    products: Array.isArray(input.products) ? input.products : fallback.products,
-    coupons: Array.isArray(input.coupons) ? input.coupons : fallback.coupons,
-    bookingServices: Array.isArray(input.bookingServices) ? input.bookingServices : fallback.bookingServices,
-    workflows: Array.isArray(input.workflows) ? input.workflows : fallback.workflows,
-    team: Array.isArray(input.team) ? input.team : fallback.team,
-    enabledPluginIds: Array.isArray(input.enabledPluginIds)
-      ? input.enabledPluginIds.filter((id: unknown) => typeof id === 'string')
+    globals: { ...fallback.globals, ...(migrated.globals && typeof migrated.globals === 'object' ? migrated.globals : {}) },
+    payments: { ...fallback.payments, ...(migrated.payments && typeof migrated.payments === 'object' ? migrated.payments : {}) },
+    seo: { ...fallback.seo, ...(migrated.seo && typeof migrated.seo === 'object' ? migrated.seo : {}) },
+    cookies: { ...fallback.cookies, ...(migrated.cookies && typeof migrated.cookies === 'object' ? migrated.cookies : {}) },
+    languages: {
+      ...fallback.languages,
+      ...(migrated.languages && typeof migrated.languages === 'object' ? structuredClone(migrated.languages) : {}),
+    },
+    customDomain: { ...fallback.customDomain, ...(migrated.customDomain && typeof migrated.customDomain === 'object' ? migrated.customDomain : {}) },
+    collections: Array.isArray(migrated.collections) ? migrated.collections : fallback.collections,
+    cmsItems: Array.isArray(migrated.cmsItems) ? migrated.cmsItems : fallback.cmsItems,
+    products: Array.isArray(migrated.products) ? migrated.products : fallback.products,
+    coupons: Array.isArray(migrated.coupons) ? migrated.coupons : fallback.coupons,
+    bookingServices: Array.isArray(migrated.bookingServices) ? migrated.bookingServices : fallback.bookingServices,
+    workflows: Array.isArray(migrated.workflows) ? migrated.workflows : fallback.workflows,
+    team: Array.isArray(migrated.team) ? migrated.team : fallback.team,
+    enabledPluginIds: Array.isArray(migrated.enabledPluginIds)
+      ? migrated.enabledPluginIds.filter((id: unknown) => typeof id === 'string')
       : fallback.enabledPluginIds,
-    updatedAt: Number.isFinite(input.updatedAt) ? input.updatedAt : Date.now(),
+    updatedAt: Number.isFinite(migrated.updatedAt) ? migrated.updatedAt : Date.now(),
   };
 
-  // Globals header/footer blocks go through the same tree validation.
   const globalSeen = new Set<string>();
   if (merged.globals?.headerBlock) {
-    const normalized = normalizeBlocks([merged.globals.headerBlock], repairs, globalSeen, 0);
+    const normalized = processBlocks([merged.globals.headerBlock], repairs, globalSeen, 0, allowDestructive, idRemaps);
     merged.globals = { ...merged.globals, headerBlock: normalized[0] };
   }
   if (merged.globals?.footerBlock) {
-    const normalized = normalizeBlocks([merged.globals.footerBlock], repairs, globalSeen, 0);
+    const normalized = processBlocks([merged.globals.footerBlock], repairs, globalSeen, 0, allowDestructive, idRemaps);
     merged.globals = { ...merged.globals, footerBlock: normalized[0] };
   }
 
-  return { project: merged, repairs, fatal: false };
+  remapTranslationKeys(merged, idRemaps);
+
+  return { project: merged, originalRaw, repairs, issues, fatal: false, requiresRepair: false };
+}
+
+/**
+ * Non-destructive normalization: migrates supported versions (v1/v2) and
+ * fills safe optional defaults without dropping unknown blocks, deep subtrees,
+ * or malformed pages. Any condition that would require dropping content fails
+ * safely (`fatal: true`) while preserving `originalRaw`.
+ */
+export function normalizeProject(raw: unknown, fallback: SiteProject): NormalizeResult {
+  const validation = validateProject(raw);
+  if (validation.fatal) {
+    return {
+      project: fallback,
+      originalRaw: raw,
+      repairs: validation.issues.map((i) => i.message),
+      issues: validation.issues,
+      fatal: true,
+      requiresRepair: validation.requiresRepair,
+    };
+  }
+
+  const migrated = migrateProjectStrict(raw);
+  if (!migrated.ok) {
+    const issue: ProjectValidationIssue = {
+      path: migrated.path,
+      code: migrated.code as ProjectIssueCode,
+      message: migrated.error,
+      repairable: false,
+    };
+    return {
+      project: fallback,
+      originalRaw: raw,
+      repairs: [migrated.error],
+      issues: [issue],
+      fatal: true,
+      requiresRepair: false,
+    };
+  }
+
+  const repairs: string[] = [];
+  if (migrated.migratedFrom === 1) {
+    repairs.push('Migrated v1 project schema to v2.');
+  }
+  return finalizeProject(migrated.project, fallback, repairs, validation.issues, false, raw);
+}
+
+/**
+ * Explicit destructive recovery: drops unknown block types, truncates trees
+ * deeper than MAX_TREE_DEPTH, and removes malformed pages/blocks so a user
+ * can explicitly recover partial content after inspecting validation issues.
+ */
+export function repairProject(raw: unknown, fallback: SiteProject): NormalizeResult {
+  const validation = validateProject(raw);
+  const migrated = migrateProjectStrict(raw);
+  if (!migrated.ok) {
+    return {
+      project: fallback,
+      originalRaw: raw,
+      repairs: [migrated.error],
+      issues: validation.issues,
+      fatal: true,
+      requiresRepair: false,
+    };
+  }
+
+  const repairs: string[] = [];
+  if (migrated.migratedFrom === 1) {
+    repairs.push('Migrated v1 project schema to v2.');
+  }
+  return finalizeProject(migrated.project, fallback, repairs, validation.issues, true, raw);
 }

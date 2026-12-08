@@ -26,11 +26,17 @@ function CanvasEditor({ context }: { context: EditorContextType }) {
     removeBlock,
     undo,
     redo,
+    saveNow,
   } = context;
   const [dragOver, setDragOver] = useState<number | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void saveNow();
+        return;
+      }
       const target = event.target as HTMLElement;
       if (target.matches('input, textarea, select') || target.isContentEditable) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
@@ -46,7 +52,7 @@ function CanvasEditor({ context }: { context: EditorContextType }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedId, removeBlock, selectBlock, undo, redo]);
+  }, [selectedId, removeBlock, selectBlock, undo, redo, saveNow]);
 
   const dropAt = useCallback(
     (event: React.DragEvent, index: number, parentId?: string) => {
@@ -65,10 +71,21 @@ function CanvasEditor({ context }: { context: EditorContextType }) {
     (parentId: string, event: React.DragEvent) => {
       const type = event.dataTransfer.getData('application/x-canvascraft-type') as BlockType;
       const id = event.dataTransfer.getData('application/x-canvascraft-id');
+      const countChildren = (blocks: typeof activeBlocks): number => {
+        for (const b of blocks) {
+          if (b.id === parentId) return b.children?.length ?? 0;
+          if (b.children?.length) {
+            const found = countChildren(b.children);
+            if (found >= 0) return found;
+          }
+        }
+        return -1;
+      };
+      const appendIndex = Math.max(0, countChildren(activeBlocks));
       if (type) addBlock(type, undefined, parentId);
-      else if (id) moveBlock(id, 999, parentId);
+      else if (id) moveBlock(id, appendIndex, parentId);
     },
-    [addBlock, moveBlock]
+    [activeBlocks, addBlock, moveBlock]
   );
 
   const width = device === 'desktop' ? undefined : device === 'tablet' ? 768 : 390;

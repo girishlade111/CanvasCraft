@@ -48,7 +48,27 @@ export default function EditorLayout({ children }: { children: React.ReactNode }
   }, [inspectorTab]);
 
   if (!context) return null;
-  const { setInspectorTab, preview } = context;
+  const {
+    setInspectorTab,
+    preview,
+    syncConflict,
+    resolveSyncConflict,
+    deletedRemotely,
+    recoveryState,
+    repairRecoveryProject,
+    dismissRecoveryAsFresh,
+  } = context;
+
+  const downloadRecoveryJson = () => {
+    if (!recoveryState) return;
+    const blob = new Blob([recoveryState.rawJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${recoveryState.siteId || 'corrupted-site'}-raw-backup.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const toggleLeft = () => {
     if (window.innerWidth < 1024) setMobilePanel((panel) => (panel === 'left' ? 'none' : 'left'));
@@ -62,6 +82,47 @@ export default function EditorLayout({ children }: { children: React.ReactNode }
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-ground">
       <EditorHeader />
+      {recoveryState && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-[12px] text-amber-950">
+          <div className="min-w-0">
+            <strong>Stored project validation error:</strong>{' '}
+            <span>{recoveryState.issues[0]?.path ? `${recoveryState.issues[0].path}: ` : ''}{recoveryState.issues[0]?.message || 'Could not load cleanly.'} Your original record in IndexedDB was preserved.</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="outline" onClick={downloadRecoveryJson} className="h-7 bg-white text-[11px]">
+              Export Raw JSON
+            </Button>
+            {recoveryState.requiresRepair && (
+              <Button size="sm" onClick={repairRecoveryProject} className="h-7 bg-amber-700 text-[11px] text-white hover:bg-amber-800">
+                Repair &amp; Recover
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={dismissRecoveryAsFresh} className="h-7 text-[11px]">
+              Start Fresh
+            </Button>
+          </div>
+        </div>
+      )}
+      {syncConflict && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-[12px] text-amber-950">
+          <span>
+            <strong>Same-browser tab conflict:</strong> Another tab updated this project while you have unsaved edits. Autosave is paused until you choose:
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => resolveSyncConflict('keep_local')} className="h-7 bg-white text-[11px]">
+              Keep My Changes
+            </Button>
+            <Button size="sm" onClick={() => resolveSyncConflict('use_remote')} className="h-7 bg-brand text-[11px] text-white">
+              Load Other Tab&apos;s Version
+            </Button>
+          </div>
+        </div>
+      )}
+      {deletedRemotely && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-b border-red-300 bg-red-50 px-4 py-2 text-[12px] text-red-900">
+          <span>This project was deleted in another browser tab. Autosave is paused so it will not silently overwrite your choice.</span>
+        </div>
+      )}
       <div className="relative flex min-h-0 flex-1 gap-2.5 p-2">
         {!leftOpen && (
           <Button

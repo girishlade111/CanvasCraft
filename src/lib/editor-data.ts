@@ -808,41 +808,116 @@ export const templatesLibrary: SiteTemplateDef[] = [
   },
 ];
 
-export function migrateProject(raw: any): SiteProject {
-  if (raw && raw.version === 2 && Array.isArray(raw.pages) && raw.theme) {
-    const base = starterProject(raw.name || 'Untitled Site', raw.id || uid('site'));
+export type StrictMigrationResult =
+  | { ok: true; project: Record<string, any>; migratedFrom: 1 | 2 }
+  | { ok: false; path: string; code: string; error: string };
+
+/**
+ * Strict, non-destructive migration from supported schema versions (v1 or v2)
+ * to v2. Rejects non-objects, unsupported schema versions, and missing/empty
+ * pages instead of silently replacing them with starter content.
+ */
+export function migrateProjectStrict(raw: unknown): StrictMigrationResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
-      ...base,
-      ...raw,
-      version: 2,
-      theme: { ...base.theme, ...raw.theme },
-      globals: { ...base.globals, ...raw.globals },
-      payments: { ...base.payments, ...raw.payments },
-      seo: { ...base.seo, ...raw.seo },
-      cookies: { ...base.cookies, ...raw.cookies },
-      languages: { ...base.languages, ...raw.languages },
-      customDomain: { ...base.customDomain, ...raw.customDomain },
+      ok: false,
+      path: '',
+      code: 'INVALID_PROJECT_OBJECT',
+      error: 'Project data must be a JSON object.',
     };
   }
 
-  // Upgrade v1 project to v2 cleanly
-  const fresh = starterProject(raw?.name || 'Migrated Site', uid('site'));
-  if (raw && Array.isArray(raw.pages) && raw.pages.length > 0) {
-    fresh.pages = raw.pages.map((p: any) => ({
-      id: p.id || uid('page'),
-      name: p.name || 'Page',
-      slug: p.slug || 'page',
-      title: p.title || p.name || 'Page',
-      description: p.description || '',
-      blocks: Array.isArray(p.blocks) ? p.blocks : [],
-    }));
-    fresh.activePageId = raw.activePageId || fresh.pages[0].id;
+  const input = raw as Record<string, any>;
+  if (input.version !== undefined && input.version !== 1 && input.version !== 2) {
+    return {
+      ok: false,
+      path: 'version',
+      code: 'UNSUPPORTED_VERSION',
+      error: `Unsupported project schema version "${String(input.version)}". Only versions 1 and 2 are supported.`,
+    };
   }
-  if (raw?.theme) {
-    fresh.theme = { ...fresh.theme, ...raw.theme };
+
+  if (!Array.isArray(input.pages) || input.pages.length === 0) {
+    return {
+      ok: false,
+      path: 'pages',
+      code: 'MISSING_PAGES',
+      error: 'Project must contain a non-empty pages array.',
+    };
   }
-  fresh.updatedAt = raw?.updatedAt || Date.now();
-  return fresh;
+
+  if (input.version === 2) {
+    const base = starterProject(
+      typeof input.name === 'string' && input.name ? input.name : 'Untitled Site',
+      typeof input.id === 'string' && input.id ? input.id : uid('site')
+    );
+    return {
+      ok: true,
+      migratedFrom: 2,
+      project: {
+        ...base,
+        ...input,
+        version: 2,
+        theme: input.theme && typeof input.theme === 'object' && !Array.isArray(input.theme)
+          ? { ...base.theme, ...input.theme }
+          : base.theme,
+        globals: input.globals && typeof input.globals === 'object' && !Array.isArray(input.globals)
+          ? { ...base.globals, ...input.globals }
+          : base.globals,
+        payments: input.payments && typeof input.payments === 'object' && !Array.isArray(input.payments)
+          ? { ...base.payments, ...input.payments }
+          : base.payments,
+        seo: input.seo && typeof input.seo === 'object' && !Array.isArray(input.seo)
+          ? { ...base.seo, ...input.seo }
+          : base.seo,
+        cookies: input.cookies && typeof input.cookies === 'object' && !Array.isArray(input.cookies)
+          ? { ...base.cookies, ...input.cookies }
+          : base.cookies,
+        languages: input.languages && typeof input.languages === 'object' && !Array.isArray(input.languages)
+          ? { ...base.languages, ...input.languages }
+          : base.languages,
+        customDomain: input.customDomain && typeof input.customDomain === 'object' && !Array.isArray(input.customDomain)
+          ? { ...base.customDomain, ...input.customDomain }
+          : base.customDomain,
+      },
+    };
+  }
+
+  // Upgrade supported v1 / unversioned legacy project to v2 without discarding block data.
+  const fresh = starterProject(
+    typeof input.name === 'string' && input.name ? input.name : 'Migrated Site',
+    typeof input.id === 'string' && input.id ? input.id : uid('site')
+  );
+  const migratedPages = input.pages.map((p: any, idx: number) => {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return p;
+    return {
+      ...p,
+      id: typeof p.id === 'string' && p.id ? p.id : uid(`page-${idx}`),
+      name: typeof p.name === 'string' ? p.name : 'Page',
+      slug: typeof p.slug === 'string' ? p.slug : 'page',
+      title: typeof p.title === 'string' ? p.title : (typeof p.name === 'string' ? p.name : 'Page'),
+      description: typeof p.description === 'string' ? p.description : '',
+      blocks: p.blocks,
+    };
+  });
+  fresh.pages = migratedPages;
+  fresh.activePageId =
+    typeof input.activePageId === 'string' && input.activePageId
+      ? input.activePageId
+      : (migratedPages[0]?.id ?? 'page-home');
+  if (input.theme && typeof input.theme === 'object' && !Array.isArray(input.theme)) {
+    fresh.theme = { ...fresh.theme, ...input.theme };
+  }
+  fresh.updatedAt = Number.isFinite(input.updatedAt) ? input.updatedAt : Date.now();
+  return { ok: true, migratedFrom: 1, project: fresh };
+}
+
+export function migrateProject(raw: any): SiteProject {
+  const result = migrateProjectStrict(raw);
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.project as SiteProject;
 }
 
 export const findPage = (project: SiteProject, id: string) =>

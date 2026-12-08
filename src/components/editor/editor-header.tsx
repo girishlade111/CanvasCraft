@@ -64,6 +64,8 @@ export default function EditorHeader() {
     canRedo,
     saveState,
     saveError,
+    saveNow,
+    retrySave,
     publishSite,
     updateProject,
     peers,
@@ -168,23 +170,47 @@ export default function EditorHeader() {
       </div>
 
       <div className="flex items-center gap-1.5">
-        <span
-          className={`hidden text-[11px] xl:inline ${saveState === 'error' ? 'text-red-600' : 'text-subtle'}`}
-          role="status"
-          title={saveState === 'error' ? saveError ?? 'Autosave failed.' : undefined}
-        >
-          {saveState === 'saving'
-            ? 'Saving...'
-            : saveState === 'unsaved'
-              ? 'Unsaved changes'
-              : saveState === 'error'
-                ? 'Save failed'
-                : 'Saved (IDB)'}
-        </span>
+        <div className="hidden items-center gap-1.5 xl:flex">
+          <span
+            className={`text-[11px] ${saveState === 'error' ? 'text-red-600' : 'text-subtle'}`}
+            role="status"
+            title={saveState === 'error' ? saveError ?? 'Autosave failed.' : 'Saved locally in browser IndexedDB'}
+          >
+            {saveState === 'saving'
+              ? 'Saving...'
+              : saveState === 'unsaved'
+                ? 'Unsaved changes'
+                : saveState === 'error'
+                  ? 'Save failed'
+                  : 'Saved locally (IDB)'}
+          </span>
+          {saveState === 'error' && (
+            <button
+              type="button"
+              onClick={() => void retrySave()}
+              className="rounded border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-700 hover:bg-red-100"
+            >
+              Retry
+            </button>
+          )}
+          {saveState === 'unsaved' && (
+            <button
+              type="button"
+              onClick={() => void saveNow()}
+              title="Save now (Ctrl/Cmd+S)"
+              className="rounded border border-line bg-raised px-1.5 py-0.5 text-[10px] text-ink hover:bg-soft"
+            >
+              Save
+            </button>
+          )}
+        </div>
 
         {peers.length > 0 && (
-          <span className="hidden items-center gap-1 rounded-full border border-line bg-soft px-2 py-0.5 text-[11px] text-brand md:inline-flex" title="Active browser tabs editing this site">
-            <Users className="h-3 w-3" /> {peers.length + 1} live
+          <span
+            className="hidden items-center gap-1 rounded-full border border-line bg-soft px-2 py-0.5 text-[11px] text-brand md:inline-flex"
+            title="Same-browser tab sync via BroadcastChannel (not remote collaboration)"
+          >
+            <Users className="h-3 w-3" /> Same-browser sync ({peers.length + 1})
           </span>
         )}
 
@@ -252,7 +278,7 @@ export default function EditorHeader() {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <Button size="sm" onClick={publishSite} className="h-8 gap-1 bg-brand px-2.5 text-[12px] text-white">
+        <Button size="sm" onClick={publishSite} title="Save a local published snapshot in browser IndexedDB" className="h-8 gap-1 bg-brand px-2.5 text-[12px] text-white">
           <Rocket className="h-3.5 w-3.5" /> Publish
         </Button>
       </div>

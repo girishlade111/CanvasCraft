@@ -11,35 +11,41 @@ import type {
   SiteTheme,
   SiteVersion,
 } from '@/lib/editor-types';
-import type { EditorContextType, MultiplayerPeer } from './editor-context';
+import type {
+  EditorContextType,
+  MultiplayerPeer,
+  ProjectRecoveryState,
+  SyncConflictState,
+} from './editor-context';
 import { EditorContext } from './editor-context';
-import { findPage, makeBlock, migrateProject, slugify, starterProject, uid } from '@/lib/editor-data';
+import { findPage, makeBlock, slugify, starterProject, uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
 import { runLocalAiCopilot } from '@/lib/ai-architect';
 import { useToast } from '@/hooks/use-toast';
 import {
   duplicateBlock as duplicateBlockInTree,
   findBlock,
-  insertBlock,
-  moveBlock as moveBlockInTree,
+  insertBlockResult,
+  moveBlockResult,
   removeBlock as removeBlockFromTree,
   updateBlock as updateBlockInTree,
 } from '@/lib/block-tree';
-import { normalizeProject } from '@/lib/project-schema';
-
-type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
+import {
+  normalizeProject,
+  repairProject,
+  type NormalizeResult,
+} from '@/lib/project-schema';
+import { AutosaveCoordinator, type SaveState } from '@/lib/autosave-coordinator';
+import { evaluateSyncConflict, parseTabSyncMessage } from '@/lib/tab-sync';
 
 const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
 
-/**
- * Every untrusted project source (IndexedDB boot, version restore, import,
- * cross-tab sync) runs through migrate + normalize. Old v1 projects still get
- * their automatic upgrade, then structural validation runs on the result.
- */
-function normalizeIncoming(raw: unknown): { project: SiteProject; repairs: string[]; fatal: boolean } {
-  const migrated = migrateProject(raw);
-  const fallback = starterProject(migrated.name || 'Untitled Site', migrated.id || uid('site'));
-  return normalizeProject(migrated, fallback);
+function normalizeIncoming(raw: unknown): NormalizeResult {
+  const rawObj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  const fallbackName = typeof rawObj?.name === 'string' && rawObj.name ? rawObj.name : 'Untitled Site';
+  const fallbackId = typeof rawObj?.id === 'string' && rawObj.id ? rawObj.id : uid('site');
+  const fallback = starterProject(fallbackName, fallbackId);
+  return normalizeProject(raw, fallback);
 }
 
 export function EditorProvider({
@@ -55,6 +61,7 @@ export function EditorProvider({
   const [past, setPast] = useState<SiteProject[]>([]);
   const [future, setFuture] = useState<SiteProject[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
   const [device, setDevice] = useState<PreviewDevice>('desktop');
   const [preview, setPreview] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('block');
@@ -66,6 +73,10 @@ export function EditorProvider({
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [saveError, setSaveError] = useState<string | null>(null);
   const saveStateRef = useRef<SaveState>('saved');
+  const [syncConflict, setSyncConflict] = useState<SyncConflictState | null>(null);
+  const syncConflictRef = useRef<SyncConflictState | null>(null);
+  const [deletedRemotely, setDeletedRemotely] = useState(false);
+  const [recoveryState, setRecoveryState] = useState<ProjectRecoveryState | null>(null);
   const [versions, setVersions] = useState<SiteVersion[]>([]);
   const [peers, setPeers] = useState<MultiplayerPeer[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -74,10 +85,42 @@ export function EditorProvider({
   const conflictNoticeAtRef = useRef(0);
 
   useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  useEffect(() => {
     saveStateRef.current = saveState;
   }, [saveState]);
 
-  // Load project from IndexedDB or migrate legacy v1 localStorage
+  useEffect(() => {
+    syncConflictRef.current = syncConflict;
+  }, [syncConflict]);
+
+  const autosaveRef = useRef<AutosaveCoordinator | null>(null);
+  if (!autosaveRef.current) {
+    autosaveRef.current = new AutosaveCoordinator({
+      debounceMs: 350,
+      persist: (proj) => storage.saveSite(proj),
+      onStatusChange: (status) => {
+        saveStateRef.current = status.saveState;
+        setSaveState(status.saveState);
+        setSaveError(status.saveError);
+      },
+      onPersisted: (savedProject) => {
+        storage.setActiveSiteId(savedProject.id);
+      },
+    });
+  }
+
+  useEffect(() => {
+    const coordinator = autosaveRef.current;
+    return () => {
+      coordinator?.dispose();
+    };
+  }, []);
+
+  // Load project from IndexedDB or migrate legacy v1 localStorage without
+  // silently overwriting corrupted records.
   useEffect(() => {
     let cancelled = false;
     async function boot() {
@@ -88,32 +131,83 @@ export function EditorProvider({
           storage.getActiveSiteId();
 
         let target: SiteProject | null = null;
+        let corruptedRecord: { siteId: string; raw: unknown; result: NormalizeResult } | null = null;
+
         if (paramId) {
           const stored = await storage.getSite(paramId);
           if (stored) {
             const result = normalizeIncoming(stored);
-            target = result.project;
-            if (result.repairs.length) {
-              console.warn('[CanvasCraft] Repaired stored project:', result.repairs);
+            if (result.fatal) {
+              corruptedRecord = { siteId: paramId, raw: stored, result };
+            } else {
+              target = result.project;
+              if (result.repairs.length) {
+                console.warn('[CanvasCraft] Normalized stored project:', result.repairs);
+              }
             }
           }
         }
-        if (!target) {
+
+        if (!target && !corruptedRecord) {
           const all = await storage.listSites();
           if (all.length > 0) {
-            all.sort((a, b) => b.updatedAt - a.updatedAt);
-            const result = normalizeIncoming(all[0]);
-            target = result.project;
-            if (result.repairs.length) {
-              console.warn('[CanvasCraft] Repaired most recent project:', result.repairs);
+            all.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+            const firstStored = all[0];
+            const result = normalizeIncoming(firstStored);
+            if (result.fatal) {
+              corruptedRecord = { siteId: firstStored.id || paramId || 'unknown', raw: firstStored, result };
+            } else {
+              target = result.project;
+              if (result.repairs.length) {
+                console.warn('[CanvasCraft] Normalized most recent project:', result.repairs);
+              }
             }
           }
         }
+
+        if (corruptedRecord) {
+          if (cancelled) return;
+          // Preserve the original stored project in IndexedDB; do NOT overwrite it.
+          const previewPlaceholder = starterProject('Recovery Mode (Unsaved)', uid('site-recovery'));
+          autosaveRef.current?.setPaused(true);
+          autosaveRef.current?.loadProject(previewPlaceholder, true);
+          projectRef.current = previewPlaceholder;
+          setProject(previewPlaceholder);
+          setRecoveryState({
+            siteId: corruptedRecord.siteId,
+            rawJson: JSON.stringify(corruptedRecord.raw, null, 2),
+            issues: corruptedRecord.result.issues,
+            requiresRepair: corruptedRecord.result.requiresRepair,
+          });
+          toast({
+            variant: 'destructive',
+            title: 'Stored project failed validation',
+            description: 'Your original data was preserved. Export raw JSON or run recovery from the banner.',
+          });
+          return;
+        }
+
         if (!target) {
           const legacy = storage.readLegacyProject();
-          const result = legacy ? normalizeIncoming(legacy) : { project: starterProject(), repairs: [], fatal: false };
-          target = result.project;
-          await storage.saveSite(target);
+          if (legacy) {
+            const result = normalizeIncoming(legacy);
+            if (!result.fatal) {
+              target = result.project;
+              const saveRes = await storage.saveSite(target);
+              if (!saveRes.ok) {
+                console.warn('[CanvasCraft] Failed to persist migrated legacy site:', saveRes.error);
+              }
+            } else {
+              console.warn('[CanvasCraft] Ignored invalid legacy project during boot:', result.repairs);
+            }
+          }
+          if (!target) {
+            target = starterProject();
+            const saveRes = await storage.saveSite(target);
+            if (!saveRes.ok) {
+              console.warn('[CanvasCraft] Failed to persist initial starter site:', saveRes.error);
+            }
+          }
         }
 
         if (cancelled) return;
@@ -121,6 +215,8 @@ export function EditorProvider({
         projectRef.current = target;
         setProject(target);
         setActiveLang(target.languages?.defaultLang || 'en');
+        autosaveRef.current?.setPaused(false);
+        autosaveRef.current?.loadProject(target, true);
 
         const siteVersions = await storage.listVersions(target.id);
         if (!cancelled) {
@@ -132,41 +228,48 @@ export function EditorProvider({
       } catch (error) {
         console.error('[CanvasCraft] Failed to load project:', error);
         if (!cancelled) {
+          autosaveRef.current?.setPaused(true);
           toast({
             variant: 'destructive',
             title: 'Could not load saved site',
-            description: 'Starting from a fresh project. Your stored data was left untouched.',
+            description: 'Autosave is paused so existing stored data is not overwritten.',
           });
         }
       } finally {
         if (!cancelled) setLoaded(true);
       }
     }
-    boot();
+    void boot();
     return () => {
       cancelled = true;
     };
   }, [initialSiteId, toast]);
 
-  // Real-time Multiplayer BroadcastChannel sync across browser tabs
+  // Same-browser BroadcastChannel sync across tabs (not remote collaboration)
   useEffect(() => {
-    if (!loaded || typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
+    if (!loaded || recoveryState || typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
     const channel = new BroadcastChannel(`canvascraft-collab:${project.id}`);
     channelRef.current = channel;
 
     const sendHeartbeat = () => {
-      channel.postMessage({
-        type: 'presence',
-        clientId: clientIdRef.current,
-        name: `${projectRef.current.activeRole.toUpperCase()} Tab`,
-        role: projectRef.current.activeRole,
-        selectedId,
-      });
+      try {
+        channel.postMessage({
+          type: 'presence',
+          clientId: clientIdRef.current,
+          projectId: projectRef.current.id,
+          name: `${projectRef.current.activeRole.toUpperCase()} Tab`,
+          role: projectRef.current.activeRole,
+          selectedId: selectedIdRef.current,
+        });
+      } catch {
+        /* Channel may be closing */
+      }
     };
 
     channel.onmessage = (event) => {
-      const msg = event.data;
-      if (!msg || msg.clientId === clientIdRef.current) return;
+      const msg = parseTabSyncMessage(event.data, projectRef.current.id, clientIdRef.current);
+      if (!msg) return;
+
       if (msg.type === 'presence') {
         setPeers((prev) => {
           const now = Date.now();
@@ -176,35 +279,70 @@ export function EditorProvider({
             { clientId: msg.clientId, name: msg.name, role: msg.role, selectedId: msg.selectedId, lastSeen: now },
           ];
         });
-      } else if (msg.type === 'project_sync' && msg.project) {
+        return;
+      }
+
+      if (msg.type === 'project_deleted') {
+        setDeletedRemotely(true);
+        autosaveRef.current?.setPaused(true);
+        toast({
+          variant: 'destructive',
+          title: 'Project deleted in another tab',
+          description: 'Autosave paused to avoid recreating a deleted site. Export JSON to keep a copy.',
+        });
+        return;
+      }
+
+      if (msg.type === 'project_sync') {
         const result = normalizeIncoming(msg.project);
         if (result.fatal) {
           console.warn('[CanvasCraft] Ignored invalid cross-tab payload:', result.repairs);
           return;
         }
-        const incoming = result.project;
-        if (incoming.updatedAt <= projectRef.current.updatedAt) return;
 
-        // Never silently discard local edits that have not been persisted yet.
-        if (saveStateRef.current === 'unsaved' || saveStateRef.current === 'saving') {
+        const localDirty =
+          saveStateRef.current === 'unsaved' ||
+          saveStateRef.current === 'saving' ||
+          saveStateRef.current === 'error' ||
+          syncConflictRef.current !== null;
+
+        const decision = evaluateSyncConflict({
+          localProject: projectRef.current,
+          localRevision: autosaveRef.current?.getStatus().revision ?? 0,
+          localDirty,
+          incomingProject: result.project,
+          incomingRevision: msg.revision,
+        });
+
+        if (decision.action === 'ignore') return;
+
+        if (decision.action === 'conflict') {
+          // Pause autosave so local dirty state does not overwrite the newer tab's changes.
+          autosaveRef.current?.setPaused(true);
+          setSyncConflict({
+            incoming: decision.incoming,
+            incomingRevision: decision.incomingRevision,
+            detectedAt: Date.now(),
+          });
           const now = Date.now();
           if (now - conflictNoticeAtRef.current > 8000) {
             conflictNoticeAtRef.current = now;
             toast({
-              title: 'Another tab changed this site',
-              description: 'Your unsaved edits were kept. Reload to pull the other tab’s version.',
+              variant: 'destructive',
+              title: 'Multi-tab conflict detected',
+              description: 'Another tab edited this site. Use the conflict bar to keep your changes or load theirs.',
             });
           }
           return;
         }
 
-        projectRef.current = incoming;
-        setProject(incoming);
+        projectRef.current = decision.incoming;
+        setProject(decision.incoming);
         setPast([]);
         setFuture([]);
         setSelectedId(null);
-        setSaveState('saved');
-        setSaveError(null);
+        setSyncConflict(null);
+        autosaveRef.current?.acceptRemote(decision.incoming);
       }
     };
 
@@ -215,52 +353,59 @@ export function EditorProvider({
       channel.close();
       channelRef.current = null;
     };
-  }, [loaded, project.id, selectedId, toast]);
+  }, [loaded, project.id, recoveryState, toast]);
 
-  // Autosave to IndexedDB with explicit unsaved / saving / saved / error states
+  // Best-effort flush on visibility change / pagehide and unsaved warning on beforeunload.
+  // Note: browsers do not guarantee asynchronous IndexedDB transactions complete during pagehide/beforeunload.
   useEffect(() => {
     if (!loaded) return;
-    setSaveState('unsaved');
-    const timer = window.setTimeout(async () => {
-      setSaveState('saving');
-      try {
-        await storage.saveSite(project);
-        storage.setActiveSiteId(project.id);
-        const writeError = storage.consumeWriteError();
-        if (writeError) {
-          setSaveState('error');
-          setSaveError(writeError);
-        } else {
-          setSaveState('saved');
-          setSaveError(null);
-        }
-      } catch (error) {
-        setSaveState('error');
-        setSaveError(error instanceof Error ? error.message : 'Could not save this project.');
+    const flushPending = () => {
+      if (saveStateRef.current === 'unsaved' && !syncConflictRef.current && !recoveryState) {
+        void autosaveRef.current?.flush();
       }
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [project, loaded]);
-
-  // Best-effort flush when the tab is backgrounded or closed.
-  useEffect(() => {
-    if (!loaded) return;
-    const flush = () => {
-      void storage.saveSite(projectRef.current);
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flush();
+      if (document.visibilityState === 'hidden') flushPending();
     };
-    window.addEventListener('pagehide', flush);
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (
+        saveStateRef.current === 'unsaved' ||
+        saveStateRef.current === 'saving' ||
+        saveStateRef.current === 'error' ||
+        syncConflictRef.current !== null
+      ) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('pagehide', flushPending);
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', flushPending);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [loaded]);
+  }, [loaded, recoveryState]);
 
   const canEditStructure = project.activeRole !== 'client';
-  const canEditContent = project.activeRole === 'admin' || project.activeRole === 'editor' || project.activeRole === 'designer';
+  const canEditContent =
+    project.activeRole === 'admin' || project.activeRole === 'editor' || project.activeRole === 'designer';
+
+  const broadcastProject = useCallback((stamped: SiteProject, revision: number) => {
+    try {
+      channelRef.current?.postMessage({
+        type: 'project_sync',
+        clientId: clientIdRef.current,
+        projectId: stamped.id,
+        revision,
+        updatedAt: stamped.updatedAt,
+        project: stamped,
+      });
+    } catch {
+      /* Ignore closed channel */
+    }
+  }, []);
 
   const commit = useCallback(
     (produce: (current: SiteProject) => SiteProject) => {
@@ -278,19 +423,126 @@ export function EditorProvider({
         return;
       }
       if (next === current) return;
+
       setPast((entries) => [...entries.slice(-49), current]);
       setFuture([]);
       const stamped = { ...next, updatedAt: Date.now() };
       projectRef.current = stamped;
       setProject(stamped);
-      channelRef.current?.postMessage({
-        type: 'project_sync',
-        clientId: clientIdRef.current,
-        project: stamped,
-      });
+
+      const revision = autosaveRef.current?.markDirty(stamped) ?? 0;
+      if (!syncConflictRef.current && !recoveryState) {
+        broadcastProject(stamped, revision);
+      }
     },
-    [canEditContent, toast]
+    [broadcastProject, canEditContent, recoveryState, toast]
   );
+
+  const saveNow = useCallback(async (): Promise<boolean> => {
+    if (syncConflictRef.current) {
+      toast({
+        variant: 'destructive',
+        title: 'Resolve tab conflict first',
+        description: 'Choose Keep My Changes or Load Other Tab Version before saving.',
+      });
+      return false;
+    }
+    if (recoveryState) {
+      toast({
+        variant: 'destructive',
+        title: 'Recovery mode active',
+        description: 'Recover or dismiss the invalid project banner before saving.',
+      });
+      return false;
+    }
+    if (saveStateRef.current === 'saved') return true;
+    autosaveRef.current?.setPaused(false);
+    const ok = (await autosaveRef.current?.flush()) ?? false;
+    if (!ok) {
+      toast({
+        variant: 'destructive',
+        title: 'Save failed',
+        description: autosaveRef.current?.getStatus().saveError || 'Could not write to browser storage.',
+      });
+    }
+    return ok;
+  }, [recoveryState, toast]);
+
+  const retrySave = useCallback(async (): Promise<boolean> => {
+    return saveNow();
+  }, [saveNow]);
+
+  const resolveSyncConflict = useCallback(
+    (choice: 'keep_local' | 'use_remote') => {
+      const conflict = syncConflictRef.current;
+      if (!conflict) return;
+      setSyncConflict(null);
+      if (choice === 'use_remote') {
+        projectRef.current = conflict.incoming;
+        setProject(conflict.incoming);
+        setPast([]);
+        setFuture([]);
+        setSelectedId(null);
+        autosaveRef.current?.setPaused(false);
+        autosaveRef.current?.acceptRemote(conflict.incoming);
+        void storage.saveSite(conflict.incoming);
+        toast({ title: 'Loaded version from other tab' });
+      } else {
+        const stamped = { ...projectRef.current, updatedAt: Date.now() };
+        projectRef.current = stamped;
+        setProject(stamped);
+        autosaveRef.current?.setPaused(false);
+        const rev = autosaveRef.current?.markDirty(stamped) ?? 1;
+        void autosaveRef.current?.flush();
+        broadcastProject(stamped, rev);
+        toast({ title: 'Kept your local changes' });
+      }
+    },
+    [broadcastProject, toast]
+  );
+
+  const repairRecoveryProject = useCallback(() => {
+    if (!recoveryState) return;
+    try {
+      const parsed = JSON.parse(recoveryState.rawJson);
+      const fallback = starterProject('Recovered Site', recoveryState.siteId);
+      const repaired = repairProject(parsed, fallback);
+      if (repaired.fatal) {
+        toast({
+          variant: 'destructive',
+          title: 'Cannot repair automatically',
+          description: repaired.repairs.join(' '),
+        });
+        return;
+      }
+      setRecoveryState(null);
+      autosaveRef.current?.setPaused(false);
+      projectRef.current = repaired.project;
+      setProject(repaired.project);
+      setActiveLang(repaired.project.languages?.defaultLang || 'en');
+      autosaveRef.current?.loadProject(repaired.project, false);
+      void autosaveRef.current?.flush();
+      toast({
+        title: 'Project recovered',
+        description: repaired.repairs.length
+          ? `Applied ${repaired.repairs.length} explicit repair(s).`
+          : 'Loaded project cleanly.',
+      });
+    } catch {
+      toast({ variant: 'destructive', title: 'Repair failed', description: 'Stored JSON could not be parsed.' });
+    }
+  }, [recoveryState, toast]);
+
+  const dismissRecoveryAsFresh = useCallback(() => {
+    const fresh = starterProject();
+    setRecoveryState(null);
+    autosaveRef.current?.setPaused(false);
+    projectRef.current = fresh;
+    setProject(fresh);
+    setActiveLang(fresh.languages?.defaultLang || 'en');
+    autosaveRef.current?.loadProject(fresh, false);
+    void autosaveRef.current?.flush();
+  }, []);
 
   const activePage = useMemo(() => findPage(project, project.activePageId), [project]);
   const activeBlocks = useMemo(() => {
@@ -302,18 +554,33 @@ export function EditorProvider({
 
   const selectedBlock = useMemo(() => findBlock(activeBlocks, selectedId), [activeBlocks, selectedId]);
 
+  // Clear stale selection if the selected block no longer exists in the active page.
+  useEffect(() => {
+    if (selectedId && !selectedBlock) {
+      setSelectedId(null);
+    }
+  }, [selectedId, selectedBlock]);
+
   const mapBlocks = useCallback(
     (projectToEdit: SiteProject, transform: (blocks: EditorComponent[]) => EditorComponent[]): SiteProject => {
-      let nextProject = {
-        ...projectToEdit,
-        pages: projectToEdit.pages.map((page) => {
-          if (page.id !== projectToEdit.activePageId) return page;
-          if (activeVariant === 'B' && page.abTest?.enabled) {
-            return { ...page, abTest: { ...page.abTest, blocksB: transform(page.abTest.blocksB) } };
-          }
-          return { ...page, blocks: transform(page.blocks) };
-        }),
-      };
+      let changed = false;
+      const nextPages = projectToEdit.pages.map((page) => {
+        if (page.id !== projectToEdit.activePageId) return page;
+        if (activeVariant === 'B' && page.abTest?.enabled) {
+          const nextB = transform(page.abTest.blocksB);
+          if (nextB === page.abTest.blocksB) return page;
+          changed = true;
+          return { ...page, abTest: { ...page.abTest, blocksB: nextB } };
+        }
+        const nextBlocks = transform(page.blocks);
+        if (nextBlocks === page.blocks) return page;
+        changed = true;
+        return { ...page, blocks: nextBlocks };
+      });
+
+      if (!changed) return projectToEdit;
+
+      let nextProject: SiteProject = { ...projectToEdit, pages: nextPages };
 
       // Sync global Header & Footer across all pages if enabled
       const editedPage = findPage(nextProject, nextProject.activePageId);
@@ -363,9 +630,27 @@ export function EditorProvider({
         return;
       }
       const block = makeBlock(type);
-      commit((current) => mapBlocks(current, (blocks) => insertBlock(blocks, block, index, parentId)));
-      setSelectedId(block.id);
-      setInspectorTab('block');
+      let inserted = false;
+      let rejectionReason: string | undefined;
+
+      commit((current) =>
+        mapBlocks(current, (blocks) => {
+          const result = insertBlockResult(blocks, block, index, parentId);
+          if (result.status !== 'SUCCESS') {
+            rejectionReason = result.reason;
+            return blocks;
+          }
+          inserted = true;
+          return result.blocks;
+        })
+      );
+
+      if (inserted) {
+        setSelectedId(block.id);
+        setInspectorTab('block');
+      } else if (rejectionReason) {
+        toast({ variant: 'destructive', title: 'Cannot insert block', description: rejectionReason });
+      }
     },
     [canEditStructure, commit, mapBlocks, toast]
   );
@@ -392,11 +677,9 @@ export function EditorProvider({
       let createdId: string | null = null;
       commit((current) =>
         mapBlocks(current, (blocks) => {
-          let copyId: string | null = null;
-          const next = duplicateBlockInTree(blocks, id);
-          copyId = next.copyId;
-          createdId = copyId;
-          return next.next;
+          const result = duplicateBlockInTree(blocks, id);
+          createdId = result.copyId;
+          return result.next;
         })
       );
       if (createdId) setSelectedId(createdId);
@@ -407,9 +690,22 @@ export function EditorProvider({
   const moveBlock = useCallback(
     (id: string, toIndex: number, targetParentId?: string) => {
       if (!canEditStructure) return;
-      commit((current) => mapBlocks(current, (blocks) => moveBlockInTree(blocks, id, toIndex, targetParentId)));
+      let rejectionReason: string | undefined;
+      commit((current) =>
+        mapBlocks(current, (blocks) => {
+          const result = moveBlockResult(blocks, id, toIndex, targetParentId);
+          if (result.status !== 'SUCCESS') {
+            rejectionReason = result.reason;
+            return blocks;
+          }
+          return result.blocks;
+        })
+      );
+      if (rejectionReason) {
+        toast({ variant: 'destructive', title: 'Invalid move', description: rejectionReason });
+      }
     },
-    [canEditStructure, commit, mapBlocks]
+    [canEditStructure, commit, mapBlocks, toast]
   );
 
   const selectBlock = useCallback((id: string | null) => {
@@ -517,20 +813,30 @@ export function EditorProvider({
     const previous = past[past.length - 1];
     setPast((entries) => entries.slice(0, -1));
     setFuture((entries) => [projectRef.current, ...entries]);
-    projectRef.current = previous;
-    setProject(previous);
+    const stamped = { ...previous, updatedAt: Date.now() };
+    projectRef.current = stamped;
+    setProject(stamped);
     setSelectedId(null);
-  }, [past]);
+    const rev = autosaveRef.current?.markDirty(stamped) ?? 0;
+    if (!syncConflictRef.current && !recoveryState) {
+      broadcastProject(stamped, rev);
+    }
+  }, [broadcastProject, past, recoveryState]);
 
   const redo = useCallback(() => {
     if (future.length === 0) return;
     const next = future[0];
     setFuture((entries) => entries.slice(1));
     setPast((entries) => [...entries.slice(-49), projectRef.current]);
-    projectRef.current = next;
-    setProject(next);
+    const stamped = { ...next, updatedAt: Date.now() };
+    projectRef.current = stamped;
+    setProject(stamped);
     setSelectedId(null);
-  }, [future]);
+    const rev = autosaveRef.current?.markDirty(stamped) ?? 0;
+    if (!syncConflictRef.current && !recoveryState) {
+      broadcastProject(stamped, rev);
+    }
+  }, [broadcastProject, future, recoveryState]);
 
   const saveVersion = useCallback(
     async (label?: string) => {
@@ -541,22 +847,13 @@ export function EditorProvider({
         createdAt: Date.now(),
         projectSnapshot: JSON.stringify(projectRef.current),
       };
-      try {
-        await storage.saveVersion(snap);
-        const writeError = storage.consumeWriteError();
-        if (writeError) {
-          toast({ variant: 'destructive', title: 'Version not saved', description: writeError });
-          return;
-        }
-        setVersions((prev) => [snap, ...prev]);
-        toast({ title: 'Version saved', description: snap.label });
-      } catch (error) {
-        toast({
-          variant: 'destructive',
-          title: 'Version not saved',
-          description: error instanceof Error ? error.message : 'Storage write failed.',
-        });
+      const result = await storage.saveVersion(snap);
+      if (!result.ok) {
+        toast({ variant: 'destructive', title: 'Version not saved', description: result.error || 'Storage write failed.' });
+        return;
       }
+      setVersions((prev) => [snap, ...prev]);
+      toast({ title: 'Version saved', description: snap.label });
     },
     [toast]
   );
@@ -568,23 +865,32 @@ export function EditorProvider({
       try {
         const result = normalizeIncoming(JSON.parse(found.projectSnapshot));
         if (result.fatal) {
-          toast({ variant: 'destructive', title: 'Rollback failed', description: 'Snapshot has no valid pages.' });
+          toast({
+            variant: 'destructive',
+            title: 'Rollback failed',
+            description: result.issues[0]?.message || 'Snapshot failed validation.',
+          });
           return;
-        }
-        if (result.repairs.length) {
-          console.warn('[CanvasCraft] Repaired snapshot:', result.repairs);
         }
         commit(() => result.project);
         setSelectedId(null);
         toast({ title: 'Rolled back', description: `Restored "${found.label}".` });
       } catch {
-        toast({ variant: 'destructive', title: 'Rollback failed', description: 'Invalid snapshot data.' });
+        toast({ variant: 'destructive', title: 'Rollback failed', description: 'Invalid snapshot JSON.' });
       }
     },
     [commit, toast, versions]
   );
 
   const publishSite = useCallback(async () => {
+    if (syncConflictRef.current) {
+      toast({
+        variant: 'destructive',
+        title: 'Resolve conflict before publishing',
+        description: 'Choose Keep My Changes or Load Other Tab Version first.',
+      });
+      return;
+    }
     const now = Date.now();
     const published: SiteProject = {
       ...projectRef.current,
@@ -594,32 +900,30 @@ export function EditorProvider({
     };
     projectRef.current = published;
     setProject(published);
-    setSaveState('saving');
-    try {
-      await storage.saveSite(published);
-      const writeError = storage.consumeWriteError();
-      if (writeError) {
-        setSaveState('error');
-        setSaveError(writeError);
-        toast({ variant: 'destructive', title: 'Publish incomplete', description: writeError });
-        return;
-      }
-      setSaveState('saved');
-      await saveVersion(`Published ${new Date(now).toLocaleTimeString()}`);
-      toast({ title: 'Site published', description: `Live at /site/${published.id}` });
-    } catch (error) {
-      setSaveState('error');
-      setSaveError(error instanceof Error ? error.message : 'Publish failed.');
-      toast({ variant: 'destructive', title: 'Publish failed', description: 'Could not write the published site.' });
+    const rev = autosaveRef.current?.markDirty(published) ?? 1;
+    const saved = (await autosaveRef.current?.flush()) ?? false;
+    if (!saved) {
+      toast({
+        variant: 'destructive',
+        title: 'Local publish failed',
+        description: autosaveRef.current?.getStatus().saveError || 'Could not write the published snapshot.',
+      });
+      return;
     }
-  }, [saveVersion, toast]);
+    broadcastProject(published, rev);
+    await saveVersion(`Published ${new Date(now).toLocaleTimeString()}`);
+    toast({
+      title: 'Local snapshot published',
+      description: `Stored locally in IndexedDB for /site/${published.id}`,
+    });
+  }, [broadcastProject, saveVersion, toast]);
 
   const generateWithAi = useCallback(
     async (prompt: string) => {
       try {
         const result = runLocalAiCopilot(projectRef.current, prompt);
         commit(() => result.project);
-        toast({ title: 'AI Copilot updated site', description: result.reply });
+        toast({ title: 'Local AI updated site', description: result.reply });
       } catch {
         try {
           // Loaded on demand: Genkit must not sit in the editor's initial bundle.
@@ -671,24 +975,27 @@ export function EditorProvider({
         return false;
       }
       try {
-        const result = normalizeIncoming(JSON.parse(json));
+        const parsed = JSON.parse(json);
+        const result = normalizeIncoming(parsed);
         if (result.fatal) {
+          const firstIssue = result.issues[0];
+          const detail = firstIssue ? `${firstIssue.path || 'root'}: ${firstIssue.message}` : 'Invalid project data.';
           toast({
             variant: 'destructive',
-            title: 'Import failed',
-            description: 'No valid pages were found in this project file.',
+            title: 'Import rejected (project unchanged)',
+            description: detail,
           });
           return false;
         }
         if (result.repairs.length) {
-          console.warn('[CanvasCraft] Repaired imported project:', result.repairs);
+          console.warn('[CanvasCraft] Normalized imported project:', result.repairs);
         }
         commit(() => result.project);
         setSelectedId(null);
         toast({
           title: 'Project imported',
           description: result.repairs.length
-            ? `Imported with ${result.repairs.length} repair${result.repairs.length === 1 ? '' : 's'}.`
+            ? `Imported with ${result.repairs.length} non-destructive update${result.repairs.length === 1 ? '' : 's'}.`
             : 'Your site is ready to edit.',
         });
         return true;
@@ -730,6 +1037,14 @@ export function EditorProvider({
     selectMediaUrl,
     saveState,
     saveError,
+    saveNow,
+    retrySave,
+    syncConflict,
+    resolveSyncConflict,
+    deletedRemotely,
+    recoveryState,
+    repairRecoveryProject,
+    dismissRecoveryAsFresh,
     versions,
     saveVersion,
     restoreVersion,

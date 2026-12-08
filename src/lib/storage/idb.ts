@@ -36,34 +36,82 @@ type StoreName = (typeof STORES)[keyof typeof STORES];
 const ACTIVE_SITE_KEY = 'canvascraft:activeSiteId';
 const LEGACY_STORAGE_KEY = 'canvascraft:project:v1';
 
+export type StorageErrorCode =
+  | 'QUOTA_EXCEEDED'
+  | 'SERIALIZATION_ERROR'
+  | 'TRANSACTION_ERROR'
+  | 'UNAVAILABLE'
+  | 'UNKNOWN';
+
+export interface StorageWriteResult {
+  ok: boolean;
+  backend: 'indexeddb' | 'localstorage' | 'none';
+  errorCode?: StorageErrorCode;
+  error?: string;
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 
-/**
- * Last write failure, surfaced instead of swallowed. IndexedDB quota errors
- * and localStorage quota errors are the realistic failure modes here; the
- * editor autosave reads this after each write to flip the save indicator.
- */
-let lastWriteError: string | null = null;
+export function resetStorageCacheForTests(): void {
+  dbPromise = null;
+}
 
-function describeError(error: unknown): string {
-  if (error instanceof DOMException) {
-    if (error.name === 'QuotaExceededError' || error.code === 22) {
-      return 'Storage is full. Delete media or old versions to free space.';
+function classifyError(error: unknown): { code: StorageErrorCode; message: string } {
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+    if (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED' || error.code === 22) {
+      return {
+        code: 'QUOTA_EXCEEDED',
+        message: 'Storage is full. Delete media or old versions to free space.',
+      };
     }
-    return `${error.name}: ${error.message}`;
+    if (error.name === 'DataCloneError') {
+      return {
+        code: 'SERIALIZATION_ERROR',
+        message: 'Record contains non-serializable data.',
+      };
+    }
+    return {
+      code: 'TRANSACTION_ERROR',
+      message: `${error.name}: ${error.message}`,
+    };
   }
-  if (error instanceof Error) return error.message;
-  return 'Unknown storage error.';
+  if (error instanceof TypeError) {
+    return { code: 'SERIALIZATION_ERROR', message: error.message };
+  }
+  if (error instanceof Error) {
+    const lower = error.message.toLowerCase();
+    if (lower.includes('quota')) {
+      return {
+        code: 'QUOTA_EXCEEDED',
+        message: 'Storage is full. Delete media or old versions to free space.',
+      };
+    }
+    if (lower.includes('circular') || lower.includes('serialize') || lower.includes('clone')) {
+      return { code: 'SERIALIZATION_ERROR', message: error.message };
+    }
+    if (lower.includes('unavailable')) {
+      return { code: 'UNAVAILABLE', message: error.message };
+    }
+    return { code: 'UNKNOWN', message: error.message };
+  }
+  return { code: 'UNKNOWN', message: 'Unknown storage error.' };
 }
 
 function openDb(): Promise<IDBDatabase> {
-  if (typeof window === 'undefined' || !('indexedDB' in window)) {
+  if (typeof window === 'undefined' || !('indexedDB' in window) || !window.indexedDB) {
     return Promise.reject(new Error('IndexedDB unavailable'));
   }
   if (dbPromise) return dbPromise;
 
   dbPromise = new Promise((resolve, reject) => {
-    const req = window.indexedDB.open(DB_NAME, DB_VERSION);
+    let req: IDBOpenDBRequest;
+    try {
+      req = window.indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (error) {
+      dbPromise = null;
+      reject(error);
+      return;
+    }
     req.onupgradeneeded = () => {
       const db = req.result;
       (Object.values(STORES) as StoreName[]).forEach((storeName) => {
@@ -78,7 +126,7 @@ function openDb(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => {
       dbPromise = null;
-      reject(req.error);
+      reject(req.error || new Error('Failed to open IndexedDB'));
     };
   });
 
@@ -92,7 +140,8 @@ async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
       const tx = db.transaction(storeName, 'readonly');
       const req = tx.objectStore(storeName).getAll();
       req.onsuccess = () => resolve((req.result as T[]) || []);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
     });
   } catch {
     return lsGetAll<T>(storeName);
@@ -108,12 +157,13 @@ async function idbGetBySite<T extends { siteId: string }>(storeName: StoreName, 
       if (store.indexNames.contains('siteId')) {
         const req = store.index('siteId').getAll(siteId);
         req.onsuccess = () => resolve((req.result as T[]) || []);
-        req.onerror = () => reject(req.error);
+        req.onerror = () => reject(req.error || new Error('IndexedDB index read failed'));
       } else {
         const req = store.getAll();
         req.onsuccess = () => resolve(((req.result as T[]) || []).filter((item) => item.siteId === siteId));
-        req.onerror = () => reject(req.error);
+        req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
       }
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
     });
   } catch {
     return lsGetAll<T>(storeName).filter((item) => item.siteId === siteId);
@@ -127,7 +177,8 @@ async function idbGet<T>(storeName: StoreName, id: string): Promise<T | null> {
       const tx = db.transaction(storeName, 'readonly');
       const req = tx.objectStore(storeName).get(id);
       req.onsuccess = () => resolve((req.result as T) ?? null);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => reject(req.error || new Error('IndexedDB get failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
     });
   } catch {
     const all = lsGetAll<T & { id: string }>(storeName);
@@ -135,43 +186,8 @@ async function idbGet<T>(storeName: StoreName, id: string): Promise<T | null> {
   }
 }
 
-async function idbPut<T extends { id: string }>(storeName: StoreName, record: T): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(storeName, 'readwrite');
-      tx.objectStore(storeName).put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    lastWriteError = null;
-  } catch (error) {
-    // IndexedDB unavailable or write failed: fall back to localStorage.
-    const all = lsGetAll<T>(storeName);
-    const next = [...all.filter((item) => item.id !== record.id), record];
-    if (!lsSetAll(storeName, next)) {
-      lastWriteError = describeError(error);
-    }
-  }
-}
-
-async function idbDelete(storeName: StoreName, id: string): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(storeName, 'readwrite');
-      tx.objectStore(storeName).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    const all = lsGetAll<{ id: string }>(storeName);
-    lsSetAll(storeName, all.filter((item) => item.id !== id));
-  }
-}
-
 function lsGetAll<T>(storeName: string): T[] {
-  if (typeof window === 'undefined') return [];
+  if (typeof window === 'undefined' || !window.localStorage) return [];
   try {
     const raw = window.localStorage.getItem(`cc_idb_fallback:${storeName}`);
     return raw ? (JSON.parse(raw) as T[]) : [];
@@ -180,51 +196,153 @@ function lsGetAll<T>(storeName: string): T[] {
   }
 }
 
-function lsSetAll<T>(storeName: string, data: T[]): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    window.localStorage.setItem(`cc_idb_fallback:${storeName}`, JSON.stringify(data));
-    return true;
-  } catch (error) {
-    lastWriteError = describeError(error);
-    return false;
+function lsSetAll<T>(storeName: string, data: T[]): StorageWriteResult {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ok: false, backend: 'none', errorCode: 'UNAVAILABLE', error: 'Browser storage is unavailable.' };
   }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(data);
+  } catch (error) {
+    const classified = classifyError(error);
+    return { ok: false, backend: 'none', errorCode: 'SERIALIZATION_ERROR', error: classified.message };
+  }
+  try {
+    window.localStorage.setItem(`cc_idb_fallback:${storeName}`, serialized);
+    return { ok: true, backend: 'localstorage' };
+  } catch (error) {
+    const classified = classifyError(error);
+    return { ok: false, backend: 'none', errorCode: classified.code, error: classified.message };
+  }
+}
+
+function validateSerializable(record: unknown): StorageWriteResult | null {
+  try {
+    if (typeof structuredClone === 'function') {
+      structuredClone(record);
+    } else {
+      JSON.stringify(record);
+    }
+    return null;
+  } catch (error) {
+    const classified = classifyError(error);
+    return {
+      ok: false,
+      backend: 'none',
+      errorCode: 'SERIALIZATION_ERROR',
+      error: classified.message,
+    };
+  }
+}
+
+async function idbPut<T extends { id: string }>(storeName: StoreName, record: T): Promise<StorageWriteResult> {
+  const serErr = validateSerializable(record);
+  if (serErr) return serErr;
+
+  let idbFailure: { code: StorageErrorCode; message: string } | null = null;
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      const req = tx.objectStore(storeName).put(record);
+      req.onerror = () => reject(req.error || new Error('IndexedDB put failed'));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    });
+    return { ok: true, backend: 'indexeddb' };
+  } catch (error) {
+    idbFailure = classifyError(error);
+    if (idbFailure.code === 'SERIALIZATION_ERROR') {
+      return {
+        ok: false,
+        backend: 'none',
+        errorCode: idbFailure.code,
+        error: idbFailure.message,
+      };
+    }
+  }
+
+  // IndexedDB unavailable or write failed: attempt localStorage fallback.
+  const all = lsGetAll<T>(storeName);
+  const next = [...all.filter((item) => item.id !== record.id), record];
+  const fallbackResult = lsSetAll(storeName, next);
+  if (fallbackResult.ok) {
+    return fallbackResult;
+  }
+
+  // Prefer the specific quota/transaction error from IDB if fallback also failed due to unavailability.
+  if (idbFailure && fallbackResult.errorCode === 'UNAVAILABLE') {
+    return {
+      ok: false,
+      backend: 'none',
+      errorCode: idbFailure.code,
+      error: idbFailure.message,
+    };
+  }
+  return fallbackResult;
+}
+
+async function idbDelete(storeName: StoreName, id: string): Promise<StorageWriteResult> {
+  let idbFailure: { code: StorageErrorCode; message: string } | null = null;
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      const req = tx.objectStore(storeName).delete(id);
+      req.onerror = () => reject(req.error || new Error('IndexedDB delete failed'));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    });
+    return { ok: true, backend: 'indexeddb' };
+  } catch (error) {
+    idbFailure = classifyError(error);
+  }
+
+  const all = lsGetAll<{ id: string }>(storeName);
+  const fallbackResult = lsSetAll(
+    storeName,
+    all.filter((item) => item.id !== id)
+  );
+  if (fallbackResult.ok) return fallbackResult;
+  if (idbFailure && fallbackResult.errorCode === 'UNAVAILABLE') {
+    return {
+      ok: false,
+      backend: 'none',
+      errorCode: idbFailure.code,
+      error: idbFailure.message,
+    };
+  }
+  return fallbackResult;
 }
 
 export const storage = {
   getActiveSiteId(): string | null {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || !window.localStorage) return null;
     try {
       return window.localStorage.getItem(ACTIVE_SITE_KEY);
     } catch {
       return null;
     }
   },
-  setActiveSiteId(id: string): void {
-    if (typeof window === 'undefined') return;
+  setActiveSiteId(id: string): boolean {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
     try {
       window.localStorage.setItem(ACTIVE_SITE_KEY, id);
+      return true;
     } catch {
-      // Ignore
+      return false;
     }
   },
   readLegacyProject(): unknown | null {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || !window.localStorage) return null;
     try {
       const raw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
-  },
-  /** Read and clear the last write failure. */
-  consumeWriteError(): string | null {
-    const error = lastWriteError;
-    lastWriteError = null;
-    return error;
-  },
-  peekWriteError(): string | null {
-    return lastWriteError;
   },
 
   listSites: () => idbGetAll<SiteProject>(STORES.sites),

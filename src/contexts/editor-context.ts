@@ -10,6 +10,7 @@ import type {
   SiteVersion,
   TeamRole,
 } from '@/lib/editor-types';
+import type { ProjectValidationIssue } from '@/lib/project-schema';
 
 export type { PreviewDevice } from '@/lib/editor-types';
 
@@ -19,6 +20,19 @@ export interface MultiplayerPeer {
   role: TeamRole;
   selectedId: string | null;
   lastSeen: number;
+}
+
+export interface SyncConflictState {
+  incoming: SiteProject;
+  incomingRevision: number;
+  detectedAt: number;
+}
+
+export interface ProjectRecoveryState {
+  siteId: string;
+  rawJson: string;
+  issues: ProjectValidationIssue[];
+  requiresRepair: boolean;
 }
 
 export interface EditorContextType {
@@ -45,6 +59,14 @@ export interface EditorContextType {
   selectMediaUrl: (url: string) => void;
   saveState: 'saved' | 'saving' | 'unsaved' | 'error';
   saveError: string | null;
+  saveNow: () => Promise<boolean>;
+  retrySave: () => Promise<boolean>;
+  syncConflict: SyncConflictState | null;
+  resolveSyncConflict: (choice: 'keep_local' | 'use_remote') => void;
+  deletedRemotely: boolean;
+  recoveryState: ProjectRecoveryState | null;
+  repairRecoveryProject: () => void;
+  dismissRecoveryAsFresh: () => void;
   versions: SiteVersion[];
   saveVersion: (label?: string) => Promise<void>;
   restoreVersion: (versionId: string) => void;
