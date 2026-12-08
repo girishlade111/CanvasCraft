@@ -174,16 +174,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const exportablePages = project.pages.filter(
     (page) => page.id === homepageId || (!page.excludeFromExport && page.status !== 'excluded')
   );
-  const orderedPages = [
-    ...exportablePages.filter((p) => p.id === homepageId),
-    ...exportablePages.filter((p) => p.id !== homepageId),
-  ];
 
   const usedRoutes = new Set<string>();
-  orderedPages.forEach((page) => {
+  exportablePages.forEach((page) => {
     const cleanSlug = safeSlug(page.slug, 'page');
     const isHome = page.id === homepageId;
-    let routePath = isHome || cleanSlug === 'index' ? 'src/app/page.tsx' : `src/app/${cleanSlug}/page.tsx`;
+    let routePath = cleanSlug === 'index' ? 'src/app/page.tsx' : `src/app/${cleanSlug}/page.tsx`;
     let suffix = 2;
     while (usedRoutes.has(routePath)) {
       routePath = `src/app/${cleanSlug}-${suffix}/page.tsx`;
@@ -192,7 +188,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     usedRoutes.add(routePath);
     const effective = getEffectivePageBlocks(project, page, 'A');
     const body = effective.map((b) => toJsxBlock(b, project)).join('\n      ');
-    files[routePath] = `export default function Page() {
+    const code = `export default function Page() {
   return (
     <main className="cc-site-root">
       ${body}
@@ -200,6 +196,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   );
 }
 `;
+    files[routePath] = code;
+    if (isHome && routePath !== 'src/app/page.tsx' && !files['src/app/page.tsx']) {
+      files['src/app/page.tsx'] = code;
+    }
   });
 
   files['canvascraft.project.json'] = JSON.stringify(project, null, 2);

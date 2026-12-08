@@ -106,7 +106,14 @@ function isSafeArchiveEntryPath(entryPath: string): boolean {
   if (/\.(exe|bat|cmd|sh|ps1|dll|so|dylib|zip|tar|gz|html|htm|js|mjs|cjs)$/i.test(entryPath)) {
     return false;
   }
-  return true;
+  const allowedTop =
+    entryPath === 'manifest.json' ||
+    entryPath === 'project.json' ||
+    entryPath === 'checksums.json' ||
+    entryPath.startsWith('assets/') ||
+    entryPath.startsWith('optional-versions/') ||
+    entryPath.startsWith('templates/');
+  return allowedTop;
 }
 
 function dataUrlToBlob(dataUrl: string): Blob | null {

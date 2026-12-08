@@ -161,3 +161,45 @@ Phase 05 expands CanvasCraft into a modular component-driven website builder whi
 - **Add a Section Template**: Append a `SectionTemplate` entry using `node()` in `src/editor/sections/section-library.ts` with `previewHint` metadata and responsive container layouts.
 - **Create Component / Expose Property / Variant / Slot / Global**: Call `EditorEngineStore` actions `createComponentFromSelection`, `exposeComponentProperty` (targeting safe `props.<field>`, `styles.<field>`, or `visible`), `createComponentVariant`, `insertBlockIntoSlot`, and `assignGlobalComponent`.
 
+## Phase 06 — Advanced Project, Page, Template & Asset Management
+
+Phase 06 upgrades CanvasCraft's dashboard, project lifecycle, page hierarchy, full-site templates, asset library, version history, portable `.canvascraft.zip` packaging, recovery workflows, and storage maintenance on top of `SiteProject` version 2 and IndexedDB (`canvascraft_db_v2`, schema version 2).
+
+### Phase 06 Architecture Layers
+
+1. **Storage Schema & Atomic Persistence (`src/lib/storage/idb.ts`)**
+   - Non-destructive IndexedDB upgrade from `DB_VERSION = 1` to `DB_VERSION = 2`, preserving all 12 v1 stores (`sites`, `versions`, `media`, `submissions`, `orders`, `bookings`, `comments`, `subscribers`, `analytics`, `members`, `workflowLogs`, `plugins`) and adding 6 management stores: `projectMeta`, `projectFolders`, `assetFolders`, `assetBlobs`, `customTemplates`, and `recoveryRecords`.
+   - Handles `onblocked`, `QuotaExceededError`, `DataCloneError`, and transaction aborts via operation-scoped `StorageWriteResult`. Binary `Blob` records (`assetBlobs`) never falsely claim `localStorage` fallback support.
+   - `saveSiteWithMeta` and `deleteSiteAtomically` execute multi-store `readwrite` transactions atomically while protecting shared `media` / `assetBlobs` referenced by other projects, versions, or templates.
+
+2. **Project Metadata, Folders, Thumbnails, & Lifecycle (`src/features/projects/`, `src/features/dashboard/`)**
+   - `ProjectMetadataRecord` decouples dashboard state (folders, favorites, archive/trash lifecycle, `lastOpenedAt`, estimated byte size, schematic thumbnail) from full `SiteProject` documents so opening, favoriting, or moving projects never mutates document revision history.
+   - `generateProjectSchematicThumbnail` generates deterministic, privacy-safe SVG layout schematics (`kind: 'schematic'`) without mounting live iframes or executing scripts.
+   - `ProjectsWorkspace`, `ProjectWizardModal`, `TemplateGalleryView`, and `StorageMaintenancePanel` provide grid/list views, search, multi-filter, sort, nested folders (cycle/depth guarded + safe non-empty folder relocation), duplication (stripping credentials/orders/submissions/publication state), archive/unarchive, trash/restore, and impact-verified permanent deletion.
+
+3. **Advanced Page Management (`src/features/pages/`, `EditorEngineStore`)**
+   - `SitePage` and `SiteProject` add backward-compatible `homepagePageId`, `isHomepage`, `parentId`, `folderId`, `pageFolders`, `status` (`active | draft | hidden | excluded`), `excludeFromExport`, `ogTitle`, `ogDescription`, `noFollow`, `includeInSitemap`, and bounded `deletedPages` recovery snapshots.
+   - `validatePageSlug` rejects empty, reserved, traversal, extension-conflicting, and duplicate slugs; `validateRedirectRule` prevents circular and >3-hop redirect chains; `scanPageInternalReferences` + `rewriteInternalPageLinks` track and safely update internal links across pages, components, sections, and globals.
+
+4. **Full-Site Templates & Cross-Project Dependency Transfer (`src/features/templates/`, `src/features/portability/dependency-transfer.ts`)**
+   - Expands full-site templates from 6 to **34** multi-page blueprints (`FULL_SITE_TEMPLATES`) across 8 categories plus custom local templates (`customTemplates` store, JSON export/import).
+   - `collectBlockDependencies` and `transferDependenciesToProject` resolve transitive component definitions, style classes, design tokens, breakpoints, and `cc-asset://` references with deterministic ID remapping and cycle validation. Cross-project clipboard paste (`resolveClipboardBlocksPaste`) uses this pipeline rather than silently stripping component instances.
+
+5. **Digital Asset Management (`src/features/assets/`, `src/components/editor/media-library.tsx`)**
+   - Separates binary blobs (`assetBlobs`) from lightweight `MediaAsset` metadata while preserving legacy embedded `dataUrl` compatibility and `cc-asset://<id>` resolution across editor renderers and portable exports (`resolveProjectAssetsForPortableExport`).
+   - Supports nested asset folders, multi-file upload with magic-byte verification, SHA-256 duplicate detection, SVG sanitization (`sanitizeUploadedSvgText`), comprehensive usage scanning (`scanAssetUsage`), block/project-wide replacement, safe deletion protection, canvas image editing, measured JPEG/WebP/PNG/AVIF optimization, downscale-only responsive variants (`320`–`1920`px), and local WOFF2/WOFF font registration.
+
+6. **Versions, Portable Packages, Recovery & Storage Maintenance (`src/features/versions/`, `src/features/portability/`, `src/features/storage-management/`)**
+   - Extends `SiteVersion` with `snapshotType` (`manual`, `auto_pre_restore`, `auto_pre_import`, `auto_pre_bulk`, `publish`), bounded automatic snapshot retention (`MAX_AUTO_SNAPSHOTS_PER_SITE = 10`, preserving manual versions), `diffProjectVersions` structural diffing, and `restoreVersionAsNewProject`.
+   - `package-codec.ts` exports and validates `.canvascraft.zip` archives (`manifest.json`, `project.json`, `assets/`, `optional-versions/`, `checksums.json`) with path-traversal, extension, prototype-pollution, entry-count, actual decompressed byte-limit, and SHA-256 checksum checks.
+   - `inspectStorageHealth` provides conservative maintenance inspection using `navigator.storage.estimate()` (explicitly labeled origin-wide) alongside measured store totals.
+
+### Phase 06 Developer Extension Guidance
+
+1. **Adding a Full-Site Template**: Append a `FullSiteTemplateEntry` to `NEW_FULL_SITE_TEMPLATES` in `src/features/templates/template-catalog.ts` using `buildBlueprintProject` so every template includes global header/footer components, multi-page navigation, responsive defaults, and passes `validateProject`.
+2. **Introducing a New Asset Reference Type**: Register its MIME type & byte limit in `SUPPORTED_UPLOAD_MIME_TYPES` and `verifyMagicSignature` in `src/features/assets/upload-pipeline.ts`, add runtime resolution in `src/features/assets/asset-resolver.ts`, and add export packaging support in `resolveProjectAssetsForPortableExport`.
+3. **Adding a New Asset Dependency Scanner**: Extend `scanProjectForAsset` and `replaceAssetReferencesInProject` in `src/features/assets/usage-tracker.ts` so deletion safety and project-wide replacement cover the new structure.
+4. **Extending Portable Project Packages**: Update `PortablePackageManifest` and `isSafeArchiveEntryPath` allowlists in `src/features/portability/package-codec.ts`, include SHA-256 checksums in `checksums.json`, and validate extracted entries before committing to storage.
+5. **Implementing a Compatible Storage Migration**: Increment `DB_VERSION` in `src/lib/storage/idb.ts` and add non-destructive store/index creation inside `applySchemaUpgrade` (`if (!db.objectStoreNames.contains(...))`) without deleting or truncating existing user records.
+
+

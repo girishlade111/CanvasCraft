@@ -484,9 +484,9 @@ export function generateSite(project: SiteProject): Record<string, string> {
     project.pages[0]?.id;
 
   const usedHtmlFiles = new Set<string>();
-  const claimFileName = (baseSlug: string, isHome = false): string => {
+  const claimFileName = (baseSlug: string): string => {
     const clean = safeSlug(baseSlug, 'page');
-    let candidate = isHome || clean === 'index' ? 'index.html' : `${clean}.html`;
+    let candidate = clean === 'index' ? 'index.html' : `${clean}.html`;
     let n = 2;
     while (usedHtmlFiles.has(candidate)) {
       candidate = `${clean}-${n}.html`;
@@ -500,16 +500,13 @@ export function generateSite(project: SiteProject): Record<string, string> {
     (page) => page.id === homepageId || (!page.excludeFromExport && page.status !== 'excluded')
   );
 
-  // Claim homepage first so it always gets index.html
-  const orderedPages = [
-    ...exportablePages.filter((p) => p.id === homepageId),
-    ...exportablePages.filter((p) => p.id !== homepageId),
-  ];
-
-  orderedPages.forEach((page) => {
-    const isHome = page.id === homepageId;
-    const fileName = claimFileName(page.slug, isHome);
-    files[fileName] = pageHtml(project, page, defaultLang);
+  exportablePages.forEach((page) => {
+    const fileName = claimFileName(page.slug);
+    const html = pageHtml(project, page, defaultLang);
+    files[fileName] = html;
+    if (page.id === homepageId && fileName !== 'index.html' && !files['index.html']) {
+      files['index.html'] = html;
+    }
 
     langs.forEach((lang) => {
       if (lang !== defaultLang) {

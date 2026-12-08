@@ -258,9 +258,9 @@ describe('Phase 06 Management Systems', () => {
   // -------------------------------------------------------------------------
   // C. Full-Site Templates & Cross-Project Dependency Transfer / Clipboard
   // -------------------------------------------------------------------------
-  it('validates all 28 full-site templates and instantiates independent projects', async () => {
+  it('validates all 34 full-site templates and instantiates independent projects', async () => {
     installMemoryStorageEnv();
-    expect(FULL_SITE_TEMPLATES.length).toBe(28);
+    expect(FULL_SITE_TEMPLATES.length).toBe(34);
     expect(FULL_SITE_TEMPLATE_CATEGORIES.length).toBe(9);
 
     for (const tpl of FULL_SITE_TEMPLATES) {
@@ -415,9 +415,9 @@ describe('Phase 06 Management Systems', () => {
     expect(imp.project?.pages.some((p) => p.slug === 'extra')).toBe(true);
     expect(imp.project?.id).not.toBe(projB.id);
 
-    // Reject path traversal & tampered checksums
+    // Reject unsafe archive entry path / backslash traversal
     const badZip = new JSZip();
-    badZip.file('../evil.txt', 'bad');
+    badZip.file('assets/..\\evil.txt', 'bad');
     badZip.file('manifest.json', '{}');
     badZip.file('project.json', '{}');
     const badBuf = await badZip.generateAsync({ type: 'uint8array' });
