@@ -1,22 +1,38 @@
 "use client";
 
-import { useContext, useState } from 'react';
+import { useContext } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft, Code, Download, Monitor, Tablet, Smartphone, LogOut, Sparkles,
-  Undo2, Redo2, Eye, Plus,
+  ChevronDown,
+  Code,
+  Download,
+  Eye,
+  LayoutGrid,
+  Monitor,
+  Play,
+  Plus,
+  Redo2,
+  Rocket,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Tablet,
+  Undo2,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Icons } from '@/components/icons';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useAuth, useUser } from '@/firebase';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import AuthDialog from './auth-dialog';
 import { EditorContext } from '@/contexts/editor-context';
 import { generateSite } from '@/lib/editor-export';
-import type { PreviewDevice } from '@/lib/editor-types';
+import { generateNextJsProject } from '@/lib/nextjs-export';
+import type { PreviewDevice, TeamRole } from '@/lib/editor-types';
 import { useToast } from '@/hooks/use-toast';
 
 const devices: { id: PreviewDevice; label: string; icon: typeof Monitor }[] = [
@@ -25,16 +41,34 @@ const devices: { id: PreviewDevice; label: string; icon: typeof Monitor }[] = [
   { id: 'mobile', label: 'Mobile', icon: Smartphone },
 ];
 
+const roles: TeamRole[] = ['admin', 'editor', 'designer', 'client'];
+
 export default function EditorHeader() {
   const context = useContext(EditorContext);
-  const auth = useAuth();
-  const { user, isUserLoading } = useUser();
   const { toast } = useToast();
-  const [isAuthDialogOpen, setIsAuthDialogOpen] = useState(false);
 
-  const downloadSite = async () => {
-    if (!context) return;
-    const files = generateSite(context.project);
+  if (!context) return null;
+  const {
+    project,
+    activePage,
+    setActivePage,
+    addPage,
+    device,
+    setDevice,
+    preview,
+    setPreview,
+    setInspectorTab,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    saveState,
+    publishSite,
+    updateProject,
+    peers,
+  } = context;
+
+  const downloadZip = async (files: Record<string, string>, suffix: string) => {
     const JSZip = (await import('jszip')).default;
     const zip = new JSZip();
     Object.entries(files).forEach(([name, content]) => zip.file(name, content));
@@ -42,107 +76,175 @@ export default function EditorHeader() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${context.project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'site'}.zip`;
+    anchor.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'site'}-${suffix}.zip`;
     anchor.click();
     URL.revokeObjectURL(url);
-    toast({ title: 'Site exported', description: `${Object.keys(files).length} files ready to upload to any static host.` });
+    toast({ title: 'Export ready', description: `${Object.keys(files).length} files packaged in ZIP.` });
   };
 
-  const downloadProject = () => {
-    if (!context) return;
+  const downloadProjectJson = () => {
     const blob = new Blob([context.exportProject()], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'canvascraft-project.json';
+    anchor.download = `${project.subdomain || 'site'}.canvascraft.json`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
 
-  if (!context) return null;
-  const {
-    project, activePage, setActivePage, addPage, device, setDevice, preview, setPreview,
-    setIsAiGeneratorOpen, undo, redo, canUndo, canRedo, saveState,
-  } = context;
-
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-3">
+    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3">
       <div className="flex min-w-0 items-center gap-2">
-        <Button variant="ghost" size="icon" className="h-8 w-8 text-subtle hover:text-ink" asChild>
-          <Link href="/" aria-label="Back to home"><ArrowLeft className="h-4 w-4" /></Link>
+        <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-[12px] text-subtle hover:text-ink" asChild>
+          <Link href="/dashboard" title="All Sites & Business Suite">
+            <LayoutGrid className="h-4 w-4" />
+            <span className="hidden sm:inline">Dashboard</span>
+          </Link>
         </Button>
         <Icons.logo className="hidden h-5 w-5 shrink-0 text-brand sm:block" />
-        <h1 className="min-w-[76px] truncate text-[14px] font-medium text-ink sm:max-w-[140px] sm:text-[16px] lg:max-w-[220px]">{project.name}</h1>
-        <select
-          aria-label="Current page"
-          value={activePage.id}
-          onChange={(event) => setActivePage(event.target.value)}
-          className="hidden h-8 max-w-[120px] rounded-md border border-line bg-surface px-2 text-[12px] text-ink outline-none sm:block"
+        <h1 className="max-w-[140px] truncate text-[14px] font-medium text-ink">{project.name}</h1>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Current page"
+              className="hidden h-8 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-[12px] text-ink hover:bg-soft sm:inline-flex"
+            >
+              <span className="max-w-[90px] truncate">{activePage.name}</span>
+              <ChevronDown className="h-3.5 w-3.5 text-subtle" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {project.pages.map((page) => (
+              <DropdownMenuItem key={page.id} onSelect={() => setActivePage(page.id)}>
+                {page.name} <span className="ml-auto pl-4 text-[11px] text-subtle">/{page.slug}</span>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={addPage}>
+              <Plus className="mr-2 h-3.5 w-3.5" /> Add new page
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <button
+          type="button"
+          onClick={addPage}
+          title="Add page"
+          aria-label="Add page"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-subtle hover:text-ink"
         >
-          {project.pages.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
-        </select>
-        <button type="button" onClick={addPage} title="Add page" aria-label="Add page"
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-line text-subtle hover:text-ink"><Plus className="h-4 w-4" /></button>
+          <Plus className="h-4 w-4" />
+        </button>
       </div>
 
       <div className="hidden items-center gap-1 lg:flex">
-        <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={undo} className="flex h-8 w-8 items-center justify-center rounded-md text-subtle hover:text-ink disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
-        <button type="button" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={redo} className="flex h-8 w-8 items-center justify-center rounded-md text-subtle hover:text-ink disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
+        <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={undo} className="flex h-8 w-8 items-center justify-center rounded-md text-subtle hover:text-ink disabled:opacity-30">
+          <Undo2 className="h-4 w-4" />
+        </button>
+        <button type="button" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={redo} className="flex h-8 w-8 items-center justify-center rounded-md text-subtle hover:text-ink disabled:opacity-30">
+          <Redo2 className="h-4 w-4" />
+        </button>
         <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
-        <div className="flex items-center gap-1" role="group" aria-label="Preview device">
+        <div className="flex items-center gap-0.5" role="group" aria-label="Preview device">
           {devices.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" title={label} aria-label={label} aria-pressed={device === id} onClick={() => setDevice(id)}
-              className={`flex h-8 w-9 items-center justify-center rounded-t border-b-2 transition-colors ${device === id ? 'border-brand text-ink' : 'border-transparent text-subtle hover:text-ink'}`}>
+            <button
+              key={id}
+              type="button"
+              title={label}
+              aria-label={label}
+              aria-pressed={device === id}
+              onClick={() => setDevice(id)}
+              className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+                device === id ? 'bg-soft text-brand' : 'text-subtle hover:text-ink'
+              }`}
+            >
               <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        <span className="hidden text-[11px] text-subtle xl:inline">{saveState === 'saving' ? 'Saving…' : 'Saved locally'}</span>
-        <Button variant="ghost" size="sm" className="hidden h-8 gap-1.5 px-2 text-[13px] lg:inline-flex" onClick={() => setIsAiGeneratorOpen(true)}>
-          <Sparkles className="h-4 w-4" /> Generate
-        </Button>
-        <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-[13px]" onClick={() => setPreview(!preview)}>
-          <Eye className="h-4 w-4" /> {preview ? 'Edit' : 'Preview'}
-        </Button>
+      <div className="flex items-center gap-1.5">
+        <span className="hidden text-[11px] text-subtle xl:inline">
+          {saveState === 'saving' ? 'Saving...' : 'Saved (IDB)'}
+        </span>
+
+        {peers.length > 0 && (
+          <span className="hidden items-center gap-1 rounded-full border border-line bg-soft px-2 py-0.5 text-[11px] text-brand md:inline-flex" title="Active browser tabs editing this site">
+            <Users className="h-3 w-3" /> {peers.length + 1} live
+          </span>
+        )}
+
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="hidden h-8 gap-1.5 px-2.5 text-[13px] md:inline-flex">
-              <Code className="h-4 w-4" /> Export
+            <Button variant="ghost" size="sm" className="hidden h-8 gap-1 px-2 text-[11px] text-subtle xl:inline-flex">
+              Role: {project.activeRole}
+              <ChevronDown className="h-3 w-3" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={downloadSite}><Download className="mr-2 h-4 w-4" /> Download website ZIP</DropdownMenuItem>
-            <DropdownMenuItem onSelect={downloadProject}><Download className="mr-2 h-4 w-4" /> Download project JSON</DropdownMenuItem>
+            {roles.map((r) => (
+              <DropdownMenuItem key={r} onSelect={() => updateProject((c) => ({ ...c, activeRole: r }))}>
+                Switch to {r.toUpperCase()}
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button size="sm" className="h-8 px-3 text-[13px]" onClick={downloadSite}>Publish</Button>
-        <span className="hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
-        {isUserLoading ? (
-          <div className="loading-skeleton h-8 w-8 rounded-full bg-active" aria-label="Loading account" />
-        ) : user ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" aria-label="Account menu" className="rounded-full">
-                <Avatar className="h-8 w-8"><AvatarImage src={user.photoURL ?? undefined} /><AvatarFallback className="text-[11px]">{user.displayName?.[0] || user.email?.[0] || 'U'}</AvatarFallback></Avatar>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem className="flex flex-col items-start gap-0.5">
-                <span className="text-[13px] font-medium">{user.displayName || 'User'}</span>
-                <span className="text-[11px] text-subtle">{user.email}</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => auth?.signOut()}><LogOut className="mr-2 h-4 w-4" /> Logout</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <Button variant="outline" size="sm" className="h-8 px-3 text-[13px]" onClick={() => setIsAuthDialogOpen(true)}>Login</Button>
-        )}
+
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 gap-1 px-2 text-[12px] text-ink"
+          onClick={() => setInspectorTab('ai')}
+        >
+          <Sparkles className="h-3.5 w-3.5 text-brand" /> <span className="hidden sm:inline">AI Copilot</span>
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          className="hidden h-8 gap-1 px-2 text-[12px] text-ink md:inline-flex"
+          onClick={() => setInspectorTab('tester')}
+        >
+          <ShieldCheck className="h-3.5 w-3.5 text-brand" /> Test
+        </Button>
+
+        <Button variant="outline" size="sm" className="h-8 gap-1 px-2 text-[12px]" onClick={() => setPreview(!preview)}>
+          <Eye className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{preview ? 'Edit' : 'Preview'}</span>
+        </Button>
+
+        <Button variant="outline" size="sm" className="hidden h-8 gap-1 px-2 text-[12px] lg:inline-flex" asChild>
+          <Link href={`/staging/${project.id}`} target="_blank">
+            <Play className="h-3.5 w-3.5" /> Staging
+          </Link>
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="hidden h-8 gap-1 px-2 text-[12px] md:inline-flex">
+              <Code className="h-3.5 w-3.5" /> Export
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => downloadZip(generateSite(project), 'static-html')}>
+              <Download className="mr-2 h-4 w-4" /> Static HTML / CSS / JS (.zip)
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => downloadZip(generateNextJsProject(project), 'nextjs-react')}>
+              <Download className="mr-2 h-4 w-4" /> Next.js + Tailwind React (.zip)
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={downloadProjectJson}>
+              <Download className="mr-2 h-4 w-4" /> Project JSON
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <Button size="sm" onClick={publishSite} className="h-8 gap-1 bg-brand px-2.5 text-[12px] text-white">
+          <Rocket className="h-3.5 w-3.5" /> Publish
+        </Button>
       </div>
-      <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} />
     </header>
   );
 }
