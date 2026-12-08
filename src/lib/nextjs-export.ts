@@ -158,7 +158,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     const body = page.blocks.map(toJsxBlock).join('\n      ');
     files[routePath] = `export default function Page() {
   return (
-    <main>
+    <main className="cc-site-root">
       ${body}
     </main>
   );

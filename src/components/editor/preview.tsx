@@ -1,70 +1,128 @@
 "use client";
 
-import { useContext, useState } from 'react';
-import { Monitor, ShoppingBag, Smartphone, Tablet, X } from 'lucide-react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Columns2, RotateCw, X } from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
-import BlockRenderer from './block-renderer';
 import { findPage } from '@/lib/editor-data';
-import { ProjectStylesheet } from '@/editor/styles/css-generation/ProjectStylesheet';
-import type { PreviewDevice, ProductItem, SiteMember } from '@/lib/editor-types';
+import { DEVICE_PRESETS, clampViewportDimensions } from '@/editor/responsive/presets/device-presets';
+import {
+  getProjectBreakpoints,
+  resolveActiveBreakpointForWidth,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
+import {
+  useCanvasViewport,
+  useEditorSelector,
+} from '@/editor/selectors/use-editor-selectors';
 
-const devices: { id: PreviewDevice; label: string; icon: typeof Monitor }[] = [
-  { id: 'desktop', label: 'Desktop', icon: Monitor },
-  { id: 'tablet', label: 'Tablet', icon: Tablet },
-  { id: 'mobile', label: 'Mobile', icon: Smartphone },
+interface CompareSlot {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+}
+
+const COMPARE_SLOTS: CompareSlot[] = [
+  { id: 'desktop', label: 'Desktop (1280px)', width: 1280, height: 800 },
+  { id: 'tablet', label: 'Tablet (768px)', width: 768, height: 1024 },
+  { id: 'mobile', label: 'Mobile (390px)', width: 390, height: 844 },
 ];
 
 export default function Preview() {
   const context = useContext(EditorContext);
+  const storeViewport = useCanvasViewport();
+  const activeVariant = useEditorSelector((s) => s.ui.activeVariant);
+
   const [pageId, setPageId] = useState(() => context?.activePage.id ?? '');
-  const [cartOpen, setCartOpen] = useState(false);
-  const [cart, setCart] = useState<{ product: ProductItem; variant?: string; qty: number }[]>([]);
-  const [member, setMember] = useState<SiteMember | null>(null);
+  const [width, setWidth] = useState(() => storeViewport.viewportWidth || 1280);
+  const [height, setHeight] = useState(() => storeViewport.viewportHeight || 800);
+  const [heightMode, setHeightMode] = useState<'auto' | 'fixed'>(storeViewport.viewportHeightMode);
+  const [compareMode, setCompareMode] = useState(false);
 
-  if (!context) return null;
-  const { project, setPreview, device, setDevice, activeLang, setActiveLang, activeVariant } = context;
-  const page = findPage(project, pageId);
-  const blocks = activeVariant === 'B' && page.abTest?.enabled ? page.abTest.blocksB : page.blocks;
+  const sessionBase = useMemo(
+    () => `prev-${Math.random().toString(36).slice(2, 10)}`,
+    []
+  );
+  const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
+  const readySessionsRef = useRef<Set<string>>(new Set());
 
-  const navigate = (url: string) => {
-    if (url.startsWith('#')) {
-      document.getElementById(url.slice(1))?.scrollIntoView({ behavior: 'smooth' });
-      return;
-    }
-    const clean = url.replace(/^\//, '').replace(/\.html$/, '').split('#')[0] || 'index';
-    const target = project.pages.find((candidate) => candidate.slug === clean);
-    if (target) {
-      setPageId(target.id);
-      window.scrollTo({ top: 0 });
-    }
-  };
+  const project = context?.project ?? null;
+  const page = project ? findPage(project, pageId) : null;
+  const activePageId = page?.id || pageId;
+  const activeLang = context?.activeLang || project?.languages?.defaultLang || 'en';
 
-  const addToCart = (product: ProductItem, variant?: string) => {
-    setCart((prev) => {
-      const idx = prev.findIndex((i) => i.product.id === product.id && i.variant === variant);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
-        return next;
+  const breakpoints = useMemo(() => getProjectBreakpoints(project), [project]);
+  const detectedBp = useMemo(
+    () => resolveActiveBreakpointForWidth(breakpoints, width),
+    [breakpoints, width]
+  );
+
+  const postSyncToSession = useCallback(
+    (sid: string) => {
+      if (!project || typeof window === 'undefined') return;
+      const frame = iframeRefs.current.get(sid);
+      if (!frame?.contentWindow) return;
+      frame.contentWindow.postMessage(
+        {
+          type: 'CC_PREVIEW_SYNC',
+          sessionId: sid,
+          project,
+          pageId: activePageId,
+          variant: activeVariant,
+          lang: activeLang,
+        },
+        window.location.origin
+      );
+    },
+    [activeLang, activePageId, activeVariant, project]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: string; sessionId?: string; pageId?: string } | null;
+      if (!data?.sessionId || !data.sessionId.startsWith(sessionBase)) return;
+      if (data.type === 'CC_PREVIEW_READY') {
+        readySessionsRef.current.add(data.sessionId);
+        postSyncToSession(data.sessionId);
+      } else if (data.type === 'CC_PREVIEW_PAGE_CHANGE' && data.pageId) {
+        setPageId(data.pageId);
       }
-      return [...prev, { product, variant, qty: 1 }];
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [postSyncToSession, sessionBase]);
+
+  useEffect(() => {
+    readySessionsRef.current.forEach((sid) => {
+      postSyncToSession(sid);
     });
-    setCartOpen(true);
+  }, [postSyncToSession, compareMode]);
+
+  if (!context || !project || !page) return null;
+  const { setPreview, setActiveLang } = context;
+
+  const setFrameRef = (sid: string) => (el: HTMLIFrameElement | null) => {
+    if (el) {
+      iframeRefs.current.set(sid, el);
+    } else {
+      iframeRefs.current.delete(sid);
+      readySessionsRef.current.delete(sid);
+    }
   };
 
-  const visibleBlocks = blocks.filter((block) => {
-    if (device === 'mobile' && block.hiddenOnMobile) return false;
-    if (device === 'tablet' && block.hiddenOnTablet) return false;
-    if (device === 'desktop' && block.hiddenOnDesktop) return false;
-    return true;
-  });
+  const applyClamped = (nextW: number, nextH: number) => {
+    const clamped = clampViewportDimensions(nextW, nextH);
+    setWidth(clamped.width);
+    setHeight(clamped.height);
+  };
 
-  const cartCount = cart.reduce((sum, i) => sum + i.qty, 0);
-  const cartTotal = cart.reduce((sum, i) => sum + i.product.price * i.qty, 0);
+  const singleSid = `${sessionBase}-single`;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-ground">
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3">
+      {/* Top Preview Controls */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -79,13 +137,14 @@ export default function Preview() {
           </span>
         </div>
 
-        <div className="flex max-w-[45%] items-center gap-1 overflow-auto">
+        {/* Page Switcher */}
+        <div className="flex max-w-[30%] items-center gap-1 overflow-auto">
           {project.pages.map((candidate) => (
             <button
               key={candidate.id}
               type="button"
               onClick={() => setPageId(candidate.id)}
-              className={`h-8 shrink-0 rounded-md px-2.5 text-[12px] ${
+              className={`h-7 shrink-0 rounded-md px-2 text-[11px] ${
                 candidate.id === page.id ? 'bg-ink text-white' : 'text-subtle hover:bg-raised'
               }`}
             >
@@ -94,117 +153,157 @@ export default function Preview() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-0.5">
-            {project.languages.enabledLangs.map((code) => (
+        {/* Viewport & Compare Controls */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {project.languages.enabledLangs.length > 1 && (
+            <div className="flex items-center rounded-md border border-line bg-raised p-0.5">
+              {project.languages.enabledLangs.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setActiveLang(code)}
+                  className={`rounded px-2 py-0.5 text-[11px] uppercase ${
+                    activeLang === code ? 'bg-surface font-semibold text-ink' : 'text-subtle'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!compareMode && (
+            <>
+              <select
+                aria-label="Preview device preset"
+                value={
+                  DEVICE_PRESETS.find((p) => p.width === width && p.height === height)?.id || ''
+                }
+                onChange={(e) => {
+                  const found = DEVICE_PRESETS.find((p) => p.id === e.target.value);
+                  if (found) applyClamped(found.width, found.height);
+                }}
+                className="h-7 rounded border border-line bg-surface px-1.5 text-[11px] text-ink"
+              >
+                <option value="">Custom</option>
+                {DEVICE_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label} ({preset.width}x{preset.height})
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1 text-[11px]">
+                <input
+                  aria-label="Preview width"
+                  type="number"
+                  min={240}
+                  max={3840}
+                  value={width}
+                  onChange={(e) => applyClamped(Number(e.target.value) || width, height)}
+                  className="h-7 w-14 rounded border border-line bg-surface px-1.5 text-center font-mono text-[11px] text-ink"
+                />
+                <span className="text-subtle">x</span>
+                <input
+                  aria-label="Preview height"
+                  type="number"
+                  min={240}
+                  max={2400}
+                  value={height}
+                  onChange={(e) => applyClamped(width, Number(e.target.value) || height)}
+                  className="h-7 w-14 rounded border border-line bg-surface px-1.5 text-center font-mono text-[11px] text-ink"
+                />
+              </div>
+
               <button
-                key={code}
                 type="button"
-                onClick={() => setActiveLang(code)}
-                className={`h-7 rounded px-2 text-[11px] uppercase ${
-                  activeLang === code ? 'bg-soft font-medium text-brand' : 'text-subtle hover:bg-raised'
+                onClick={() => setHeightMode((m) => (m === 'auto' ? 'fixed' : 'auto'))}
+                className={`h-7 rounded border px-2 text-[10px] font-medium ${
+                  heightMode === 'fixed'
+                    ? 'border-brand bg-soft text-brand'
+                    : 'border-line text-subtle hover:text-ink'
                 }`}
               >
-                {code}
+                {heightMode === 'fixed' ? 'Fixed H' : 'Auto H'}
               </button>
-            ))}
-          </div>
+
+              <button
+                type="button"
+                title="Swap width and height"
+                aria-label="Toggle orientation"
+                onClick={() => applyClamped(height, width)}
+                className="flex h-7 w-7 items-center justify-center rounded border border-line text-subtle hover:text-ink"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+
+              <span className="rounded bg-soft px-2 py-0.5 text-[10px] font-medium text-brand">
+                {detectedBp.isBase ? 'Desktop (Base)' : detectedBp.breakpoint?.name || detectedBp.id}
+              </span>
+            </>
+          )}
 
           <button
             type="button"
-            onClick={() => setCartOpen(true)}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-ink"
+            onClick={() => setCompareMode((v) => !v)}
+            aria-pressed={compareMode}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium ${
+              compareMode
+                ? 'border-brand bg-brand text-white'
+                : 'border-line bg-surface text-ink hover:bg-raised'
+            }`}
           >
-            <ShoppingBag className="h-3.5 w-3.5" /> {cartCount}
+            <Columns2 className="h-3.5 w-3.5" />
+            Compare Viewports
           </button>
-
-          <div className="flex items-center gap-0.5">
-            {devices.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                title={label}
-                aria-label={label}
-                onClick={() => setDevice(id)}
-                className={`flex h-8 w-8 items-center justify-center rounded-md ${
-                  device === id ? 'bg-soft text-brand' : 'text-subtle hover:text-ink'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center justify-center border-b border-line bg-soft px-3 py-1.5 text-center text-[11px] leading-relaxed text-subtle">
-        Preview mode: forms, email, payments, and AI actions are simulated. Nothing is sent, charged, or saved.
-      </div>
-
-      <div className="flex-1 overflow-auto">
-        <div
-          className="cc-site-root mx-auto min-h-full"
-          style={{
-            maxWidth: device === 'desktop' ? '100%' : device === 'tablet' ? 768 : 390,
-            background: project.theme.background,
-            color: project.theme.text,
-          }}
-        >
-          <ProjectStylesheet
-            project={project}
-            blocks={visibleBlocks}
-            scopeSelector=".cc-site-root"
-            includeForcedStates={false}
-            activeDevice={device}
-          />
-          {visibleBlocks.map((block) => (
-            <BlockRenderer
-              key={block.id}
-              block={block}
-              theme={project.theme}
-              project={project}
-              device={device}
-              lang={activeLang}
-              mode="site"
-              sandbox
-              onNavigate={navigate}
-              onAddToCart={addToCart}
-              onOpenCart={() => setCartOpen(true)}
-              cartCount={cartCount}
-              memberSession={member}
-              onMemberAuth={setMember}
+      {/* Preview Stage */}
+      {!compareMode ? (
+        <div className="flex-1 overflow-auto p-6">
+          <div
+            className="mx-auto transition-[width] duration-150"
+            style={{ width: `${width}px` }}
+          >
+            <iframe
+              ref={setFrameRef(singleSid)}
+              src={`/editor/preview-frame?session=${encodeURIComponent(singleSid)}`}
+              title={`Responsive preview (${width}x${height})`}
+              className="block w-full rounded-xl bg-white shadow-2xl ring-1 ring-line"
+              style={{
+                width: `${width}px`,
+                height: heightMode === 'fixed' ? `${height}px` : 'calc(100vh - 96px)',
+              }}
             />
-          ))}
-        </div>
-      </div>
-
-      {cartOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-ink/40" onClick={() => setCartOpen(false)}>
-          <div className="flex h-full w-full max-w-sm flex-col bg-surface p-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-rule pb-3">
-              <strong className="text-[14px]">Preview Cart ({cartCount})</strong>
-              <button type="button" onClick={() => setCartOpen(false)} className="p-1 text-subtle"><X className="h-4 w-4" /></button>
-            </div>
-            <div className="flex-1 space-y-2 overflow-auto py-3">
-              {cart.length === 0 && <p className="text-[13px] text-subtle">Cart is empty.</p>}
-              {cart.map((item, idx) => (
-                <div key={idx} className="flex items-center justify-between border-b border-rule pb-2 text-[13px]">
-                  <div>
-                    <div className="font-medium">{item.product.title}</div>
-                    <div className="text-[11px] text-subtle">Qty {item.qty} x {item.product.currency}{item.product.price}</div>
-                  </div>
-                  <strong>{item.product.currency}{item.product.price * item.qty}</strong>
-                </div>
-              ))}
-            </div>
-            <div className="border-t border-rule pt-3">
-              <div className="mb-3 flex justify-between text-[14px] font-semibold">
-                <span>Subtotal</span>
-                <span>{project.payments.currency}{cartTotal}</span>
-              </div>
-              <p className="text-[11px] text-subtle">Open Staging or Live Site to test full Checkout &amp; Digital Downloads.</p>
-            </div>
           </div>
+        </div>
+      ) : (
+        <div className="flex flex-1 gap-4 overflow-auto p-5">
+          {COMPARE_SLOTS.map((slot) => {
+            const sid = `${sessionBase}-${slot.id}`;
+            const bp = resolveActiveBreakpointForWidth(breakpoints, slot.width);
+            return (
+              <div key={slot.id} className="flex shrink-0 flex-col gap-2">
+                <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-1.5 text-[11px]">
+                  <span className="font-medium text-ink">{slot.label}</span>
+                  <span className="rounded bg-soft px-1.5 py-0.5 text-[10px] text-brand">
+                    {bp.isBase ? 'Desktop Base' : bp.breakpoint?.name || bp.id}
+                  </span>
+                </div>
+                <iframe
+                  ref={setFrameRef(sid)}
+                  src={`/editor/preview-frame?session=${encodeURIComponent(sid)}`}
+                  title={slot.label}
+                  className="block rounded-xl bg-white shadow-lg ring-1 ring-line"
+                  style={{
+                    width: `${slot.width}px`,
+                    height: 'calc(100vh - 140px)',
+                  }}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

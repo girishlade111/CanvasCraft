@@ -282,6 +282,8 @@ export default function LiveSiteRunner({
           blocks={blocks}
           scopeSelector=".cc-site-root"
           includeForcedStates={false}
+          useMediaQueries={device === 'desktop'}
+          activeBreakpointId={device}
         />
         {activePage.requiresAuth && !memberSession ? (
           <div className="mx-auto my-16 max-w-md rounded-xl border border-black/10 bg-white p-8 text-center text-neutral-900">
@@ -299,6 +301,7 @@ export default function LiveSiteRunner({
               device={device}
               lang={lang}
               mode="site"
+              useMediaQueries={device === 'desktop'}
               onNavigate={navigate}
               onAddToCart={addToCart}
               onOpenCart={() => setCartOpen(true)}

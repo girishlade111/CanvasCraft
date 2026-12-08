@@ -2,15 +2,39 @@
 
 import { useContext, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, ExternalLink, History, Play, Rocket, RotateCcw, ShieldAlert, Wrench } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  History,
+  Info,
+  Play,
+  RefreshCw,
+  Rocket,
+  RotateCcw,
+  ShieldAlert,
+  Wrench,
+} from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
 import { applyAuditFix, runSiteAudit } from '@/lib/site-auditor';
 import { Button } from '@/components/ui/button';
+import {
+  useCanvasViewport,
+  useEditorActions,
+  useProjectBreakpoints,
+  useResponsiveDiagnostics,
+} from '@/editor/selectors/use-editor-selectors';
+import { getBreakpointLabel } from '@/editor/responsive/breakpoints/breakpoint-engine';
 
 export default function SiteTesterPanel() {
   const context = useContext(EditorContext);
-  const [subTab, setSubTab] = useState<'audit' | 'versions' | 'publish'>('audit');
+  const [subTab, setSubTab] = useState<'audit' | 'responsive' | 'versions' | 'publish'>('audit');
   const [snapLabel, setSnapLabel] = useState('');
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning' | 'info'>('all');
+  const diagnostics = useResponsiveDiagnostics();
+  const actions = useEditorActions();
+  const breakpoints = useProjectBreakpoints();
+  const viewport = useCanvasViewport();
 
   const projectForAudit = context?.project ?? null;
   const report = useMemo(() => (projectForAudit ? runSiteAudit(projectForAudit) : null), [projectForAudit]);
@@ -18,15 +42,26 @@ export default function SiteTesterPanel() {
   if (!context || !report) return null;
   const { project, updateProject, versions, saveVersion, restoreVersion, publishSite, setActivePage, selectBlock } = context;
 
+  const filteredIssues = (diagnostics?.issues || []).filter(
+    (issue) => severityFilter === 'all' || issue.severity === severityFilter
+  );
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 gap-1 border-b border-rule px-3 py-2">
+      <div className="flex shrink-0 flex-wrap gap-1 border-b border-rule px-3 py-2">
         <button
           type="button"
           onClick={() => setSubTab('audit')}
           className={`h-7 rounded px-2 text-[11px] font-medium ${subTab === 'audit' ? 'bg-soft text-brand' : 'text-subtle hover:bg-raised'}`}
         >
-          Readiness ({report.score})
+          Audit ({report.score})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('responsive')}
+          className={`h-7 rounded px-2 text-[11px] font-medium ${subTab === 'responsive' ? 'bg-soft text-brand' : 'text-subtle hover:bg-raised'}`}
+        >
+          Responsive ({diagnostics ? diagnostics.counts.error + diagnostics.counts.warning : 0})
         </button>
         <button
           type="button"
@@ -92,6 +127,128 @@ export default function SiteTesterPanel() {
                           className="h-6 rounded border border-line px-2 text-[11px] text-subtle hover:text-ink"
                         >
                           Inspect
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'responsive' && (
+        <div className="flex-1 space-y-3 overflow-auto p-3">
+          <div className="space-y-2 rounded-xl border border-line bg-raised p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[12px] font-medium text-ink">Responsive DOM Diagnostics</div>
+                <div className="text-[10px] text-subtle">
+                  Current: {viewport.viewportWidth}x{viewport.viewportHeight}px (
+                  {getBreakpointLabel(breakpoints, viewport.activeBreakpointId)})
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('canvascraft:request-diagnostics'))}
+                className="inline-flex h-7 items-center gap-1 rounded border border-brand bg-brand px-2 text-[11px] font-medium text-white hover:opacity-90"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Scan Viewport
+              </button>
+            </div>
+
+            {diagnostics ? (
+              <div className="space-y-1.5 border-t border-rule pt-2 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-subtle">
+                    Scanned at {diagnostics.viewportWidth}x{diagnostics.viewportHeight}px
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      diagnostics.horizontalOverflowPx > 0
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {diagnostics.horizontalOverflowPx > 0
+                      ? `Overflow +${diagnostics.horizontalOverflowPx}px`
+                      : 'No Overflow'}
+                  </span>
+                </div>
+                <div className="flex gap-3 text-[11px]">
+                  <span className="text-negative">{diagnostics.counts.error} Errors</span>
+                  <span className="text-amber-700">{diagnostics.counts.warning} Warnings</span>
+                  <span className="text-sky-700">{diagnostics.counts.info} Info</span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-subtle">
+                Run &quot;Scan Viewport&quot; to inspect the live canvas iframe for overflow, clipped containers, small tap targets, and layout issues.
+              </p>
+            )}
+          </div>
+
+          <div className="flex gap-1">
+            {(['all', 'error', 'warning', 'info'] as const).map((sev) => (
+              <button
+                key={sev}
+                type="button"
+                onClick={() => setSeverityFilter(sev)}
+                className={`rounded border px-2 py-0.5 text-[10px] capitalize ${
+                  severityFilter === sev
+                    ? 'border-brand bg-soft font-medium text-brand'
+                    : 'border-line text-subtle hover:text-ink'
+                }`}
+              >
+                {sev}
+              </button>
+            ))}
+          </div>
+
+          {diagnostics && filteredIssues.length === 0 && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-900">
+              No {severityFilter === 'all' ? '' : severityFilter + ' '}responsive issues found at {diagnostics.viewportWidth}px.
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {filteredIssues.map((issue) => (
+              <div key={issue.id} className="rounded-lg border border-line bg-surface p-2.5">
+                <div className="flex items-start gap-2">
+                  {issue.severity === 'error' ? (
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-negative" />
+                  ) : issue.severity === 'warning' ? (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  ) : (
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[12px] font-medium text-ink">{issue.title}</span>
+                      <span className="rounded bg-raised px-1 py-0.5 text-[9px] text-subtle">
+                        {issue.category}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-[1.4] text-subtle">{issue.detail}</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {issue.blockId && (
+                        <button
+                          type="button"
+                          onClick={() => actions.selectBlock(issue.blockId!)}
+                          className="h-6 rounded border border-line px-2 text-[11px] text-ink hover:bg-raised"
+                        >
+                          Select Block
+                        </button>
+                      )}
+                      {issue.breakpointId && (
+                        <button
+                          type="button"
+                          onClick={() => actions.selectBreakpointTarget(issue.breakpointId!)}
+                          className="h-6 rounded border border-brand/40 bg-soft px-2 text-[11px] text-brand hover:bg-brand hover:text-white"
+                        >
+                          Jump to {getBreakpointLabel(breakpoints, issue.breakpointId)}
                         </button>
                       )}
                     </div>
