@@ -11,7 +11,18 @@ import {
   validateStylePropertyValue,
 } from '@/editor/styles/validation/style-validator';
 import { buildTokenLookup, resolveTokenValue } from '@/editor/styles/tokens/token-resolver';
-import type { StyleCategory, StyleRecord } from '@/editor/styles/types/style-types';
+import { resolveResponsiveStyles } from '@/editor/rendering/style-resolver';
+import {
+  getBreakpointCascadeChain,
+  getProjectBreakpoints,
+  isBaseBreakpointId,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
+import type {
+  InteractivePseudoState,
+  StyleCategory,
+  StylePseudoState,
+  StyleRecord,
+} from '@/editor/styles/types/style-types';
 
 export interface ClipboardBlocksPayload {
   kind: 'canvascraft-blocks';
@@ -25,6 +36,9 @@ export interface ClipboardStylesPayload {
   version: 2;
   sourceProjectId?: string;
   sourceType: string;
+  sourceBreakpointId?: string;
+  copyMode?: 'overrides' | 'resolved';
+  pseudoState?: StylePseudoState;
   styles: ComponentStyle;
   classNames?: string[];
   resolvedTokenValues?: Record<string, string>;
@@ -76,14 +90,45 @@ export function copyBlockStylesToClipboard(
   opts?: {
     project?: SiteProject;
     sourceStylesOverride?: ComponentStyle;
+    breakpointId?: string;
+    copyMode?: 'overrides' | 'resolved';
+    pseudoState?: StylePseudoState;
     categories?: StyleCategory[];
     includeClasses?: boolean;
   }
 ): ClipboardStylesPayload {
-  const sourceStyles = (opts?.sourceStylesOverride ?? block.styles ?? {}) as StyleRecord;
+  const bpId = opts?.breakpointId || 'desktop';
+  const copyMode = opts?.copyMode ?? 'overrides';
+  const pseudoState = opts?.pseudoState ?? 'normal';
+
+  let rawSource: StyleRecord;
+  if (opts?.sourceStylesOverride) {
+    rawSource = opts.sourceStylesOverride as StyleRecord;
+  } else if (copyMode === 'resolved') {
+    rawSource = resolveResponsiveStyles(block, bpId, opts?.project, pseudoState) as StyleRecord;
+  } else if (pseudoState !== 'normal') {
+    const st = pseudoState as InteractivePseudoState;
+    rawSource = isBaseBreakpointId(bpId)
+      ? (block.stateStyles?.[st] ?? {})
+      : (block.stateStyles?.responsive?.[bpId]?.[st] ??
+        (bpId === 'tablet'
+          ? block.stateStyles?.tablet?.[st]
+          : bpId === 'mobile'
+            ? block.stateStyles?.mobile?.[st]
+            : undefined) ??
+        {});
+  } else {
+    rawSource = isBaseBreakpointId(bpId)
+      ? ((block.styles ?? {}) as StyleRecord)
+      : ((block.responsive?.[bpId] ?? {}) as StyleRecord);
+  }
+
+  const sourceStyles = rawSource;
   const filtered: StyleRecord = {};
   const resolvedTokenValues: Record<string, string> = {};
   const tokenMap = opts?.project ? buildTokenLookup(opts.project) : new Map();
+  const bps = getProjectBreakpoints(opts?.project);
+  const chain = getBreakpointCascadeChain(bps, bpId);
 
   for (const [key, rawVal] of Object.entries(sourceStyles)) {
     if (rawVal === undefined || rawVal === null || rawVal === '') continue;
@@ -95,7 +140,7 @@ export function copyBlockStylesToClipboard(
     filtered[key] = check.value;
     const tokId = extractTokenIdFromReference(check.value);
     if (tokId) {
-      const concrete = resolveTokenValue(check.value, tokenMap);
+      const concrete = resolveTokenValue(check.value, tokenMap, new Set(), 0, bpId, chain);
       if (concrete) resolvedTokenValues[check.value] = concrete;
     }
   }
@@ -105,6 +150,9 @@ export function copyBlockStylesToClipboard(
     version: 2,
     sourceProjectId: opts?.project?.id,
     sourceType: block.type,
+    sourceBreakpointId: bpId,
+    copyMode,
+    pseudoState,
     styles: filtered as ComponentStyle,
     classNames: opts?.includeClasses && block.classNames?.length ? [...block.classNames] : undefined,
     resolvedTokenValues: Object.keys(resolvedTokenValues).length ? resolvedTokenValues : undefined,
@@ -112,6 +160,10 @@ export function copyBlockStylesToClipboard(
   };
   memoryStylesClipboard = payload;
   return payload;
+}
+
+export function getClipboardStylesMeta(): ClipboardStylesPayload | null {
+  return memoryStylesClipboard;
 }
 
 export function getClipboardStylesPatch(

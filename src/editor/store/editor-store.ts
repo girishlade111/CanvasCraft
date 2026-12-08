@@ -25,6 +25,7 @@ import {
   BASE_BREAKPOINT_ID,
   DEFAULT_DESKTOP_VIEWPORT_HEIGHT,
   DEFAULT_DESKTOP_VIEWPORT_WIDTH,
+  type ResponsiveDiagnosticsReport,
 } from '@/editor/responsive/types/responsive-types';
 import {
   cloneDefaultBreakpoints,
@@ -130,6 +131,7 @@ export interface EditorUiState {
   activeStyleClassId: string | null;
   liveStylePreview: LiveStylePreview | null;
   selectedBlockRect: { width: number; height: number } | null;
+  responsiveDiagnostics: ResponsiveDiagnosticsReport | null;
 }
 
 export interface OperationalState {
@@ -290,6 +292,7 @@ export class EditorEngineStore {
         activeStyleClassId: null,
         liveStylePreview: null,
         selectedBlockRect: null,
+        responsiveDiagnostics: null,
       },
       operational: {
         saveState: 'saved',
@@ -2287,6 +2290,13 @@ export class EditorEngineStore {
       }
       return { ...prev, ui: { ...prev.ui, selectedBlockRect: rect } };
     });
+  };
+
+  setResponsiveDiagnostics = (responsiveDiagnostics: ResponsiveDiagnosticsReport | null): void => {
+    this.setState((prev) => ({
+      ...prev,
+      ui: { ...prev.ui, responsiveDiagnostics },
+    }));
   };
 
   // -------------------------------------------------------------------------

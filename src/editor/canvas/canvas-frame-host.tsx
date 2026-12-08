@@ -10,6 +10,7 @@ import {
 } from '@/editor/bridge/canvas-bridge';
 import {
   useActiveBlocks,
+  useActiveBreakpointId,
   useActivePage,
   useActiveStylePseudoState,
   useCanvasViewport,
@@ -18,10 +19,21 @@ import {
   useEditorSelector,
   useHoveredId,
   useLiveStylePreview,
+  useProjectBreakpoints,
   useProjectState,
   useSelectedId,
   useSelectedIds,
 } from '@/editor/selectors/use-editor-selectors';
+import {
+  getBreakpointLabel,
+  isBaseBreakpointId,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
+import {
+  clampViewportHeight,
+  clampViewportWidth,
+} from '@/editor/responsive/presets/device-presets';
+import { ResponsiveRuler } from './viewport/responsive-ruler';
+import { BreakpointManagerDialog } from '@/editor/inspector/responsive/breakpoint-manager/breakpoint-manager-dialog';
 import { findBlock, updateBlock as updateBlockInTree } from '@/lib/block-tree';
 import { blockRegistry } from '@/editor/registry';
 import {
@@ -97,7 +109,17 @@ interface ResizeSessionState {
   parentRect: Rect | null;
   siblingRects: Rect[];
   capability: BlockResizeCapability;
-  device: PreviewDevice;
+  breakpointId: string;
+  projectId: string;
+  pageId: string;
+}
+
+interface ViewportResizeSessionState {
+  edge: 'left' | 'right' | 'bottom';
+  startClientX: number;
+  startClientY: number;
+  startWidth: number;
+  startHeight: number;
 }
 
 function getSiblingsAndIndex(
@@ -123,6 +145,8 @@ export function CanvasFrameHost() {
   const activeBlocks = useActiveBlocks();
   const blockIndex = useEditorSelector((s) => s.document.blockIndex);
   const device = useEditorDevice();
+  const activeBreakpointId = useActiveBreakpointId();
+  const breakpoints = useProjectBreakpoints();
   const selectedId = useSelectedId();
   const selectedIds = useSelectedIds();
   const hoveredId = useHoveredId();
@@ -149,6 +173,8 @@ export function CanvasFrameHost() {
   const [altHeld, setAltHeld] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [breakpointManagerOpen, setBreakpointManagerOpen] = useState(false);
+  const [viewportResizing, setViewportResizing] = useState<{ width: number; height: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<ElementContextMenuState | null>(null);
   const [activeResize, setActiveResize] = useState<ActiveResizeVisual | null>(null);
   const [activeGuides, setActiveGuides] = useState<GuideLine[]>([]);
@@ -158,7 +184,7 @@ export function CanvasFrameHost() {
   const [marqueeRect, setMarqueeRect] = useState<Rect | null>(null);
   const [inlinePreviewStyle, setInlinePreviewStyle] = useState<{
     blockId: string;
-    device: PreviewDevice;
+    device: string;
     stylePatch: Record<string, string | number>;
   } | null>(null);
 
@@ -170,6 +196,8 @@ export function CanvasFrameHost() {
   const panStartRef = useRef<{ clientX: number; clientY: number; panX: number; panY: number } | null>(null);
   const resizeSessionRef = useRef<ResizeSessionState | null>(null);
   const resizeRafRef = useRef<number | null>(null);
+  const viewportResizeRef = useRef<ViewportResizeSessionState | null>(null);
+  const viewportResizeRafRef = useRef<number | null>(null);
   const marqueeStartRef = useRef<{ startPt: Point; shiftKey: boolean } | null>(null);
   const autoScrollRafRef = useRef<number | null>(null);
   const lastDragClientRef = useRef<Point | null>(null);
@@ -188,6 +216,10 @@ export function CanvasFrameHost() {
   rectsByIdRef.current = rectsById;
   const deviceRef = useRef(device);
   deviceRef.current = device;
+  const activeBreakpointIdRef = useRef(activeBreakpointId);
+  activeBreakpointIdRef.current = activeBreakpointId;
+  const activePageIdRef = useRef(activePage.id);
+  activePageIdRef.current = activePage.id;
 
   useEffect(() => {
     setSessionId(createBridgeSessionToken());
@@ -228,10 +260,11 @@ export function CanvasFrameHost() {
     return () => window.clearTimeout(timer);
   }, [compatibilityFallback, runtimeReady, sessionId]);
 
-  const stageLogicalWidth = useMemo(
-    () => computeStageLogicalWidth(device, workspaceSize.width),
-    [device, workspaceSize.width]
-  );
+  const stageLogicalWidth = viewport.viewportWidth;
+  const stageLogicalHeight =
+    viewport.viewportHeightMode === 'fixed'
+      ? viewport.viewportHeight
+      : Math.max(viewport.viewportHeight, frameHeight);
 
   const handleFitToScreen = useCallback(() => {
     actions.setViewport(
@@ -239,10 +272,10 @@ export function CanvasFrameHost() {
         workspaceWidth: workspaceSize.width,
         workspaceHeight: workspaceSize.height,
         contentWidth: stageLogicalWidth,
-        contentHeight: Math.max(540, frameHeight),
+        contentHeight: stageLogicalHeight,
       })
     );
-  }, [actions, frameHeight, stageLogicalWidth, workspaceSize.height, workspaceSize.width]);
+  }, [actions, stageLogicalHeight, stageLogicalWidth, workspaceSize.height, workspaceSize.width]);
 
   const executeShortcutAction = useCallback(
     (shortcut: EditorShortcutId) => {
@@ -334,6 +367,17 @@ export function CanvasFrameHost() {
           }
           return;
         case 'edit.escape':
+          if (viewportResizeRef.current) {
+            const orig = viewportResizeRef.current;
+            viewportResizeRef.current = null;
+            if (viewportResizeRafRef.current !== null) {
+              window.cancelAnimationFrame(viewportResizeRafRef.current);
+              viewportResizeRafRef.current = null;
+            }
+            setViewportResizing(null);
+            actions.setViewportDimensions(orig.startWidth, orig.startHeight);
+            return;
+          }
           if (resizeSessionRef.current) {
             resizeSessionRef.current = null;
             setActiveResize(null);
@@ -343,7 +387,7 @@ export function CanvasFrameHost() {
               type: 'PREVIEW_BLOCK_STYLE',
               projectId: projectIdRef.current,
               blockId: currSelectedId || 'none',
-              device: deviceRef.current,
+              device: activeBreakpointIdRef.current,
               stylePatch: null,
             });
             actions.cancelTransaction();
@@ -403,6 +447,10 @@ export function CanvasFrameHost() {
         setInlinePreviewStyle(null);
         actions.cancelTransaction();
       }
+      if (viewportResizeRef.current) {
+        viewportResizeRef.current = null;
+        setViewportResizing(null);
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -447,6 +495,25 @@ export function CanvasFrameHost() {
           setStageWidth(msg.stageWidth);
           setFrameHeight((prev) => Math.max(prev, Math.ceil(msg.stageHeight)));
           setRectsById(msg.rects);
+          return;
+
+        case 'RESPONSIVE_DIAGNOSTICS_RESULT':
+          actions.setResponsiveDiagnostics({
+            scannedAt: Date.now(),
+            viewportWidth: msg.viewportWidth,
+            viewportHeight: msg.viewportHeight,
+            breakpointId: msg.breakpointId,
+            breakpointName: msg.breakpointName,
+            documentScrollWidth: msg.documentScrollWidth,
+            documentClientWidth: msg.documentClientWidth,
+            hasGlobalOverflow: msg.hasGlobalOverflow,
+            diagnostics: msg.diagnostics,
+            counts: {
+              error: msg.diagnostics.filter((d) => d.severity === 'error').length,
+              warning: msg.diagnostics.filter((d) => d.severity === 'warning').length,
+              info: msg.diagnostics.filter((d) => d.severity === 'info').length,
+            },
+          });
           return;
 
         case 'SELECT_ELEMENT':
@@ -573,6 +640,7 @@ export function CanvasFrameHost() {
       activeVariant,
       activeLang,
       device,
+      breakpointId: activeBreakpointIdRef.current,
       selectedId: selectedIdRef.current,
       selectedIds: selectedIdsRef.current,
     });
@@ -595,8 +663,81 @@ export function CanvasFrameHost() {
 
   useEffect(() => {
     if (compatibilityFallback || !runtimeReady) return;
-    postToCanvas({ type: 'UPDATE_DEVICE', device });
-  }, [compatibilityFallback, device, postToCanvas, runtimeReady]);
+    postToCanvas({ type: 'UPDATE_DEVICE', device, breakpointId: activeBreakpointId });
+  }, [activeBreakpointId, compatibilityFallback, device, postToCanvas, runtimeReady]);
+
+  useEffect(() => {
+    if (compatibilityFallback || !runtimeReady) return;
+    postToCanvas({
+      type: 'UPDATE_VIEWPORT',
+      projectId: project.id,
+      width: viewport.viewportWidth,
+      height: viewport.viewportHeight,
+      heightMode: viewport.viewportHeightMode,
+      breakpointId: activeBreakpointId,
+    });
+  }, [
+    activeBreakpointId,
+    compatibilityFallback,
+    postToCanvas,
+    project.id,
+    runtimeReady,
+    viewport.viewportHeight,
+    viewport.viewportHeightMode,
+    viewport.viewportWidth,
+  ]);
+
+  useEffect(() => {
+    if (compatibilityFallback || !runtimeReady) return;
+    postToCanvas({
+      type: 'UPDATE_BREAKPOINT_CONTEXT',
+      projectId: project.id,
+      breakpointId: activeBreakpointId,
+      useMediaQueries: false,
+    });
+  }, [activeBreakpointId, compatibilityFallback, postToCanvas, project.id, runtimeReady]);
+
+  const requestDiagnosticsScan = useCallback(() => {
+    if (compatibilityFallback || !runtimeReady) return;
+    postToCanvas({
+      type: 'REQUEST_RESPONSIVE_DIAGNOSTICS',
+      projectId: project.id,
+      breakpointId: activeBreakpointId,
+      viewportWidth: viewport.viewportWidth,
+      viewportHeight: viewport.viewportHeight,
+    });
+  }, [
+    activeBreakpointId,
+    compatibilityFallback,
+    postToCanvas,
+    project.id,
+    runtimeReady,
+    viewport.viewportHeight,
+    viewport.viewportWidth,
+  ]);
+
+  useEffect(() => {
+    const onReq = () => requestDiagnosticsScan();
+    window.addEventListener('canvascraft:request-diagnostics', onReq);
+    return () => window.removeEventListener('canvascraft:request-diagnostics', onReq);
+  }, [requestDiagnosticsScan]);
+
+  // Cancel active resize if project, page, or active breakpoint changes mid-gesture
+  useEffect(() => {
+    const active = resizeSessionRef.current;
+    if (
+      active &&
+      (active.projectId !== project.id ||
+        active.pageId !== activePage.id ||
+        active.breakpointId !== activeBreakpointId)
+    ) {
+      resizeSessionRef.current = null;
+      setActiveResize(null);
+      setActiveGuides([]);
+      setInlinePreviewStyle(null);
+      actions.cancelTransaction();
+    }
+  }, [actions, activeBreakpointId, activePage.id, project.id]);
 
   useEffect(() => {
     if (compatibilityFallback || !runtimeReady) return;
@@ -772,7 +913,9 @@ export function CanvasFrameHost() {
         parentRect,
         siblingRects,
         capability,
-        device,
+        breakpointId: activeBreakpointIdRef.current,
+        projectId: projectIdRef.current,
+        pageId: activePageIdRef.current,
       };
       setActiveResize({
         blockId: selectedId,
@@ -782,11 +925,61 @@ export function CanvasFrameHost() {
         aspectLocked: event.shiftKey && capability.supportsAspectRatio,
       });
     },
-    [actions, activeBlocks, blockIndex, device, frameHeight, rectsById, selectedId, stageWidth]
+    [actions, activeBlocks, blockIndex, frameHeight, rectsById, selectedId, stageWidth]
+  );
+
+  const startViewportResize = useCallback(
+    (edge: 'left' | 'right' | 'bottom', event: React.PointerEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        /* Ignore synthetic pointer capture error */
+      }
+      viewportResizeRef.current = {
+        edge,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startWidth: viewportRef.current.viewportWidth,
+        startHeight: viewportRef.current.viewportHeight,
+      };
+      setViewportResizing({
+        width: viewportRef.current.viewportWidth,
+        height: viewportRef.current.viewportHeight,
+      });
+    },
+    []
   );
 
   useEffect(() => {
     const onPointerMove = (event: PointerEvent) => {
+      // Viewport resize gesture
+      if (viewportResizeRef.current) {
+        const clientX = event.clientX;
+        const clientY = event.clientY;
+        if (viewportResizeRafRef.current !== null) return;
+        viewportResizeRafRef.current = window.requestAnimationFrame(() => {
+          viewportResizeRafRef.current = null;
+          const vr = viewportResizeRef.current;
+          if (!vr) return;
+          const z = viewportRef.current.zoom || 1;
+          if (vr.edge === 'bottom') {
+            const dy = (clientY - vr.startClientY) / z;
+            const nextH = clampViewportHeight(vr.startHeight + dy);
+            setViewportResizing({ width: viewportRef.current.viewportWidth, height: nextH });
+            actions.setViewportDimensions(viewportRef.current.viewportWidth, nextH, { heightMode: 'fixed' });
+          } else {
+            const sign = vr.edge === 'right' ? 1 : -1;
+            const dx = ((clientX - vr.startClientX) * sign * 2) / z;
+            const nextW = clampViewportWidth(vr.startWidth + dx);
+            setViewportResizing({ width: nextW, height: viewportRef.current.viewportHeight });
+            actions.setViewportDimensions(nextW, undefined);
+          }
+        });
+        return;
+      }
+
       // Panning
       if (panStartRef.current) {
         const dx = event.clientX - panStartRef.current.clientX;
@@ -870,7 +1063,7 @@ export function CanvasFrameHost() {
         if (compatibilityFallback) {
           setInlinePreviewStyle({
             blockId: active.blockId,
-            device: active.device,
+            device: active.breakpointId,
             stylePatch: previewPatch as Record<string, string | number>,
           });
         } else {
@@ -878,7 +1071,7 @@ export function CanvasFrameHost() {
             type: 'PREVIEW_BLOCK_STYLE',
             projectId: projectIdRef.current,
             blockId: active.blockId,
-            device: active.device,
+            device: active.breakpointId,
             stylePatch: previewPatch as Record<string, string | number>,
           });
         }
@@ -886,6 +1079,15 @@ export function CanvasFrameHost() {
     };
 
     const onPointerUp = (event: PointerEvent) => {
+      if (viewportResizeRef.current) {
+        viewportResizeRef.current = null;
+        if (viewportResizeRafRef.current !== null) {
+          window.cancelAnimationFrame(viewportResizeRafRef.current);
+          viewportResizeRafRef.current = null;
+        }
+        setViewportResizing(null);
+      }
+
       if (panStartRef.current) {
         panStartRef.current = null;
         setIsPanning(false);
@@ -968,12 +1170,16 @@ export function CanvasFrameHost() {
             type: 'PREVIEW_BLOCK_STYLE',
             projectId: projectIdRef.current,
             blockId: session.blockId,
-            device: session.device,
+            device: session.breakpointId,
             stylePatch: null,
           });
         }
-        if (Object.keys(finalPatch).length > 0) {
-          actions.updateBlockStyles(session.blockId, finalPatch, session.device);
+        if (
+          Object.keys(finalPatch).length > 0 &&
+          session.projectId === projectIdRef.current &&
+          session.pageId === activePageIdRef.current
+        ) {
+          actions.updateBlockStyles(session.blockId, finalPatch, session.breakpointId);
         }
         actions.commitTransaction();
       }
@@ -1007,7 +1213,7 @@ export function CanvasFrameHost() {
     if (!activePatch) return activeBlocks;
     const target = findBlock(activeBlocks, activePatch.blockId);
     if (!target) return activeBlocks;
-    if (activePatch.device === 'desktop') {
+    if (isBaseBreakpointId(activePatch.device)) {
       return updateBlockInTree(activeBlocks, activePatch.blockId, {
         styles: { ...target.styles, ...activePatch.stylePatch },
       });
@@ -1066,7 +1272,7 @@ export function CanvasFrameHost() {
 
   const handActive = viewport.activeTool === 'hand' || spaceHeld;
   const scaledWidth = Math.round(stageLogicalWidth * viewport.zoom);
-  const scaledHeight = Math.round(Math.max(540, frameHeight) * viewport.zoom);
+  const scaledHeight = Math.round(stageLogicalHeight * viewport.zoom);
 
   // Unused helper reference preserved for pure delta scaling consistency
   void scaleDeltaByZoom;
@@ -1079,6 +1285,7 @@ export function CanvasFrameHost() {
       <CanvasToolbar
         viewport={viewport}
         device={device}
+        breakpoints={breakpoints}
         blockCount={activeBlocks.length}
         pageSlug={activePage.slug}
         variantLabel={activePage.abTest?.enabled ? `Variant ${activeVariant}` : undefined}
@@ -1098,6 +1305,17 @@ export function CanvasFrameHost() {
             setRuntimeError(null);
             setCompatibilityFallback(true);
           }
+        }}
+        onSetViewportDimensions={(w, h) => actions.setViewportDimensions(w, h)}
+        onSelectDevicePreset={actions.selectDevicePreset}
+        onToggleOrientation={actions.toggleViewportOrientation}
+        onSetHeightMode={actions.setViewportHeightMode}
+        onSelectBreakpointTarget={actions.selectBreakpointTarget}
+        onSetBreakpointEditingMode={actions.setBreakpointEditingMode}
+        onOpenBreakpointManager={() => setBreakpointManagerOpen(true)}
+        onRunViewportDiagnostics={() => {
+          requestDiagnosticsScan();
+          actions.setInspectorTab('tester');
         }}
         shortcutsOpen={shortcutsOpen}
         onOpenShortcutsChange={setShortcutsOpen}
@@ -1165,13 +1383,27 @@ export function CanvasFrameHost() {
         } ${isPanning ? 'cursor-grabbing' : handActive ? 'cursor-grab' : ''}`}
       >
         <div
-          className="mx-auto flex justify-center"
+          className="mx-auto flex flex-col items-center"
           style={{
-            minWidth: scaledWidth,
-            minHeight: scaledHeight,
+            minWidth: scaledWidth + 40,
+            minHeight: scaledHeight + 48,
             transform: `translate(${viewport.panX}px, ${viewport.panY}px)`,
           }}
         >
+          {viewport.showRuler && (
+            <div style={{ width: scaledWidth }} className="overflow-visible">
+              <ResponsiveRuler
+                viewportWidth={stageLogicalWidth}
+                zoom={viewport.zoom}
+                breakpoints={breakpoints}
+                activeBreakpointId={activeBreakpointId}
+                showBreakpointMarkers={viewport.showBreakpointMarkers}
+                onSelectBreakpoint={(bpId) => actions.selectBreakpointTarget(bpId, { moveViewport: true })}
+                onSelectWidth={(w) => actions.setViewportDimensions(w, undefined)}
+              />
+            </div>
+          )}
+
           <div
             ref={stageSlotRef}
             data-cc-stage-slot="true"
@@ -1182,14 +1414,14 @@ export function CanvasFrameHost() {
             <div
               style={{
                 width: stageLogicalWidth,
-                height: Math.max(540, frameHeight),
+                height: stageLogicalHeight,
                 transform: `scale(${viewport.zoom})`,
                 transformOrigin: 'top left',
               }}
               className="relative"
             >
               {compatibilityFallback ? (
-                <div className="min-h-full rounded-xl border border-line/70 bg-surface">
+                <div className="min-h-full rounded-xl ring-1 ring-line/70 bg-surface">
                   <CanvasSurface
                     project={project}
                     activePage={activePage}
@@ -1197,6 +1429,7 @@ export function CanvasFrameHost() {
                     activeVariant={activeVariant}
                     activeLang={activeLang}
                     device={device}
+                    breakpointId={activeBreakpointId}
                     selectedId={selectedId}
                     selectedIds={selectedIds}
                     showFrameMeta={false}
@@ -1238,7 +1471,7 @@ export function CanvasFrameHost() {
                   />
                 </div>
               ) : !frameSrc ? (
-                <div className="flex min-h-[540px] items-center justify-center rounded-xl border border-line/70 bg-surface text-[13px] text-subtle">
+                <div className="flex min-h-[540px] items-center justify-center rounded-xl ring-1 ring-line/70 bg-surface text-[13px] text-subtle">
                   Initializing isolated canvas viewport...
                 </div>
               ) : (
@@ -1252,15 +1485,62 @@ export function CanvasFrameHost() {
                       type: 'INITIALIZE_RUNTIME',
                       projectId: projectIdRef.current,
                       device,
+                      breakpointId: activeBreakpointIdRef.current,
+                      viewportWidth: stageLogicalWidth,
+                      viewportHeight: stageLogicalHeight,
+                      viewportHeightMode: viewport.viewportHeightMode,
                     })
                   }
-                  style={{ width: stageLogicalWidth, height: Math.max(540, frameHeight), minHeight: 540 }}
-                  className={`block rounded-xl border border-line/70 bg-transparent ${
-                    handActive || Boolean(activeResize) || Boolean(marqueeRect) ? 'pointer-events-none' : ''
+                  style={{ width: stageLogicalWidth, height: stageLogicalHeight }}
+                  className={`block rounded-xl ring-1 ring-line/70 bg-transparent ${
+                    handActive || Boolean(activeResize) || Boolean(marqueeRect) || Boolean(viewportResizing)
+                      ? 'pointer-events-none'
+                      : ''
                   }`}
                 />
               )}
             </div>
+
+            {/* Distinct Outer Viewport Resize Handles (never mutates block styles) */}
+            <button
+              type="button"
+              aria-label="Resize viewport left edge"
+              data-cc-viewport-handle="left"
+              title="Drag to preview arbitrary viewport width (Escape to cancel)"
+              onPointerDown={(e) => startViewportResize('left', e)}
+              className="absolute -left-3 top-1/2 z-20 flex h-14 w-2.5 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-line bg-surface shadow-sm hover:border-brand hover:bg-soft"
+            >
+              <span className="h-6 w-0.5 rounded-full bg-subtle" />
+            </button>
+            <button
+              type="button"
+              aria-label="Resize viewport right edge"
+              data-cc-viewport-handle="right"
+              title="Drag to preview arbitrary viewport width (Escape to cancel)"
+              onPointerDown={(e) => startViewportResize('right', e)}
+              className="absolute -right-3 top-1/2 z-20 flex h-14 w-2.5 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-line bg-surface shadow-sm hover:border-brand hover:bg-soft"
+            >
+              <span className="h-6 w-0.5 rounded-full bg-subtle" />
+            </button>
+            <button
+              type="button"
+              aria-label="Resize viewport bottom edge"
+              data-cc-viewport-handle="bottom"
+              title="Drag to set fixed viewport height (switches to Fixed H mode)"
+              onPointerDown={(e) => startViewportResize('bottom', e)}
+              className="absolute -bottom-3 left-1/2 z-20 flex h-2.5 w-14 -translate-x-1/2 cursor-ns-resize items-center justify-center rounded-full border border-line bg-surface shadow-sm hover:border-brand hover:bg-soft"
+            >
+              <span className="h-0.5 w-6 rounded-full bg-subtle" />
+            </button>
+
+            {viewportResizing && (
+              <div
+                data-cc-viewport-resize-badge="true"
+                className="pointer-events-none absolute -top-7 right-0 z-30 rounded bg-brand px-2 py-0.5 text-[11px] font-medium text-white shadow"
+              >
+                {viewportResizing.width} x {viewportResizing.height}px ({getBreakpointLabel(breakpoints, activeBreakpointId)})
+              </div>
+            )}
 
             {/* Unscaled crisp workspace overlay layer */}
             <CanvasOverlays
@@ -1403,7 +1683,7 @@ export function CanvasFrameHost() {
             const res = resolveClipboardStylesForTarget(contextMenuBlock.type, project);
             if (!res) return;
             actions.beginTransaction();
-            actions.updateBlockStyles(contextMenuBlock.id, res.patch, device);
+            actions.updateBlockStyles(contextMenuBlock.id, res.patch, activeBreakpointId);
             if (res.classNames?.length) actions.setBlockClassNames(contextMenuBlock.id, res.classNames);
             actions.commitTransaction();
           }}
@@ -1438,19 +1718,38 @@ export function CanvasFrameHost() {
             )
           }
           onToggleVisibility={() => {
-            const isHidden =
-              device === 'mobile'
-                ? Boolean(contextMenuBlock.hiddenOnMobile)
-                : device === 'tablet'
-                  ? Boolean(contextMenuBlock.hiddenOnTablet)
-                  : Boolean(contextMenuBlock.hiddenOnDesktop);
-            actions.setBlocksHiddenOnDevice([contextMenuBlock.id], device, !isHidden);
+            const isHidden = isBaseBreakpointId(activeBreakpointId)
+              ? Boolean(contextMenuBlock.hiddenOnDesktop)
+              : contextMenuBlock.responsiveVisibility?.[activeBreakpointId] === 'hidden' ||
+                (activeBreakpointId === 'tablet' && Boolean(contextMenuBlock.hiddenOnTablet)) ||
+                (activeBreakpointId === 'mobile' && Boolean(contextMenuBlock.hiddenOnMobile));
+            actions.setBlocksResponsiveVisibility(
+              [contextMenuBlock.id],
+              activeBreakpointId,
+              isHidden ? 'inherit' : 'hidden'
+            );
           }}
           onDelete={() =>
             selectedIds.length > 1
               ? actions.removeBlocks(selectedIds)
               : actions.removeBlock(contextMenuBlock.id)
           }
+        />
+      )}
+
+      {breakpointManagerOpen && (
+        <BreakpointManagerDialog
+          open={breakpointManagerOpen}
+          onOpenChange={setBreakpointManagerOpen}
+          project={project}
+          activeBreakpointId={activeBreakpointId}
+          onSelectBreakpoint={(bpId) => {
+            actions.selectBreakpointTarget(bpId, { moveViewport: true });
+          }}
+          onCreateBreakpoint={actions.createBreakpoint}
+          onUpdateBreakpoint={actions.updateBreakpoint}
+          onDuplicateBreakpoint={actions.duplicateBreakpoint}
+          onDeleteBreakpoint={actions.deleteBreakpoint}
         />
       )}
     </div>

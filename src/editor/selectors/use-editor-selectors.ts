@@ -21,6 +21,7 @@ import type {
   SiteTheme,
   ViewportHeightMode,
 } from '@/lib/editor-types';
+import type { ResponsiveDiagnosticsReport } from '@/editor/responsive/types/responsive-types';
 import { getProjectBreakpoints } from '@/editor/responsive/breakpoints/breakpoint-engine';
 import type {
   DesignTokenCategory,
@@ -87,6 +88,7 @@ export interface EditorActions {
   setActiveStyleClassId: (classId: string | null) => void;
   setLiveStylePreview: (preview: LiveStylePreview | null) => void;
   setSelectedBlockRect: (rect: { width: number; height: number } | null) => void;
+  setResponsiveDiagnostics: (report: ResponsiveDiagnosticsReport | null) => void;
   removeBlock: (id: string) => MutationFeedback;
   removeBlocks: (ids: string[]) => MutationFeedback;
   duplicateBlock: (id: string) => MutationFeedback & { copyId?: string | null };
@@ -342,6 +344,7 @@ export function buildStableEditorActions(
     setActiveStyleClassId: store.setActiveStyleClassId,
     setLiveStylePreview: store.setLiveStylePreview,
     setSelectedBlockRect: store.setSelectedBlockRect,
+    setResponsiveDiagnostics: store.setResponsiveDiagnostics,
     removeBlock: store.removeBlock,
     removeBlocks: store.removeBlocks,
     duplicateBlock: store.duplicateBlock,
@@ -433,6 +436,10 @@ export function useBreakpointEditingMode(): BreakpointEditingMode {
 export function useProjectBreakpoints(): ResponsiveBreakpoint[] {
   const project = useProjectState();
   return useMemo(() => getProjectBreakpoints(project), [project]);
+}
+
+export function useResponsiveDiagnostics(): ResponsiveDiagnosticsReport | null {
+  return useEditorSelector((s) => s.ui.responsiveDiagnostics);
 }
 
 export function useOperationalStatus() {
