@@ -72,7 +72,8 @@ function collectNodeRuntimeRequirements(
  */
 export function buildExportDocument(
   snapshot: ExportSnapshot,
-  config: ExportConfig
+  config: ExportConfig,
+  opts: { legacyFlatSlugAlias?: boolean } = {}
 ): BuildExportDocumentResult {
   const project = snapshot.project;
   const diagnostics: ExportDiagnostic[] = [...snapshot.warnings];
@@ -80,7 +81,7 @@ export function buildExportDocument(
   let effectiveConfig = config;
 
   // First pass route resolution to inspect included pages and optional dependency closure
-  let routeRes = resolveExportRoutes(project, effectiveConfig);
+  let routeRes = resolveExportRoutes(project, effectiveConfig, opts);
   diagnostics.push(...routeRes.diagnostics);
 
   if (!effectiveConfig.includeAllPages && effectiveConfig.excludedLinkPolicy === 'include_linked') {

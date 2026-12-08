@@ -202,4 +202,36 @@ Phase 06 upgrades CanvasCraft's dashboard, project lifecycle, page hierarchy, fu
 4. **Extending Portable Project Packages**: Update `PortablePackageManifest` and `isSafeArchiveEntryPath` allowlists in `src/features/portability/package-codec.ts`, include SHA-256 checksums in `checksums.json`, and validate extracted entries before committing to storage.
 5. **Implementing a Compatible Storage Migration**: Increment `DB_VERSION` in `src/lib/storage/idb.ts` and add non-destructive store/index creation inside `applySchemaUpgrade` (`if (!db.objectStoreNames.contains(...))`) without deleting or truncating existing user records.
 
+## Phase 07 — Professional Code Export Engine
+
+Phase 07 introduces a unified, non-destructive website export compiler (`src/editor/export/`) that converts `SiteProject` v2 websites into standalone deployable Pure HTML/CSS/JS bundles and independent Next.js 15 App Router + React 18 + TypeScript projects without mutating the editor project or depending on CanvasCraft at runtime.
+
+### Phase 07 Architecture Layers
+
+1. **Snapshot, Normalization & Route Resolution (`src/editor/export/core/`, `src/editor/export/normalization/`)**
+   - `createImmutableExportSnapshot`: Captures deep-frozen read-only snapshots of `draft`, `published`, or historical `SiteVersion` records validated via `normalizeProject`, emitting deterministic revision signatures (`rev-...`).
+   - `resolveExportRoutes` & `normalizeRouteSegments`: Resolves page hierarchies, clean folder routes (`/about/index.html`, `/services/design/index.html`, `src/app/services/design/page.tsx`) or flat `.html` routes, homepage mapping (`/`), localized routes with RTL/hreflang awareness, CMS detail pages, collision disambiguation, reserved-segment avoidance, and Windows-reserved basename guards.
+   - `expandPageTreeForExport`: Deterministically expands reusable `ComponentInstance` nodes, variants, property bindings, slot content, global components (`header`, `footer`, `announcement`, `section`), and cycle/node limits (`MAX_EXPORT_EXPANDED_NODES = 15000`).
+   - `buildExportDocument`: Projects `ExportSnapshot` onto a public-only `ExportDocument` allowlist (excluding private workflow actions, credentials, team metadata, deleted pages, payment keys, and internal editor snapshots), computes dependency closure when `excludedLinkPolicy === 'include_linked'`, and collects only required runtime modules.
+
+2. **Canonical Adapter Registry & Target Exporters (`src/editor/export/adapters/`, `src/editor/export/targets/`)**
+   - `adapter-registry.ts`: Explicit metadata coverage across all **115** registered `BlockType` entries tracking static markup/interaction, Next.js markup/interaction, child containers, assets, required runtime modules, and backend boundaries.
+   - `static-block-exporters.ts` & `static-target.ts`: Semantic escaped HTML5 rendering for all 115 blocks, custom ARIA listbox controls (no native `<select>`), inline SVG icons, `<picture><source>` + `srcset`/`sizes`, minimal CSS stylesheet (`compileExportStylesheet`), modular plain-JS runtime (`generateStaticRuntimeJs`), `sitemap.xml` (when valid `baseUrl` is configured), `robots.txt`, and `_redirects`.
+   - `nextjs-block-exporters.ts`, `nextjs-runtime-components.ts` & `nextjs-target.ts`: Genuine Server JSX and modular `'use client'` Client Components for all 115 blocks, App Router pages with `Metadata`, `RootLayout`, `globals.css`, `package.json`, `tsconfig.json`, `next.config.mjs` (redirects, basePath, optional `output: 'export'`), and Tailwind v3 config.
+
+3. **Asset Collector, Binary Packager, Preflight & Virtual Output Guard (`src/editor/export/assets/`, `src/editor/export/packaging/`)**
+   - `collectExportAssetDependencies` & `packageExportAssets`: Resolves local `cc-asset://<id>` binary records from IndexedDB `assetBlobs`, decodes/validates legacy `data:` URLs (with SVG sanitization), packages downscale responsive variants and local WOFF2/WOFF font files into `@font-face`, deduplicates binary files by SHA-256 content digest, flags missing assets, and rewrites HTML/JSX/CSS references safely.
+   - `runExportPreflight` & `validateOutputFileTree`: Validates unknown adapters, missing assets, invalid breakpoints/tokens/styles, redirect chains, public `baseUrl`, leaked internal `cc-asset://` or `blob:` URIs, Windows reserved names, case-insensitive path collisions, and path traversal before ZIP compression (`packageExportFilesAsZip`, capped at 100 MB).
+   - `ExportDialog` & `CodePreview` (`src/editor/export/ui/`): Lazy-loaded from `EditorHeader` (`next/dynamic`) with target selection, snapshot source picker, selected-page scope, preflight diagnostics, 11-stage progress with cancellation (`AbortController`), virtual code preview, and clear separation between deployable code exports and editable `.canvascraft.zip` / `.json` backups.
+
+### Phase 07 Developer Guides
+
+1. **Registering & Updating a Block Export Adapter**: Add explicit metadata in `ADAPTER_SPEC_MAP` (`src/editor/export/adapters/adapter-registry.ts`), add semantic HTML rendering in `src/editor/export/adapters/html/static-block-exporters.ts` + runtime hook in `src/editor/export/runtime/static-runtime.ts` if interactive, add genuine JSX or `'use client'` component mapping in `src/editor/export/adapters/nextjs/nextjs-block-exporters.ts`, and update `capabilities.export` in `src/editor/registry/`.
+2. **Adding a New Target Exporter**: Create a target generator under `src/editor/export/targets/<target>/` consuming `ExportDocument`, `PackagedAssetsResult`, and `compileExportStylesheet`, register target file requirements in `validateOutputFileTree`, and wire it into `compileWebsiteExport` in `src/editor/export/core/export-compiler.ts`.
+3. **Extending Export Asset & Font Packaging**: Add dependency scanning in `collectExportAssetDependencies` (`src/editor/export/assets/asset-collector.ts`), binary decoding/naming in `packageExportAssets` (`src/editor/export/assets/asset-packager.ts`), and path rewriting inside `rewriteDocumentAssets` and `rewriteMirrorBlocksForStylesheet`.
+4. **Adding Interactive Behavior to Static & Next.js Exports**: Register a module name in `requiredRuntimeModules` (`adapter-registry.ts`), implement an idempotent modular initializer under `RUNTIME_MODULE_SCRIPTS` in `src/editor/export/runtime/static-runtime.ts`, and create a matching `'use client'` React component in `src/editor/export/targets/nextjs/nextjs-runtime-components.ts`.
+5. **Adding a Preflight Check**: Append typed `ExportDiagnostic` checks (`PREFLIGHT_*`) in `runExportPreflight` (`src/editor/export/core/export-preflight.ts`) with severity (`error` | `warning` | `info`), affected page/block/asset context, and a clear `recommendedAction`.
+6. **Testing Export Parity & Running Independent Build Verification**: Add block/template/security/packaging assertions in `tests/phase07-export-engine.test.ts`, serve generated static ZIP bundles over HTTP with headless Chrome verification, and extract generated Next.js projects to verify independent `npm install`, `npm run typecheck`, `npm run build`, and `npm run start`.
+
+
 

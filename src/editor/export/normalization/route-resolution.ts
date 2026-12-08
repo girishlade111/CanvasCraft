@@ -133,7 +133,8 @@ function makeCanonicalPath(
  */
 export function resolveExportRoutes(
   project: SiteProject,
-  config: ExportConfig
+  config: ExportConfig,
+  opts: { legacyFlatSlugAlias?: boolean } = {}
 ): RouteResolutionResult {
   const diagnostics: ExportDiagnostic[] = [];
   const homepage = getProjectHomepage(project);
@@ -235,8 +236,9 @@ export function resolveExportRoutes(
     let suffix = 2;
     let collided = false;
     while (suffix < 500) {
-      const staticPath = makeStaticFilePath(candidateSegs, isHome, langPrefix, config.staticRouteStrategy);
-      const nextPath = makeNextJsFilePath(candidateSegs, isHome, langPrefix);
+      const useRootAlias = opts.legacyFlatSlugAlias ? (isHome && candidateSegs[0] === 'index') : isHome;
+      const staticPath = makeStaticFilePath(candidateSegs, useRootAlias, langPrefix, config.staticRouteStrategy);
+      const nextPath = makeNextJsFilePath(candidateSegs, useRootAlias, langPrefix);
       const canonical = makeCanonicalPath(candidateSegs, isHome, langPrefix);
 
       const conflict =
@@ -305,6 +307,10 @@ export function resolveExportRoutes(
   for (const page of includedPages) {
     const isHome = page.id === homepageId;
     const normSegs = normalizeRouteSegments(page.slug, 'page');
+    const resolvedSegments =
+      opts.legacyFlatSlugAlias && (normSegs.hasUnsafeInput || config.staticRouteStrategy === 'flat')
+        ? [safeSlug(page.slug, 'page')]
+        : normSegs.segments;
     if (normSegs.hasUnsafeInput) {
       diagnostics.push({
         code: 'ROUTE_UNSAFE_SLUG_SANITIZED',
@@ -318,7 +324,7 @@ export function resolveExportRoutes(
 
     for (const lang of enabledLangs) {
       const route = claimRoutePaths(
-        normSegs.segments,
+        resolvedSegments,
         isHome,
         lang,
         page,

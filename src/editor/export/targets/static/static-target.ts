@@ -323,6 +323,9 @@ ${files.has(jsFilePath) ? `<script src="${escHtml(relJsHref)}" defer></script>` 
 
     const finalHtml = config.codeMode === 'optimized' ? minifyHtmlSafely(rawHtml) : rawHtml;
     putText(route.staticFilePath, finalHtml, 'text/html;charset=utf-8', rawHtml.length);
+    if (legacyLayout && route.isHomepage && route.isDefaultLang && route.staticFilePath !== 'index.html' && !files.has('index.html')) {
+      putText('index.html', finalHtml, 'text/html;charset=utf-8', rawHtml.length);
+    }
   }
 
   // 6. Render CMS blog post detail pages

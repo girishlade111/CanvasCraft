@@ -1,6 +1,7 @@
 "use client";
 
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ChevronDown,
@@ -30,12 +31,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { EditorContext } from '@/contexts/editor-context';
-import { generateSite } from '@/lib/editor-export';
-import { generateNextJsProject } from '@/lib/nextjs-export';
 import type { PreviewDevice, TeamRole } from '@/lib/editor-types';
+import type { ExportTarget } from '@/editor/export/core/export-types';
 import { useToast } from '@/hooks/use-toast';
-import { resolveProjectAssetsForPortableExport } from '@/features/assets/asset-resolver';
-import { exportPortableProjectPackage } from '@/features/portability/package-codec';
+
+const ExportDialog = dynamic(() => import('@/editor/export/ui/export-dialog'), {
+  ssr: false,
+});
 
 const devices: { id: PreviewDevice; label: string; icon: typeof Monitor }[] = [
   { id: 'desktop', label: 'Desktop', icon: Monitor },
@@ -48,6 +50,8 @@ const roles: TeamRole[] = ['admin', 'editor', 'designer', 'client'];
 export default function EditorHeader() {
   const context = useContext(EditorContext);
   const { toast } = useToast();
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportInitialTarget, setExportInitialTarget] = useState<ExportTarget>('staticHtml');
 
   if (!context) return null;
   const {
@@ -73,28 +77,54 @@ export default function EditorHeader() {
     peers,
   } = context;
 
-  const downloadZip = async (files: Record<string, string>, suffix: string) => {
-    const JSZip = (await import('jszip')).default;
-    const zip = new JSZip();
-    Object.entries(files).forEach(([name, content]) => zip.file(name, content));
-    const blob = await zip.generateAsync({ type: 'blob' });
+  const downloadBlob = (blob: Blob, fileName: string) => {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'site'}-${suffix}.zip`;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
     anchor.click();
-    URL.revokeObjectURL(url);
-    toast({ title: 'Export ready', description: `${Object.keys(files).length} files packaged in ZIP.` });
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const quickCompileAndDownload = async (target: ExportTarget) => {
+    const [{ compileWebsiteExport }, { storage }] = await Promise.all([
+      import('@/editor/export/core/export-compiler'),
+      import('@/lib/storage/idb'),
+    ]);
+    const mediaAssets = await storage.listMedia().catch(() => []);
+    const res = await compileWebsiteExport(project, { target }, { loaders: { mediaAssets }, generateZip: true });
+    if (!res.ok || !res.zipBlob || !res.zipFileName) {
+      toast({ variant: 'destructive', title: 'Export failed', description: res.error || 'Open Export Studio to inspect preflight diagnostics.' });
+      setExportInitialTarget(target);
+      setExportDialogOpen(true);
+      return;
+    }
+    downloadBlob(res.zipBlob, res.zipFileName);
+    toast({
+      title: 'Export ready',
+      description: `${res.metrics.fileCount} files packaged in ${res.zipFileName}.`,
+    });
+  };
+
+  const downloadPortableBackup = async () => {
+    const { exportPortableProjectPackage } = await import('@/features/portability/package-codec');
+    const res = await exportPortableProjectPackage(project, { mode: 'backup' });
+    if (!res.ok || !res.blob) {
+      toast({ variant: 'destructive', title: 'Backup failed', description: res.error });
+      return;
+    }
+    downloadBlob(res.blob, res.fileName || 'project.canvascraft.zip');
+    toast({
+      title: 'Portable package ready',
+      description: `${res.manifest?.includedAssets.length || 0} asset(s), ${res.manifest?.includedVersionIds.length || 0} version(s).`,
+    });
   };
 
   const downloadProjectJson = () => {
     const blob = new Blob([context.exportProject()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${project.subdomain || 'site'}.canvascraft.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `${project.subdomain || 'site'}.canvascraft.json`);
   };
 
   return (
@@ -268,48 +298,39 @@ export default function EditorHeader() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
-              onSelect={async () => {
-                const resolved = await resolveProjectAssetsForPortableExport(project);
-                await downloadZip(generateSite(resolved.project), 'static-html');
+              onSelect={() => {
+                setExportInitialTarget('staticHtml');
+                setExportDialogOpen(true);
               }}
             >
+              <Code className="mr-2 h-4 w-4" /> Export Website Studio...
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void quickCompileAndDownload('staticHtml')}>
               <Download className="mr-2 h-4 w-4" /> Static HTML / CSS / JS (.zip)
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={async () => {
-                const resolved = await resolveProjectAssetsForPortableExport(project);
-                await downloadZip(generateNextJsProject(resolved.project), 'nextjs-react');
-              }}
-            >
-              <Download className="mr-2 h-4 w-4" /> Next.js + Tailwind React (.zip)
+            <DropdownMenuItem onSelect={() => void quickCompileAndDownload('nextJs')}>
+              <Download className="mr-2 h-4 w-4" /> Next.js + TypeScript (.zip)
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={async () => {
-                const res = await exportPortableProjectPackage(project, { mode: 'backup' });
-                if (!res.ok || !res.blob) {
-                  toast({ variant: 'destructive', title: 'Export failed', description: res.error });
-                  return;
-                }
-                const url = URL.createObjectURL(res.blob);
-                const anchor = document.createElement('a');
-                anchor.href = url;
-                anchor.download = res.fileName || 'project.canvascraft.zip';
-                anchor.click();
-                URL.revokeObjectURL(url);
-                toast({
-                  title: 'Portable package ready',
-                  description: `${res.manifest?.includedAssets.length || 0} asset(s), ${res.manifest?.includedVersionIds.length || 0} version(s).`,
-                });
-              }}
-            >
-              <Download className="mr-2 h-4 w-4" /> Portable Package (.canvascraft.zip)
+            <DropdownMenuItem onSelect={() => void downloadPortableBackup()}>
+              <Download className="mr-2 h-4 w-4" /> Portable Backup (.canvascraft.zip)
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={downloadProjectJson}>
-              <Download className="mr-2 h-4 w-4" /> Project JSON
+              <Download className="mr-2 h-4 w-4" /> Editable Project JSON
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {exportDialogOpen && (
+          <ExportDialog
+            open={exportDialogOpen}
+            onOpenChange={setExportDialogOpen}
+            project={project}
+            initialTarget={exportInitialTarget}
+            onDownloadPortableBackup={downloadPortableBackup}
+            onDownloadProjectJson={downloadProjectJson}
+          />
+        )}
 
         <Button size="sm" onClick={publishSite} title="Save a local published snapshot in browser IndexedDB" className="h-8 gap-1 bg-brand px-2.5 text-[12px] text-white">
           <Rocket className="h-3.5 w-3.5" /> Publish

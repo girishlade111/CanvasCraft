@@ -490,7 +490,7 @@ export function compileStaticSiteLegacy(currentProject: SiteProject): Record<str
   if (!snapRes.ok || !snapRes.snapshot) {
     throw new Error(snapRes.error || 'Failed to capture export snapshot.');
   }
-  const built = buildExportDocument(snapRes.snapshot, config);
+  const built = buildExportDocument(snapRes.snapshot, config, { legacyFlatSlugAlias: true });
   const emptyPackaged = createEmptyPackagedAssets();
   const projectForCss = createThemeFallbackProject(snapRes.snapshot.project, built.document);
   const targetOut = generateStaticTargetFiles(
@@ -530,7 +530,7 @@ export function compileNextJsSiteLegacy(currentProject: SiteProject): Record<str
   if (!snapRes.ok || !snapRes.snapshot) {
     throw new Error(snapRes.error || 'Failed to capture export snapshot.');
   }
-  const built = buildExportDocument(snapRes.snapshot, config);
+  const built = buildExportDocument(snapRes.snapshot, config, { legacyFlatSlugAlias: true });
   const emptyPackaged = createEmptyPackagedAssets();
   const projectForCss = createThemeFallbackProject(snapRes.snapshot.project, built.document);
   const targetOut = generateNextJsTargetFiles(

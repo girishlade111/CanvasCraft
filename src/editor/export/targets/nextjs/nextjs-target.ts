@@ -352,6 +352,9 @@ export default function Page() {
 }
 `;
     putText(route.nextjsFilePath, pageCode, 'text/typescript;charset=utf-8');
+    if (route.isHomepage && route.isDefaultLang && route.nextjsFilePath !== 'src/app/page.tsx' && !files.has('src/app/page.tsx')) {
+      putText('src/app/page.tsx', pageCode, 'text/typescript;charset=utf-8');
+    }
   }
 
   // 6. CMS blog detail routes
