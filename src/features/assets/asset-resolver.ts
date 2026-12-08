@@ -87,7 +87,10 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
  * browser-local `blob:` URLs or IndexedDB lookups.
  */
 export async function resolveProjectAssetsForPortableExport(
-  project: SiteProject
+  project: SiteProject,
+  opts: {
+    cloudAssetLoader?: (assetId: string) => Promise<{ bytes: Uint8Array; mimeType?: string } | null>;
+  } = {}
 ): Promise<{ project: SiteProject; unresolvedAssetIds: string[] }> {
   const mediaList = await storage.listMedia();
   const mediaMap = new Map(mediaList.map((m) => [m.id, m]));
@@ -103,15 +106,11 @@ export async function resolveProjectAssetsForPortableExport(
     if (resolvedDataMap.has(assetId)) return resolvedDataMap.get(assetId)!;
 
     const asset = mediaMap.get(assetId);
-    if (!asset) {
-      unresolved.add(assetId);
-      return val;
-    }
-    if (asset.dataUrl && asset.dataUrl.startsWith('data:')) {
+    if (asset?.dataUrl && asset.dataUrl.startsWith('data:')) {
       resolvedDataMap.set(assetId, asset.dataUrl);
       return asset.dataUrl;
     }
-    if (asset.blobRef) {
+    if (asset?.blobRef) {
       let blobRec = blobCache.get(asset.blobRef);
       if (blobRec === undefined) {
         blobRec = await storage.getAssetBlob(asset.blobRef);
@@ -119,6 +118,16 @@ export async function resolveProjectAssetsForPortableExport(
       }
       if (blobRec?.blob) {
         const dUrl = await blobToDataUrl(blobRec.blob);
+        resolvedDataMap.set(assetId, dUrl);
+        return dUrl;
+      }
+    }
+    if (opts.cloudAssetLoader) {
+      const cloudRes = await opts.cloudAssetLoader(assetId).catch(() => null);
+      if (cloudRes?.bytes) {
+        const copy = new Uint8Array(cloudRes.bytes.byteLength);
+        copy.set(cloudRes.bytes);
+        const dUrl = await blobToDataUrl(new Blob([copy.buffer], { type: cloudRes.mimeType || 'application/octet-stream' }));
         resolvedDataMap.set(assetId, dUrl);
         return dUrl;
       }

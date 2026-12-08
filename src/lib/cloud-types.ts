@@ -152,6 +152,8 @@ export interface CloudVersionRecord {
 }
 
 export interface PendingSyncOperation {
+  id?: string;
+  siteId?: string;
   operationId: string;
   accountId: string;
   workspaceId: string;

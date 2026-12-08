@@ -18,9 +18,10 @@ import type {
   SiteVersion,
   WorkflowLog,
 } from '@/lib/editor-types';
+import type { PendingSyncOperation } from '@/lib/cloud-types';
 
 export const DB_NAME = 'canvascraft_db_v2';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export const STORES = {
   sites: 'sites',
@@ -42,6 +43,8 @@ export const STORES = {
   assetBlobs: 'assetBlobs',
   customTemplates: 'customTemplates',
   recoveryRecords: 'recoveryRecords',
+  // Phase 08 v3 store (non-destructive addition)
+  cloudSyncQueue: 'cloudSyncQueue',
 } as const;
 
 export type StoreName = (typeof STORES)[keyof typeof STORES];
@@ -75,6 +78,7 @@ const SITE_SCOPED_STORES: StoreName[] = [
   STORES.members,
   STORES.workflowLogs,
   STORES.recoveryRecords,
+  STORES.cloudSyncQueue,
 ];
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -181,6 +185,14 @@ export function applySchemaUpgrade(db: IDBDatabase, tx?: IDBTransaction | null):
   ensureStore(STORES.recoveryRecords, [
     { name: 'siteId', keyPath: 'siteId' },
     { name: 'createdAt', keyPath: 'createdAt' },
+  ]);
+
+  // Phase 08 v3 offline sync queue store
+  ensureStore(STORES.cloudSyncQueue, [
+    { name: 'siteId', keyPath: 'siteId' },
+    { name: 'accountId', keyPath: 'accountId' },
+    { name: 'projectId', keyPath: 'projectId' },
+    { name: 'status', keyPath: 'status' },
   ]);
 }
 
@@ -745,4 +757,13 @@ export const storage = {
   listPlugins: () => idbGetAll<PluginDefinition>(STORES.plugins),
   savePlugin: (plugin: PluginDefinition) => idbPut<PluginDefinition>(STORES.plugins, plugin),
   deletePlugin: (id: string) => idbDelete(STORES.plugins, id),
+
+  listCloudSyncOps: () => idbGetAll<PendingSyncOperation>(STORES.cloudSyncQueue),
+  saveCloudSyncOp: (op: PendingSyncOperation) =>
+    idbPut<PendingSyncOperation>(STORES.cloudSyncQueue, {
+      ...op,
+      id: op.operationId,
+      siteId: op.projectId,
+    }),
+  deleteCloudSyncOp: (operationId: string) => idbDelete(STORES.cloudSyncQueue, operationId),
 };
