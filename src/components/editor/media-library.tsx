@@ -5,8 +5,16 @@ import { FlipHorizontal, RotateCw, Sliders, Trash2, Upload, X } from 'lucide-rea
 import { EditorContext } from '@/contexts/editor-context';
 import { storage } from '@/lib/storage/idb';
 import { uid } from '@/lib/editor-data';
+import { sanitizeFileName } from '@/lib/sanitize';
 import type { MediaAsset } from '@/lib/editor-types';
 import { Button } from '@/components/ui/button';
+
+/**
+ * Upload guardrails. SVG is intentionally excluded: an uploaded SVG can carry
+ * script when served as a document, and the library only needs raster images.
+ */
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export function MediaLibraryModal() {
   const context = useContext(EditorContext);
@@ -20,6 +28,7 @@ export function MediaLibraryModal() {
   const [rotation, setRotation] = useState(0);
   const [flipX, setFlipX] = useState(false);
   const [cropAspect, setCropAspect] = useState<'original' | '16:9' | '4:3' | '1:1'>('original');
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -71,16 +80,33 @@ export function MediaLibraryModal() {
   const handleUpload = async (files: FileList | null) => {
     if (!files) return;
     for (const file of Array.from(files)) {
-      const dataUrl = await new Promise<string>((resolve) => {
+      if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+        setUploadError(`"${sanitizeFileName(file.name)}" is not a supported image type (PNG, JPEG, WebP, GIF, AVIF).`);
+        continue;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setUploadError(`"${sanitizeFileName(file.name)}" is larger than the 10 MB limit.`);
+        continue;
+      }
+      if (file.size === 0) {
+        setUploadError(`"${sanitizeFileName(file.name)}" is empty.`);
+        continue;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(reader.error || new Error('read failed'));
         reader.readAsDataURL(file);
-      });
+      }).catch(() => '');
+      if (!dataUrl.startsWith('data:image/')) {
+        setUploadError(`Could not read "${sanitizeFileName(file.name)}".`);
+        continue;
+      }
       const asset: MediaAsset = {
         id: uid('med'),
-        name: file.name,
+        name: sanitizeFileName(file.name),
         folder: folder === 'All' ? 'Uploads' : folder,
-        mimeType: file.type || 'image/png',
+        mimeType: file.type,
         width: 800,
         height: 600,
         sizeBytes: file.size,
@@ -131,7 +157,7 @@ export function MediaLibraryModal() {
                 <input
                   ref={fileRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
                   multiple
                   className="hidden"
                   onChange={(e) => handleUpload(e.target.files)}
@@ -151,6 +177,15 @@ export function MediaLibraryModal() {
             </button>
           </div>
         </div>
+
+        {uploadError && (
+          <div role="alert" className="flex items-start justify-between gap-3 border-b border-rule bg-amber-50 px-4 py-2 text-[12px] text-amber-900">
+            <span>{uploadError}</span>
+            <button type="button" onClick={() => setUploadError(null)} className="shrink-0 font-medium underline">
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {editing ? (
           <div className="grid flex-1 gap-4 overflow-auto p-4 md:grid-cols-[1fr_260px]">

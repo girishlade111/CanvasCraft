@@ -38,6 +38,24 @@ const LEGACY_STORAGE_KEY = 'canvascraft:project:v1';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
+/**
+ * Last write failure, surfaced instead of swallowed. IndexedDB quota errors
+ * and localStorage quota errors are the realistic failure modes here; the
+ * editor autosave reads this after each write to flip the save indicator.
+ */
+let lastWriteError: string | null = null;
+
+function describeError(error: unknown): string {
+  if (error instanceof DOMException) {
+    if (error.name === 'QuotaExceededError' || error.code === 22) {
+      return 'Storage is full. Delete media or old versions to free space.';
+    }
+    return `${error.name}: ${error.message}`;
+  }
+  if (error instanceof Error) return error.message;
+  return 'Unknown storage error.';
+}
+
 function openDb(): Promise<IDBDatabase> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.reject(new Error('IndexedDB unavailable'));
@@ -126,10 +144,14 @@ async function idbPut<T extends { id: string }>(storeName: StoreName, record: T)
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-  } catch {
+    lastWriteError = null;
+  } catch (error) {
+    // IndexedDB unavailable or write failed: fall back to localStorage.
     const all = lsGetAll<T>(storeName);
     const next = [...all.filter((item) => item.id !== record.id), record];
-    lsSetAll(storeName, next);
+    if (!lsSetAll(storeName, next)) {
+      lastWriteError = describeError(error);
+    }
   }
 }
 
@@ -158,12 +180,14 @@ function lsGetAll<T>(storeName: string): T[] {
   }
 }
 
-function lsSetAll<T>(storeName: string, data: T[]): void {
-  if (typeof window === 'undefined') return;
+function lsSetAll<T>(storeName: string, data: T[]): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(`cc_idb_fallback:${storeName}`, JSON.stringify(data));
-  } catch {
-    // Storage quota exceeded
+    return true;
+  } catch (error) {
+    lastWriteError = describeError(error);
+    return false;
   }
 }
 
@@ -192,6 +216,15 @@ export const storage = {
     } catch {
       return null;
     }
+  },
+  /** Read and clear the last write failure. */
+  consumeWriteError(): string | null {
+    const error = lastWriteError;
+    lastWriteError = null;
+    return error;
+  },
+  peekWriteError(): string | null {
+    return lastWriteError;
   },
 
   listSites: () => idbGetAll<SiteProject>(STORES.sites),

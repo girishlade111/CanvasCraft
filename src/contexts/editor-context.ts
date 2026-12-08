@@ -43,7 +43,8 @@ export interface EditorContextType {
   openMediaLibrary: (onSelect?: (url: string) => void) => void;
   closeMediaLibrary: () => void;
   selectMediaUrl: (url: string) => void;
-  saveState: 'saved' | 'saving';
+  saveState: 'saved' | 'saving' | 'unsaved' | 'error';
+  saveError: string | null;
   versions: SiteVersion[];
   saveVersion: (label?: string) => Promise<void>;
   restoreVersion: (versionId: string) => void;

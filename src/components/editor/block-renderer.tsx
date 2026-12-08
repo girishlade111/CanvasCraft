@@ -20,6 +20,8 @@ import { uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
 import { runWorkflowsForTrigger } from '@/lib/workflow-engine';
 import { applyLanguageToBlock } from '@/lib/translator';
+import { sanitizeHtml, sanitizeSvg, sanitizeUrl } from '@/lib/sanitize';
+import { hashPassword, needsRehash, verifyPassword } from '@/lib/member-auth';
 
 function videoEmbed(url: string): string | null {
   try {
@@ -52,7 +54,7 @@ function SmartLink({
 }) {
   return (
     <a
-      href={item.url || '#'}
+      href={sanitizeUrl(item.url || '#')}
       className={className}
       style={style}
       onClick={(event) => {
@@ -116,6 +118,8 @@ export interface BlockRendererProps {
   device?: PreviewDevice;
   lang?: string;
   mode?: 'editor' | 'site';
+  /** Preview mode: run interactions but never persist or trigger workflows. */
+  sandbox?: boolean;
   selectedId?: string | null;
   onSelectBlock?: (id: string) => void;
   onUpdateBlock?: (id: string, patch: Partial<EditorComponent>) => void;
@@ -136,6 +140,7 @@ export default function BlockRenderer({
   device = 'desktop',
   lang = 'en',
   mode = 'site',
+  sandbox = false,
   selectedId,
   onSelectBlock,
   onUpdateBlock,
@@ -347,7 +352,7 @@ export default function BlockRenderer({
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              {theme.logoSvg && <span dangerouslySetInnerHTML={{ __html: theme.logoSvg }} />}
+              {theme.logoSvg && <span dangerouslySetInnerHTML={{ __html: sanitizeSvg(theme.logoSvg) }} />}
               <EditableText tag="strong" value={p.brand || ''} editable={editable} onCommit={editProp('brand')} style={{ fontSize: 16, letterSpacing: '-0.02em' }} />
             </div>
             <nav style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -594,7 +599,7 @@ export default function BlockRenderer({
       case 'RichText':
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
-            <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: String(p.html || '') }} />
+            <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: sanitizeHtml(p.html) }} />
           </div>
         );
 
@@ -602,7 +607,7 @@ export default function BlockRenderer({
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
             <a
-              href={p.url || '#'}
+              href={sanitizeUrl(p.url || '#')}
               onClick={(event) => {
                 onTrackEvent?.('click', p.label || 'Button');
                 if (onNavigate && !String(p.url).startsWith('http')) {
@@ -898,18 +903,20 @@ export default function BlockRenderer({
             return;
           }
           if (project) {
-            await storage.saveSubmission({
-              id: uid('subm'),
-              siteId: project.id,
-              formId: block.id,
-              formTitle: p.title || 'Contact Form',
-              data: formValues,
-              alertEmail: p.recipient || undefined,
-              alertSentSimulated: Boolean(p.recipient),
-              createdAt: Date.now(),
-            });
-            await runWorkflowsForTrigger(project, 'form_submit', formValues);
-            onTrackEvent?.('conversion', `Form: ${p.title}`);
+            if (!sandbox) {
+              await storage.saveSubmission({
+                id: uid('subm'),
+                siteId: project.id,
+                formId: block.id,
+                formTitle: p.title || 'Contact Form',
+                data: formValues,
+                alertEmail: p.recipient || undefined,
+                alertSentSimulated: Boolean(p.recipient),
+                createdAt: Date.now(),
+              });
+              await runWorkflowsForTrigger(project, 'form_submit', formValues);
+              onTrackEvent?.('conversion', `Form: ${p.title}`);
+            }
           }
           setSent(true);
           setFormValues({});
@@ -1001,15 +1008,17 @@ export default function BlockRenderer({
                   if (editable || !project) return;
                   const email = String(formValues.newsletterEmail || '').trim();
                   if (!email) return;
-                  await storage.saveSubscriber({
-                    id: uid('sub'),
-                    siteId: project.id,
-                    email,
-                    source: 'newsletter-block',
-                    createdAt: Date.now(),
-                  });
-                  await runWorkflowsForTrigger(project, 'newsletter_subscribe', { email });
-                  onTrackEvent?.('conversion', 'Newsletter Subscribe');
+                  if (!sandbox) {
+                    await storage.saveSubscriber({
+                      id: uid('sub'),
+                      siteId: project.id,
+                      email,
+                      source: 'newsletter-block',
+                      createdAt: Date.now(),
+                    });
+                    await runWorkflowsForTrigger(project, 'newsletter_subscribe', { email });
+                    onTrackEvent?.('conversion', 'Newsletter Subscribe');
+                  }
                   setSent(true);
                   setFormValues((v) => ({ ...v, newsletterEmail: '' }));
                 }}
@@ -1105,7 +1114,7 @@ export default function BlockRenderer({
                 <h2 style={{ fontSize: 32, margin: '8px 0' }}>{activePost.title}</h2>
                 <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 20 }}>By {activePost.author} | {activePost.tags.map((t) => `#${t}`).join(' ')}</div>
                 {activePost.coverImage && <img src={activePost.coverImage} alt={activePost.title} style={{ width: '100%', borderRadius: radius, marginBottom: 20 }} />}
-                <div style={{ lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: activePost.content }} />
+                <div style={{ lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(activePost.content) }} />
               </article>
 
               {p.showComments !== false && project && (
@@ -1134,7 +1143,9 @@ export default function BlockRenderer({
                         status: 'approved',
                         createdAt: Date.now(),
                       };
-                      await storage.saveComment(c);
+                      if (!sandbox) {
+                        await storage.saveComment(c);
+                      }
                       setComments((prev) => [...prev, c]);
                       setCommentBody('');
                     }}
@@ -1201,26 +1212,28 @@ export default function BlockRenderer({
                   e.preventDefault();
                   if (editable || !project) return;
                   const srv = services.find((sv) => sv.id === bookingServiceId) || services[0];
-                  await storage.saveBooking({
-                    id: uid('bk'),
-                    siteId: project.id,
-                    serviceId: srv?.id || 'default',
-                    serviceName: srv?.name || 'Session',
-                    date: bookingDate,
-                    timeSlot: bookingSlot,
-                    customerName: String(formValues.bkName || 'Guest'),
-                    customerEmail: String(formValues.bkEmail || ''),
-                    status: 'confirmed',
-                    createdAt: Date.now(),
-                  });
-                  await runWorkflowsForTrigger(project, 'booking_created', {
-                    service: srv?.name,
-                    date: bookingDate,
-                    timeSlot: bookingSlot,
-                    name: formValues.bkName,
-                    email: formValues.bkEmail,
-                  });
-                  onTrackEvent?.('conversion', `Booking: ${srv?.name}`);
+                  if (!sandbox) {
+                    await storage.saveBooking({
+                      id: uid('bk'),
+                      siteId: project.id,
+                      serviceId: srv?.id || 'default',
+                      serviceName: srv?.name || 'Session',
+                      date: bookingDate,
+                      timeSlot: bookingSlot,
+                      customerName: String(formValues.bkName || 'Guest'),
+                      customerEmail: String(formValues.bkEmail || ''),
+                      status: 'confirmed',
+                      createdAt: Date.now(),
+                    });
+                    await runWorkflowsForTrigger(project, 'booking_created', {
+                      service: srv?.name,
+                      date: bookingDate,
+                      timeSlot: bookingSlot,
+                      name: formValues.bkName,
+                      email: formValues.bkEmail,
+                    });
+                    onTrackEvent?.('conversion', `Booking: ${srv?.name}`);
+                  }
                   setBookingDone(true);
                 }}
                 style={{ display: 'grid', gap: 12, maxWidth: 500 }}
@@ -1267,30 +1280,66 @@ export default function BlockRenderer({
                     if (editable || !project) return;
                     const email = String(formValues.memEmail || '').trim().toLowerCase();
                     const pass = String(formValues.memPass || '');
-                    const list = await storage.listMembers(project.id);
-                    if (authMode === 'login') {
-                      const found = list.find((m) => m.email.toLowerCase() === email && m.passwordHash === pass);
-                      if (found) {
-                        onMemberAuth?.(found);
-                        setAuthMsg('');
+                    if (!email || !pass) {
+                      setAuthMsg('Email and password are required.');
+                      return;
+                    }
+                    try {
+                      const list = await storage.listMembers(project.id);
+                      if (authMode === 'login') {
+                        let matched: SiteMember | null = null;
+                        for (const candidate of list) {
+                          if (candidate.email.toLowerCase() !== email) continue;
+                          const check = await verifyPassword(pass, candidate.passwordHash);
+                          if (!check.ok) continue;
+                          matched = candidate;
+                          // Upgrade legacy plaintext or weaker hashes on login.
+                          if (!sandbox && (check.legacy || needsRehash(candidate.passwordHash))) {
+                            try {
+                              const upgraded: SiteMember = { ...candidate, passwordHash: await hashPassword(pass) };
+                              await storage.saveMember(upgraded);
+                              matched = upgraded;
+                            } catch {
+                              /* Keep the working credential if upgrade fails. */
+                            }
+                          }
+                          break;
+                        }
+                        if (matched) {
+                          onMemberAuth?.(matched);
+                          setAuthMsg('');
+                        } else {
+                          setAuthMsg('Invalid credentials. Switch to Create account to register.');
+                        }
                       } else {
-                        setAuthMsg('Invalid credentials. Switch to Sign up to create a local member account.');
+                        if (pass.length < 6) {
+                          setAuthMsg('Password must be at least 6 characters.');
+                          return;
+                        }
+                        if (list.some((m) => m.email.toLowerCase() === email)) {
+                          setAuthMsg('An account with this email already exists. Sign in instead.');
+                          return;
+                        }
+                        const created: SiteMember = {
+                          id: uid('mem'),
+                          siteId: project.id,
+                          name: String(formValues.memName || email.split('@')[0]),
+                          email,
+                          passwordHash: await hashPassword(pass),
+                          tier: 'free',
+                          active: true,
+                          createdAt: Date.now(),
+                        };
+                        if (!sandbox) {
+                          await storage.saveMember(created);
+                          await runWorkflowsForTrigger(project, 'member_signup', { name: created.name, email: created.email });
+                        }
+                        onMemberAuth?.(created);
+                        setAuthMsg('');
                       }
-                    } else {
-                      const created: SiteMember = {
-                        id: uid('mem'),
-                        siteId: project.id,
-                        name: String(formValues.memName || email.split('@')[0]),
-                        email,
-                        passwordHash: pass,
-                        tier: 'free',
-                        active: true,
-                        createdAt: Date.now(),
-                      };
-                      await storage.saveMember(created);
-                      await runWorkflowsForTrigger(project, 'member_signup', { name: created.name, email: created.email });
-                      onMemberAuth?.(created);
-                      setAuthMsg('');
+                    } catch (error) {
+                      console.error('[CanvasCraft] Member auth failed:', error);
+                      setAuthMsg('Member storage is unavailable in this browser.');
                     }
                   }}
                   style={{ display: 'grid', gap: 10 }}
@@ -1303,7 +1352,7 @@ export default function BlockRenderer({
                     <input required placeholder="Full Name" value={formValues.memName || ''} onChange={(e) => setFormValues((v) => ({ ...v, memName: e.target.value }))} style={{ height: 38, padding: '0 12px', borderRadius: radius, border: `1px solid ${theme.muted}44` }} />
                   )}
                   <input required type="email" placeholder="Email" value={formValues.memEmail || ''} onChange={(e) => setFormValues((v) => ({ ...v, memEmail: e.target.value }))} style={{ height: 38, padding: '0 12px', borderRadius: radius, border: `1px solid ${theme.muted}44` }} />
-                  <input required type="password" placeholder="Password" value={formValues.memPass || ''} onChange={(e) => setFormValues((v) => ({ ...v, memPass: e.target.value }))} style={{ height: 38, padding: '0 12px', borderRadius: radius, border: `1px solid ${theme.muted}44` }} />
+                  <input required minLength={6} type="password" placeholder="Password" value={formValues.memPass || ''} onChange={(e) => setFormValues((v) => ({ ...v, memPass: e.target.value }))} style={{ height: 38, padding: '0 12px', borderRadius: radius, border: `1px solid ${theme.muted}44` }} />
                   <button type="submit" style={{ height: 38, borderRadius: btnRadius, border: 0, background: theme.primary, color: '#fff', cursor: 'pointer', fontSize: 13 }}>{authMode === 'login' ? 'Sign in' : 'Register'}</button>
                   {authMsg && <p style={{ fontSize: 12, color: '#c4242a', margin: 0 }}>{authMsg}</p>}
                 </form>
@@ -1359,7 +1408,7 @@ export default function BlockRenderer({
       }
 
       case 'Embed':
-        return <div style={wrap} dangerouslySetInnerHTML={{ __html: String(p.html || '') }} />;
+        return <div style={wrap} dangerouslySetInnerHTML={{ __html: sanitizeHtml(p.html) }} />;
 
       case 'Footer':
         return (

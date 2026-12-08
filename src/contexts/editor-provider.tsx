@@ -16,105 +16,30 @@ import { EditorContext } from './editor-context';
 import { findPage, makeBlock, migrateProject, slugify, starterProject, uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
 import { runLocalAiCopilot } from '@/lib/ai-architect';
-import { generateWebsiteTemplateFromPrompt } from '@/ai/flows/generate-website-template-from-prompt';
 import { useToast } from '@/hooks/use-toast';
+import {
+  duplicateBlock as duplicateBlockInTree,
+  findBlock,
+  insertBlock,
+  moveBlock as moveBlockInTree,
+  removeBlock as removeBlockFromTree,
+  updateBlock as updateBlockInTree,
+} from '@/lib/block-tree';
+import { normalizeProject } from '@/lib/project-schema';
 
-function findBlockRecursive(blocks: EditorComponent[], id: string | null): EditorComponent | null {
-  if (!id) return null;
-  for (const b of blocks) {
-    if (b.id === id) return b;
-    if (b.children?.length) {
-      const found = findBlockRecursive(b.children, id);
-      if (found) return found;
-    }
-  }
-  return null;
-}
+type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
 
-function updateBlockRecursive(
-  blocks: EditorComponent[],
-  id: string,
-  patch: Partial<EditorComponent>
-): EditorComponent[] {
-  return blocks.map((b) => {
-    if (b.id === id) {
-      return {
-        ...b,
-        ...patch,
-        props: patch.props ? { ...b.props, ...patch.props } : b.props,
-        styles: patch.styles ? { ...b.styles, ...patch.styles } : b.styles,
-        responsive: patch.responsive ? { ...b.responsive, ...patch.responsive } : b.responsive,
-        animation: patch.animation ? { ...b.animation, ...patch.animation } : b.animation,
-      };
-    }
-    if (b.children?.length) {
-      return { ...b, children: updateBlockRecursive(b.children, id, patch) };
-    }
-    return b;
-  });
-}
+const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
 
-function removeBlockRecursive(blocks: EditorComponent[], id: string): EditorComponent[] {
-  return blocks
-    .filter((b) => b.id !== id)
-    .map((b) => (b.children?.length ? { ...b, children: removeBlockRecursive(b.children, id) } : b));
-}
-
-function cloneWithNewIds(block: EditorComponent): EditorComponent {
-  return {
-    ...structuredClone(block),
-    id: uid(block.type.toLowerCase()),
-    children: block.children?.map(cloneWithNewIds),
-  };
-}
-
-function duplicateBlockRecursive(
-  blocks: EditorComponent[],
-  id: string
-): { next: EditorComponent[]; copyId: string | null } {
-  const index = blocks.findIndex((b) => b.id === id);
-  if (index >= 0) {
-    const copy = cloneWithNewIds(blocks[index]);
-    return {
-      next: [...blocks.slice(0, index + 1), copy, ...blocks.slice(index + 1)],
-      copyId: copy.id,
-    };
-  }
-  let foundCopyId: string | null = null;
-  const next = blocks.map((b) => {
-    if (b.children?.length && !foundCopyId) {
-      const res = duplicateBlockRecursive(b.children, id);
-      if (res.copyId) {
-        foundCopyId = res.copyId;
-        return { ...b, children: res.next };
-      }
-    }
-    return b;
-  });
-  return { next, copyId: foundCopyId };
-}
-
-function insertBlockIntoTree(
-  blocks: EditorComponent[],
-  block: EditorComponent,
-  index?: number,
-  parentId?: string
-): EditorComponent[] {
-  if (!parentId) {
-    const at = index == null ? blocks.length : Math.max(0, Math.min(index, blocks.length));
-    return [...blocks.slice(0, at), block, ...blocks.slice(at)];
-  }
-  return blocks.map((b) => {
-    if (b.id === parentId) {
-      const children = b.children || [];
-      const at = index == null ? children.length : Math.max(0, Math.min(index, children.length));
-      return { ...b, children: [...children.slice(0, at), block, ...children.slice(at)] };
-    }
-    if (b.children?.length) {
-      return { ...b, children: insertBlockIntoTree(b.children, block, index, parentId) };
-    }
-    return b;
-  });
+/**
+ * Every untrusted project source (IndexedDB boot, version restore, import,
+ * cross-tab sync) runs through migrate + normalize. Old v1 projects still get
+ * their automatic upgrade, then structural validation runs on the result.
+ */
+function normalizeIncoming(raw: unknown): { project: SiteProject; repairs: string[]; fatal: boolean } {
+  const migrated = migrateProject(raw);
+  const fallback = starterProject(migrated.name || 'Untitled Site', migrated.id || uid('site'));
+  return normalizeProject(migrated, fallback);
 }
 
 export function EditorProvider({
@@ -138,60 +63,90 @@ export function EditorProvider({
   const [isAiGeneratorOpen, setIsAiGeneratorOpen] = useState(false);
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const mediaCallbackRef = useRef<((url: string) => void) | null>(null);
-  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveStateRef = useRef<SaveState>('saved');
   const [versions, setVersions] = useState<SiteVersion[]>([]);
   const [peers, setPeers] = useState<MultiplayerPeer[]>([]);
   const [loaded, setLoaded] = useState(false);
   const clientIdRef = useRef(uid('tab'));
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const conflictNoticeAtRef = useRef(0);
+
+  useEffect(() => {
+    saveStateRef.current = saveState;
+  }, [saveState]);
 
   // Load project from IndexedDB or migrate legacy v1 localStorage
   useEffect(() => {
     let cancelled = false;
     async function boot() {
-      const paramId =
-        initialSiteId ||
-        (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('site') : null) ||
-        storage.getActiveSiteId();
+      try {
+        const paramId =
+          initialSiteId ||
+          (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('site') : null) ||
+          storage.getActiveSiteId();
 
-      let target: SiteProject | null = null;
-      if (paramId) {
-        const stored = await storage.getSite(paramId);
-        if (stored) target = migrateProject(stored);
-      }
-      if (!target) {
-        const all = await storage.listSites();
-        if (all.length > 0) {
-          all.sort((a, b) => b.updatedAt - a.updatedAt);
-          target = migrateProject(all[0]);
+        let target: SiteProject | null = null;
+        if (paramId) {
+          const stored = await storage.getSite(paramId);
+          if (stored) {
+            const result = normalizeIncoming(stored);
+            target = result.project;
+            if (result.repairs.length) {
+              console.warn('[CanvasCraft] Repaired stored project:', result.repairs);
+            }
+          }
         }
-      }
-      if (!target) {
-        const legacy = storage.readLegacyProject();
-        target = legacy ? migrateProject(legacy) : starterProject();
-        await storage.saveSite(target);
-      }
+        if (!target) {
+          const all = await storage.listSites();
+          if (all.length > 0) {
+            all.sort((a, b) => b.updatedAt - a.updatedAt);
+            const result = normalizeIncoming(all[0]);
+            target = result.project;
+            if (result.repairs.length) {
+              console.warn('[CanvasCraft] Repaired most recent project:', result.repairs);
+            }
+          }
+        }
+        if (!target) {
+          const legacy = storage.readLegacyProject();
+          const result = legacy ? normalizeIncoming(legacy) : { project: starterProject(), repairs: [], fatal: false };
+          target = result.project;
+          await storage.saveSite(target);
+        }
 
-      if (cancelled) return;
-      storage.setActiveSiteId(target.id);
-      projectRef.current = target;
-      setProject(target);
-      setActiveLang(target.languages?.defaultLang || 'en');
+        if (cancelled) return;
+        storage.setActiveSiteId(target.id);
+        projectRef.current = target;
+        setProject(target);
+        setActiveLang(target.languages?.defaultLang || 'en');
 
-      const siteVersions = await storage.listVersions(target.id);
-      if (!cancelled) {
-        siteVersions.sort((a, b) => b.createdAt - a.createdAt);
-        setVersions(siteVersions);
+        const siteVersions = await storage.listVersions(target.id);
+        if (!cancelled) {
+          siteVersions.sort((a, b) => b.createdAt - a.createdAt);
+          setVersions(siteVersions);
+        }
+
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) setDevice('mobile');
+      } catch (error) {
+        console.error('[CanvasCraft] Failed to load project:', error);
+        if (!cancelled) {
+          toast({
+            variant: 'destructive',
+            title: 'Could not load saved site',
+            description: 'Starting from a fresh project. Your stored data was left untouched.',
+          });
+        }
+      } finally {
+        if (!cancelled) setLoaded(true);
       }
-
-      if (typeof window !== 'undefined' && window.innerWidth < 1024) setDevice('mobile');
-      setLoaded(true);
     }
     boot();
     return () => {
       cancelled = true;
     };
-  }, [initialSiteId]);
+  }, [initialSiteId, toast]);
 
   // Real-time Multiplayer BroadcastChannel sync across browser tabs
   useEffect(() => {
@@ -222,11 +177,34 @@ export function EditorProvider({
           ];
         });
       } else if (msg.type === 'project_sync' && msg.project) {
-        const incoming = migrateProject(msg.project);
-        if (incoming.updatedAt > projectRef.current.updatedAt) {
-          projectRef.current = incoming;
-          setProject(incoming);
+        const result = normalizeIncoming(msg.project);
+        if (result.fatal) {
+          console.warn('[CanvasCraft] Ignored invalid cross-tab payload:', result.repairs);
+          return;
         }
+        const incoming = result.project;
+        if (incoming.updatedAt <= projectRef.current.updatedAt) return;
+
+        // Never silently discard local edits that have not been persisted yet.
+        if (saveStateRef.current === 'unsaved' || saveStateRef.current === 'saving') {
+          const now = Date.now();
+          if (now - conflictNoticeAtRef.current > 8000) {
+            conflictNoticeAtRef.current = now;
+            toast({
+              title: 'Another tab changed this site',
+              description: 'Your unsaved edits were kept. Reload to pull the other tab’s version.',
+            });
+          }
+          return;
+        }
+
+        projectRef.current = incoming;
+        setProject(incoming);
+        setPast([]);
+        setFuture([]);
+        setSelectedId(null);
+        setSaveState('saved');
+        setSaveError(null);
       }
     };
 
@@ -237,19 +215,49 @@ export function EditorProvider({
       channel.close();
       channelRef.current = null;
     };
-  }, [loaded, project.id, selectedId]);
+  }, [loaded, project.id, selectedId, toast]);
 
-  // Autosave to IndexedDB
+  // Autosave to IndexedDB with explicit unsaved / saving / saved / error states
   useEffect(() => {
     if (!loaded) return;
-    setSaveState('saving');
+    setSaveState('unsaved');
     const timer = window.setTimeout(async () => {
-      await storage.saveSite(project);
-      storage.setActiveSiteId(project.id);
-      setSaveState('saved');
+      setSaveState('saving');
+      try {
+        await storage.saveSite(project);
+        storage.setActiveSiteId(project.id);
+        const writeError = storage.consumeWriteError();
+        if (writeError) {
+          setSaveState('error');
+          setSaveError(writeError);
+        } else {
+          setSaveState('saved');
+          setSaveError(null);
+        }
+      } catch (error) {
+        setSaveState('error');
+        setSaveError(error instanceof Error ? error.message : 'Could not save this project.');
+      }
     }, 350);
     return () => window.clearTimeout(timer);
   }, [project, loaded]);
+
+  // Best-effort flush when the tab is backgrounded or closed.
+  useEffect(() => {
+    if (!loaded) return;
+    const flush = () => {
+      void storage.saveSite(projectRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [loaded]);
 
   const canEditStructure = project.activeRole !== 'client';
   const canEditContent = project.activeRole === 'admin' || project.activeRole === 'editor' || project.activeRole === 'designer';
@@ -261,7 +269,14 @@ export function EditorProvider({
         return;
       }
       const current = projectRef.current;
-      const next = produce(current);
+      let next: SiteProject;
+      try {
+        next = produce(current);
+      } catch (error) {
+        console.error('[CanvasCraft] Edit failed:', error);
+        toast({ variant: 'destructive', title: 'Edit failed', description: 'The change could not be applied.' });
+        return;
+      }
       if (next === current) return;
       setPast((entries) => [...entries.slice(-49), current]);
       setFuture([]);
@@ -285,7 +300,7 @@ export function EditorProvider({
     return activePage.blocks;
   }, [activePage, activeVariant]);
 
-  const selectedBlock = useMemo(() => findBlockRecursive(activeBlocks, selectedId), [activeBlocks, selectedId]);
+  const selectedBlock = useMemo(() => findBlock(activeBlocks, selectedId), [activeBlocks, selectedId]);
 
   const mapBlocks = useCallback(
     (projectToEdit: SiteProject, transform: (blocks: EditorComponent[]) => EditorComponent[]): SiteProject => {
@@ -348,7 +363,7 @@ export function EditorProvider({
         return;
       }
       const block = makeBlock(type);
-      commit((current) => mapBlocks(current, (blocks) => insertBlockIntoTree(blocks, block, index, parentId)));
+      commit((current) => mapBlocks(current, (blocks) => insertBlock(blocks, block, index, parentId)));
       setSelectedId(block.id);
       setInspectorTab('block');
     },
@@ -357,7 +372,7 @@ export function EditorProvider({
 
   const updateBlock = useCallback(
     (id: string, patch: Partial<EditorComponent>) => {
-      commit((current) => mapBlocks(current, (blocks) => updateBlockRecursive(blocks, id, patch)));
+      commit((current) => mapBlocks(current, (blocks) => updateBlockInTree(blocks, id, patch)));
     },
     [commit, mapBlocks]
   );
@@ -365,7 +380,7 @@ export function EditorProvider({
   const removeBlock = useCallback(
     (id: string) => {
       if (!canEditStructure) return;
-      commit((current) => mapBlocks(current, (blocks) => removeBlockRecursive(blocks, id)));
+      commit((current) => mapBlocks(current, (blocks) => removeBlockFromTree(blocks, id)));
       setSelectedId((current) => (current === id ? null : current));
     },
     [canEditStructure, commit, mapBlocks]
@@ -377,9 +392,11 @@ export function EditorProvider({
       let createdId: string | null = null;
       commit((current) =>
         mapBlocks(current, (blocks) => {
-          const res = duplicateBlockRecursive(blocks, id);
-          createdId = res.copyId;
-          return res.next;
+          let copyId: string | null = null;
+          const next = duplicateBlockInTree(blocks, id);
+          copyId = next.copyId;
+          createdId = copyId;
+          return next.next;
         })
       );
       if (createdId) setSelectedId(createdId);
@@ -390,14 +407,7 @@ export function EditorProvider({
   const moveBlock = useCallback(
     (id: string, toIndex: number, targetParentId?: string) => {
       if (!canEditStructure) return;
-      commit((current) =>
-        mapBlocks(current, (blocks) => {
-          const target = findBlockRecursive(blocks, id);
-          if (!target || target.id === targetParentId) return blocks;
-          const stripped = removeBlockRecursive(blocks, id);
-          return insertBlockIntoTree(stripped, target, toIndex, targetParentId);
-        })
-      );
+      commit((current) => mapBlocks(current, (blocks) => moveBlockInTree(blocks, id, toIndex, targetParentId)));
     },
     [canEditStructure, commit, mapBlocks]
   );
@@ -503,7 +513,7 @@ export function EditorProvider({
   );
 
   const undo = useCallback(() => {
-    if (!past.length) return;
+    if (past.length === 0) return;
     const previous = past[past.length - 1];
     setPast((entries) => entries.slice(0, -1));
     setFuture((entries) => [projectRef.current, ...entries]);
@@ -513,10 +523,10 @@ export function EditorProvider({
   }, [past]);
 
   const redo = useCallback(() => {
-    if (!future.length) return;
+    if (future.length === 0) return;
     const next = future[0];
     setFuture((entries) => entries.slice(1));
-    setPast((entries) => [...entries, projectRef.current]);
+    setPast((entries) => [...entries.slice(-49), projectRef.current]);
     projectRef.current = next;
     setProject(next);
     setSelectedId(null);
@@ -531,9 +541,22 @@ export function EditorProvider({
         createdAt: Date.now(),
         projectSnapshot: JSON.stringify(projectRef.current),
       };
-      await storage.saveVersion(snap);
-      setVersions((prev) => [snap, ...prev]);
-      toast({ title: 'Version saved', description: snap.label });
+      try {
+        await storage.saveVersion(snap);
+        const writeError = storage.consumeWriteError();
+        if (writeError) {
+          toast({ variant: 'destructive', title: 'Version not saved', description: writeError });
+          return;
+        }
+        setVersions((prev) => [snap, ...prev]);
+        toast({ title: 'Version saved', description: snap.label });
+      } catch (error) {
+        toast({
+          variant: 'destructive',
+          title: 'Version not saved',
+          description: error instanceof Error ? error.message : 'Storage write failed.',
+        });
+      }
     },
     [toast]
   );
@@ -543,8 +566,15 @@ export function EditorProvider({
       const found = versions.find((v) => v.id === versionId);
       if (!found) return;
       try {
-        const parsed = migrateProject(JSON.parse(found.projectSnapshot));
-        commit(() => parsed);
+        const result = normalizeIncoming(JSON.parse(found.projectSnapshot));
+        if (result.fatal) {
+          toast({ variant: 'destructive', title: 'Rollback failed', description: 'Snapshot has no valid pages.' });
+          return;
+        }
+        if (result.repairs.length) {
+          console.warn('[CanvasCraft] Repaired snapshot:', result.repairs);
+        }
+        commit(() => result.project);
         setSelectedId(null);
         toast({ title: 'Rolled back', description: `Restored "${found.label}".` });
       } catch {
@@ -564,9 +594,24 @@ export function EditorProvider({
     };
     projectRef.current = published;
     setProject(published);
-    await storage.saveSite(published);
-    await saveVersion(`Published ${new Date(now).toLocaleTimeString()}`);
-    toast({ title: 'Site published', description: `Live at /site/${published.id}` });
+    setSaveState('saving');
+    try {
+      await storage.saveSite(published);
+      const writeError = storage.consumeWriteError();
+      if (writeError) {
+        setSaveState('error');
+        setSaveError(writeError);
+        toast({ variant: 'destructive', title: 'Publish incomplete', description: writeError });
+        return;
+      }
+      setSaveState('saved');
+      await saveVersion(`Published ${new Date(now).toLocaleTimeString()}`);
+      toast({ title: 'Site published', description: `Live at /site/${published.id}` });
+    } catch (error) {
+      setSaveState('error');
+      setSaveError(error instanceof Error ? error.message : 'Publish failed.');
+      toast({ variant: 'destructive', title: 'Publish failed', description: 'Could not write the published site.' });
+    }
   }, [saveVersion, toast]);
 
   const generateWithAi = useCallback(
@@ -577,7 +622,9 @@ export function EditorProvider({
         toast({ title: 'AI Copilot updated site', description: result.reply });
       } catch {
         try {
-          const fallback = await generateWebsiteTemplateFromPrompt({ prompt });
+          // Loaded on demand: Genkit must not sit in the editor's initial bundle.
+          const mod = await import('@/ai/flows/generate-website-template-from-prompt');
+          const fallback = await mod.generateWebsiteTemplateFromPrompt({ prompt });
           const block: EditorComponent = {
             id: uid('ai'),
             type: 'Embed',
@@ -615,11 +662,35 @@ export function EditorProvider({
 
   const importProject = useCallback(
     (json: string) => {
+      if (typeof json !== 'string' || json.length === 0) {
+        toast({ variant: 'destructive', title: 'Import failed', description: 'File was empty.' });
+        return false;
+      }
+      if (json.length > MAX_IMPORT_BYTES) {
+        toast({ variant: 'destructive', title: 'Import failed', description: 'Project file is too large.' });
+        return false;
+      }
       try {
-        const parsed = migrateProject(JSON.parse(json));
-        commit(() => parsed);
+        const result = normalizeIncoming(JSON.parse(json));
+        if (result.fatal) {
+          toast({
+            variant: 'destructive',
+            title: 'Import failed',
+            description: 'No valid pages were found in this project file.',
+          });
+          return false;
+        }
+        if (result.repairs.length) {
+          console.warn('[CanvasCraft] Repaired imported project:', result.repairs);
+        }
+        commit(() => result.project);
         setSelectedId(null);
-        toast({ title: 'Project imported', description: 'Your site is ready to edit.' });
+        toast({
+          title: 'Project imported',
+          description: result.repairs.length
+            ? `Imported with ${result.repairs.length} repair${result.repairs.length === 1 ? '' : 's'}.`
+            : 'Your site is ready to edit.',
+        });
         return true;
       } catch {
         toast({ variant: 'destructive', title: 'Import failed', description: 'Invalid CanvasCraft project JSON.' });
@@ -658,6 +729,7 @@ export function EditorProvider({
     closeMediaLibrary,
     selectMediaUrl,
     saveState,
+    saveError,
     versions,
     saveVersion,
     restoreVersion,

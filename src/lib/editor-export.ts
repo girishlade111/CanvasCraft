@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { EditorComponent, SitePage, SiteProject, SiteTheme } from './editor-types';
 import { applyLanguageToBlock } from './translator';
+import { sanitizeHtml, sanitizeSvg } from './sanitize';
 
 const esc = (value: unknown) =>
   String(value ?? '')
@@ -80,7 +81,7 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
 
   switch (block.type) {
     case 'Navbar':
-      return `<header class="${cls}" style="${w};${animStyle}"><div style="${inner};display:flex;align-items:center;justify-content:space-between;gap:16px"><strong style="display:inline-flex;align-items:center;gap:8px;font-size:16px;letter-spacing:-.02em">${theme.logoSvg ? theme.logoSvg : ''}${esc(p.brand)}</strong><nav style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:14px;text-decoration:none">${esc(l.label)}</a>`).join('')}${p.showCart ? `<button type="button" class="cc-open-cart" style="height:32px;padding:0 12px;border-radius:${btnRadius};border:1px solid ${M};background:transparent;color:inherit;cursor:pointer;font-size:13px">Cart (<span class="cc-cart-count">0</span>)</button>` : ''}</nav></div></header>`;
+      return `<header class="${cls}" style="${w};${animStyle}"><div style="${inner};display:flex;align-items:center;justify-content:space-between;gap:16px"><strong style="display:inline-flex;align-items:center;gap:8px;font-size:16px;letter-spacing:-.02em">${theme.logoSvg ? sanitizeSvg(theme.logoSvg) : ''}${esc(p.brand)}</strong><nav style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:14px;text-decoration:none">${esc(l.label)}</a>`).join('')}${p.showCart ? `<button type="button" class="cc-open-cart" style="height:32px;padding:0 12px;border-radius:${btnRadius};border:1px solid ${M};background:transparent;color:inherit;cursor:pointer;font-size:13px">Cart (<span class="cc-cart-count">0</span>)</button>` : ''}</nav></div></header>`;
 
     case 'Hero':
       return `<section class="${cls} cc-hero" style="${w};${animStyle}"><div style="${inner};display:grid;gap:40px;grid-template-columns:${p.image ? '1.1fr .9fr' : '1fr'};align-items:center"><div><h1 style="font-size:50px;line-height:1.05;letter-spacing:-.03em;font-weight:600;margin:0;font-family:'${esc(theme.headingFont || theme.font)}',sans-serif">${esc(p.title)}</h1><p style="font-size:17px;line-height:1.55;opacity:.78;max-width:48ch;margin:20px 0 28px">${esc(p.subtitle)}</p><div style="display:flex;gap:12px;flex-wrap:wrap">${p.buttonLabel ? `<a ${linkAttrs(p.buttonUrl)} class="cc-btn" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};background:${P};color:#fff;font-size:14px;text-decoration:none">${esc(p.buttonLabel)}</a>` : ''}${p.secondaryLabel ? `<a ${linkAttrs(p.secondaryUrl)} class="cc-btn" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};border:1px solid ${M};font-size:14px;text-decoration:none">${esc(p.secondaryLabel)}</a>` : ''}</div></div>${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.title)}" style="width:100%;${R};display:block">` : ''}</div></section>`;
@@ -111,7 +112,7 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
       return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><p style="font-size:16px;line-height:1.65;max-width:68ch;margin:0">${esc(p.text)}</p></div></div>`;
 
     case 'RichText':
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};line-height:1.65">${String(p.html || '')}</div></div>`;
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};line-height:1.65">${sanitizeHtml(p.html)}</div></div>`;
 
     case 'Button':
       return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><a ${linkAttrs(p.url)} class="cc-btn" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};background:${p.variant === 'outline' ? 'transparent' : P};color:${p.variant === 'outline' ? P : '#fff'};border:1px solid ${P};font-size:14px;text-decoration:none">${esc(p.label)}</a></div></div>`;
@@ -216,7 +217,7 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
     }
 
     case 'Embed':
-      return `<div class="${cls}" style="${w}">${String(p.html || '')}</div>`;
+      return `<div class="${cls}" style="${w}">${sanitizeHtml(p.html)}</div>`;
 
     case 'Footer':
       return `<footer class="${cls}" style="${w};${animStyle}"><div style="${inner};display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid ${M};padding-top:24px"><span style="font-size:13px;opacity:.7">${esc(p.text)}</span><span style="display:flex;gap:16px">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:13px">${esc(l.label)}</a>`).join('')}</span></div></footer>`;
@@ -420,7 +421,24 @@ a { color: inherit; }
     document.querySelectorAll('.cc-cart-count').forEach((el) => el.textContent = String(cart.reduce((s, i) => s + i.qty, 0)));
     const box = document.getElementById('cc-cart-items');
     const tot = document.getElementById('cc-cart-total');
-    if (box) box.innerHTML = cart.length ? cart.map((i) => '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><span>' + i.title + ' x' + i.qty + '</span><strong>$' + (i.price * i.qty) + '</strong></div>').join('') : '<p>Cart is empty.</p>';
+    if (box) {
+      box.textContent = '';
+      if (cart.length) {
+        cart.forEach(function (i) {
+          var row = document.createElement('div');
+          row.style.cssText = 'display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee';
+          var left = document.createElement('span');
+          left.textContent = i.title + ' x' + i.qty;
+          var right = document.createElement('strong');
+          right.textContent = '$' + (i.price * i.qty);
+          row.appendChild(left); row.appendChild(right); box.appendChild(row);
+        });
+      } else {
+        var empty = document.createElement('p');
+        empty.textContent = 'Cart is empty.';
+        box.appendChild(empty);
+      }
+    }
     if (tot) tot.textContent = 'Total: $' + cart.reduce((s, i) => s + i.price * i.qty, 0);
   };
   renderCart();

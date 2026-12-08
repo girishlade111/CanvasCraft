@@ -154,6 +154,7 @@ export default function Preview() {
               device={device}
               lang={activeLang}
               mode="site"
+              sandbox
               onNavigate={navigate}
               onAddToCart={addToCart}
               onOpenCart={() => setCartOpen(true)}
