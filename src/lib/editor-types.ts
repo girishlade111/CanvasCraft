@@ -1,4 +1,17 @@
 import type { CSSProperties } from 'react';
+import type {
+  BlockStateStyles,
+  CssAnimationSpec,
+  DesignToken,
+  StyleClassDefinition,
+} from '@/editor/styles/types/style-types';
+
+export type {
+  BlockStateStyles,
+  CssAnimationSpec,
+  DesignToken,
+  StyleClassDefinition,
+};
 
 export type BlockType =
   | 'Navbar'
@@ -76,7 +89,10 @@ export interface EditorComponent<T extends BlockType = BlockType> {
     : Record<string, unknown>;
   styles: ComponentStyle;
   responsive?: ResponsiveStyles;
+  classNames?: string[];
+  stateStyles?: BlockStateStyles;
   animation?: BlockAnimation;
+  cssAnimation?: CssAnimationSpec;
   children?: EditorComponent[];
   hiddenOnDesktop?: boolean;
   hiddenOnTablet?: boolean;
@@ -444,6 +460,8 @@ export interface SiteProject {
   pages: SitePage[];
   activePageId: string;
   theme: SiteTheme;
+  styleClasses?: StyleClassDefinition[];
+  designTokens?: DesignToken[];
   globals: SiteGlobals;
   collections: CmsCollection[];
   cmsItems: CmsItem[];

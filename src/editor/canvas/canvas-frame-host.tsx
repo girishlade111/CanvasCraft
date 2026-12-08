@@ -35,7 +35,7 @@ import {
 import {
   clampPan,
   computeFitToScreen,
-  DEVICE_VIEWPORT_WIDTHS,
+  computeStageLogicalWidth,
   stepZoom,
   zoomAtPoint,
 } from './viewport/viewport-state';
@@ -224,15 +224,10 @@ export function CanvasFrameHost() {
     return () => window.clearTimeout(timer);
   }, [compatibilityFallback, runtimeReady, sessionId]);
 
-  const stageLogicalWidth = useMemo(() => {
-    const fixed = DEVICE_VIEWPORT_WIDTHS[device];
-    if (fixed) return fixed;
-    if (Math.abs(viewport.zoom - 1) < 0.001) {
-      return Math.max(320, workspaceSize.width - 32);
-    }
-    // Keep desktop responsive layout (>=1024px) when visually zooming out on Desktop mode
-    return Math.max(1024, workspaceSize.width - 48);
-  }, [device, viewport.zoom, workspaceSize.width]);
+  const stageLogicalWidth = useMemo(
+    () => computeStageLogicalWidth(device, workspaceSize.width),
+    [device, workspaceSize.width]
+  );
 
   const handleFitToScreen = useCallback(() => {
     actions.setViewport(

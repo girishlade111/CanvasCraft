@@ -102,7 +102,15 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
     projectId: SafeIdSchema,
     blockId: SafeIdSchema,
     device: DeviceSchema,
-    stylePatch: z.record(z.string(), z.union([z.string().max(120), z.number().finite()])).nullable(),
+    pseudoState: z.enum(['normal', 'hover', 'focus', 'focus-visible', 'active', 'disabled']).optional(),
+    classId: SafeIdSchema.optional(),
+    stylePatch: z.record(z.string(), z.union([z.string().max(2000), z.number().finite()])).nullable(),
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('UPDATE_STYLE_PREVIEW_STATE'),
+    projectId: SafeIdSchema,
+    selectedId: SafeIdSchema.nullable(),
+    pseudoState: z.enum(['normal', 'hover', 'focus', 'focus-visible', 'active', 'disabled']),
   }),
   BaseEnvelope.extend({
     type: z.literal('REQUEST_MEASUREMENTS'),
@@ -295,7 +303,18 @@ export type EditorToCanvasMessage =
       projectId: string;
       blockId: string;
       device: PreviewDevice;
+      pseudoState?: 'normal' | 'hover' | 'focus' | 'focus-visible' | 'active' | 'disabled';
+      classId?: string;
       stylePatch: Record<string, string | number> | null;
+    }
+  | {
+      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+      version: typeof CANVAS_BRIDGE_VERSION;
+      sessionId: string;
+      type: 'UPDATE_STYLE_PREVIEW_STATE';
+      projectId: string;
+      selectedId: string | null;
+      pseudoState: 'normal' | 'hover' | 'focus' | 'focus-visible' | 'active' | 'disabled';
     }
   | {
       protocol: typeof CANVAS_BRIDGE_PROTOCOL;

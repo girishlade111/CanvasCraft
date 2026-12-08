@@ -129,6 +129,60 @@ export function safeCssId(value: unknown, fallback = 'block'): string {
   return clean || fallback;
 }
 
+const SAFE_GRADIENT_FN_RE = /^(linear-gradient|radial-gradient|conic-gradient)\(([^;{}<>\\]+)\)$/i;
+
+/**
+ * Sanitize a CSS background-image value containing validated gradients or image url()s.
+ * Every url(...) is routed strictly through sanitizeImageUrl; arbitrary CSS injection tokens are rejected.
+ */
+export function sanitizeBackgroundImageCss(value: unknown): string {
+  if (value == null) return '';
+  const raw = String(value).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!raw || raw.length > 2000) return '';
+  if (raw.toLowerCase() === 'none') return 'none';
+  if (/(?:expression\s*\(|@import|-moz-binding|behavior\s*:|<|>|\/\*|\*\/|\\|;|\{|\})/i.test(raw)) {
+    return '';
+  }
+
+  // Split top-level comma-separated layers (respecting parentheses depth)
+  const layers: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      layers.push(raw.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  layers.push(raw.slice(start).trim());
+
+  const cleanLayers: string[] = [];
+  for (const layer of layers.slice(0, 8)) {
+    if (!layer) continue;
+    if (layer.toLowerCase() === 'none') {
+      cleanLayers.push('none');
+      continue;
+    }
+    const urlMatch = /^url\(\s*(['"]?)(.*?)\1\s*\)$/i.exec(layer);
+    if (urlMatch) {
+      const safeUrl = sanitizeImageUrl(urlMatch[2]);
+      if (safeUrl) {
+        cleanLayers.push(`url("${safeUrl.replace(/"/g, '%22')}")`);
+      }
+      continue;
+    }
+    const gradMatch = SAFE_GRADIENT_FN_RE.exec(layer);
+    if (gradMatch && !/url\s*\(/i.test(layer)) {
+      cleanLayers.push(layer);
+    }
+  }
+
+  return cleanLayers.join(', ');
+}
+
 let hooksRegistered = false;
 function ensureDomPurifyHooks(): void {
   if (hooksRegistered) return;

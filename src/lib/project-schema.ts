@@ -39,6 +39,67 @@ const AnimationSchema = z
 
 const StyleRecord = z.record(z.string(), z.any()).catch({});
 
+const StateStylesSchema = z
+  .object({
+    hover: StyleRecord.optional(),
+    focus: StyleRecord.optional(),
+    'focus-visible': StyleRecord.optional(),
+    active: StyleRecord.optional(),
+    disabled: StyleRecord.optional(),
+    tablet: z.record(z.string(), StyleRecord).optional(),
+    mobile: z.record(z.string(), StyleRecord).optional(),
+  })
+  .passthrough();
+
+const DesignTokenSchema = z
+  .object({
+    id: IdSchema,
+    name: z.string().min(1).max(120),
+    category: z.enum(['color', 'font', 'fontSize', 'spacing', 'radius', 'shadow']),
+    value: z.string().max(1000),
+    cssVar: z.string().max(120),
+    description: z.string().max(500).optional(),
+  })
+  .passthrough();
+
+const StyleClassSchema = z
+  .object({
+    id: IdSchema,
+    name: z.string().min(1).max(120),
+    styles: StyleRecord,
+    responsive: z
+      .object({
+        tablet: StyleRecord.optional(),
+        mobile: StyleRecord.optional(),
+      })
+      .passthrough()
+      .optional(),
+    states: z.record(z.string(), StyleRecord).optional(),
+    responsiveStates: z.record(z.string(), z.record(z.string(), StyleRecord)).optional(),
+    description: z.string().max(500).optional(),
+    updatedAt: z.number().optional(),
+  })
+  .passthrough();
+
+const CssAnimationSpecSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    name: z.string().max(120).catch('Animation'),
+    preset: z.enum([
+      'none', 'fade-in', 'fade-out', 'slide-up', 'slide-down', 'slide-left', 'slide-right',
+      'scale-in', 'scale-out', 'rotate', 'pulse', 'bounce', 'custom',
+    ]).catch('none'),
+    durationMs: z.number().finite().min(0).max(60_000).catch(500),
+    delayMs: z.number().finite().min(0).max(60_000).catch(0),
+    iterationCount: z.union([z.number().finite().min(1).max(100), z.literal('infinite')]).catch(1),
+    direction: z.enum(['normal', 'reverse', 'alternate', 'alternate-reverse']).catch('normal'),
+    fillMode: z.enum(['none', 'forwards', 'backwards', 'both']).catch('both'),
+    timingFunction: z.string().max(120).catch('ease'),
+    playState: z.enum(['running', 'paused']).optional(),
+    keyframes: z.array(z.record(z.string(), z.any())).max(24).optional(),
+  })
+  .passthrough();
+
 export const EditorComponentSchema: z.ZodType<EditorComponent> = z.lazy(() =>
   z
     .object({
@@ -53,7 +114,10 @@ export const EditorComponentSchema: z.ZodType<EditorComponent> = z.lazy(() =>
         })
         .passthrough()
         .catch({}),
+      classNames: z.array(z.string().max(200)).max(50).optional(),
+      stateStyles: StateStylesSchema.optional(),
       animation: AnimationSchema.optional(),
+      cssAnimation: CssAnimationSpecSchema.optional(),
       children: z.array(EditorComponentSchema).optional(),
       hiddenOnDesktop: z.boolean().optional(),
       hiddenOnTablet: z.boolean().optional(),
@@ -121,6 +185,8 @@ export const SiteProjectSchema = z
     pages: z.array(SitePageSchema).min(1),
     activePageId: z.string().min(1),
     theme: SiteThemeSchema,
+    styleClasses: z.array(StyleClassSchema).max(500).optional(),
+    designTokens: z.array(DesignTokenSchema).max(500).optional(),
   })
   .passthrough();
 
@@ -431,7 +497,14 @@ function processBlocks(
       styles: raw.styles && typeof raw.styles === 'object' && !Array.isArray(raw.styles) ? { ...raw.styles } : {},
     };
     if (raw.responsive && typeof raw.responsive === 'object') block.responsive = raw.responsive;
+    if (Array.isArray(raw.classNames)) {
+      block.classNames = raw.classNames.filter((c: unknown): c is string => typeof c === 'string' && c.length > 0).slice(0, 50);
+    }
+    if (raw.stateStyles && typeof raw.stateStyles === 'object' && !Array.isArray(raw.stateStyles)) {
+      block.stateStyles = raw.stateStyles;
+    }
     if (raw.animation && typeof raw.animation === 'object') block.animation = raw.animation;
+    if (raw.cssAnimation && typeof raw.cssAnimation === 'object') block.cssAnimation = raw.cssAnimation;
     if (typeof raw.hiddenOnDesktop === 'boolean') block.hiddenOnDesktop = raw.hiddenOnDesktop;
     if (typeof raw.hiddenOnTablet === 'boolean') block.hiddenOnTablet = raw.hiddenOnTablet;
     if (typeof raw.hiddenOnMobile === 'boolean') block.hiddenOnMobile = raw.hiddenOnMobile;
@@ -552,6 +625,12 @@ function finalizeProject(
     pages,
     activePageId: activePageExists ? requestedActive : pages[0].id,
     theme: { ...fallback.theme, ...(themeParsed.success ? themeParsed.data : {}) },
+    styleClasses: Array.isArray(migrated.styleClasses)
+      ? migrated.styleClasses.filter((c: unknown) => Boolean(c && typeof c === 'object'))
+      : fallback.styleClasses,
+    designTokens: Array.isArray(migrated.designTokens)
+      ? migrated.designTokens.filter((t: unknown) => Boolean(t && typeof t === 'object'))
+      : fallback.designTokens,
     globals: { ...fallback.globals, ...(migrated.globals && typeof migrated.globals === 'object' ? migrated.globals : {}) },
     payments: { ...fallback.payments, ...(migrated.payments && typeof migrated.payments === 'object' ? migrated.payments : {}) },
     seo: { ...fallback.seo, ...(migrated.seo && typeof migrated.seo === 'object' ? migrated.seo : {}) },

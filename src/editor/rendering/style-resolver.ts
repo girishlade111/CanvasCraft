@@ -4,17 +4,85 @@ import type {
   EditorComponent,
   PreviewDevice,
   RenderMode,
+  SiteProject,
   SiteTheme,
 } from '@/lib/editor-types';
 import { safeCssId, sanitizeCssColor, sanitizeCssValue } from '@/lib/sanitize';
+import {
+  buildStyleClassLookup,
+  makeStyleClassCssName,
+  resolveClassStylesForBlock,
+} from '@/editor/styles/classes/style-class-engine';
+import { buildTokenLookup, resolveTokenValue } from '@/editor/styles/tokens/token-resolver';
+import { sanitizeStyleObject, validateStylePropertyValue } from '@/editor/styles/validation/style-validator';
+import {
+  INLINE_FALLBACK_MAX_ZINDEX,
+  styleObjectToCssText,
+} from '@/editor/styles/css-generation/css-generator';
+import type {
+  InteractivePseudoState,
+  StylePseudoState,
+  StyleRecord,
+  StyleSourceInfo,
+} from '@/editor/styles/types/style-types';
 
 export interface ResolvedBlockStyle {
   wrap: CSSProperties;
+  /** Safe inline style omitting properties overridden by interactive pseudo-states so CSS :hover/:focus wins. */
+  domWrap: CSSProperties;
+  /** Layout item properties applied to the direct child wrapper inside Flex/Grid containers. */
+  itemWrap: CSSProperties;
+  /** Scoped class names: `cc-b-<id>` + any assigned `cc-cls-<id>`. */
+  surfaceClassName: string;
+  /** Keys overridden in any interactive pseudo-state (for target routing). */
+  stateOverriddenKeys: Set<string>;
   radius: number;
   btnRadius: number;
   shadowValue: string | undefined;
   hoverClass: string;
   hidden: boolean;
+}
+
+const ITEM_LAYOUT_KEYS = new Set<string>([
+  'flexGrow',
+  'flexShrink',
+  'flexBasis',
+  'alignSelf',
+  'order',
+  'gridColumnStart',
+  'gridColumnEnd',
+  'gridRowStart',
+  'gridRowEnd',
+  'justifySelf',
+]);
+
+const SHORTHAND_PAIRS: Array<[string, string[]]> = [
+  ['padding', ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']],
+  ['margin', ['marginTop', 'marginRight', 'marginBottom', 'marginLeft']],
+  ['border', ['borderWidth', 'borderStyle', 'borderColor', 'borderTopWidth', 'borderTopStyle', 'borderTopColor', 'borderRightWidth', 'borderRightStyle', 'borderRightColor', 'borderBottomWidth', 'borderBottomStyle', 'borderBottomColor', 'borderLeftWidth', 'borderLeftStyle', 'borderLeftColor']],
+  ['borderRadius', ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius']],
+  ['background', ['backgroundColor', 'backgroundImage', 'backgroundSize', 'backgroundPosition', 'backgroundRepeat', 'backgroundAttachment']],
+  ['gap', ['rowGap', 'columnGap']],
+  ['overflow', ['overflowX', 'overflowY']],
+];
+
+/**
+ * Avoids React inline-style warnings & browser conflicts when both a shorthand
+ * (e.g. `padding`) and a longhand (`paddingTop`) exist in the same CSSProperties object.
+ */
+export function deduplicateShorthandsForReact(style: StyleRecord): CSSProperties {
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(style)) {
+    if (v !== undefined && v !== null && v !== '') {
+      out[k] = v;
+    }
+  }
+  for (const [shorthand, longhands] of SHORTHAND_PAIRS) {
+    if (shorthand in out && longhands.some((lh) => lh in out)) {
+      delete out[shorthand];
+    }
+  }
+  return out as CSSProperties;
 }
 
 export function isBlockHiddenOnDevice(block: EditorComponent, device: PreviewDevice): boolean {
@@ -26,37 +94,250 @@ export function isBlockHiddenOnDevice(block: EditorComponent, device: PreviewDev
 
 /**
  * Pure, non-mutating responsive style inheritance:
- * Desktop base styles -> Tablet overrides -> Mobile overrides.
+ * Assigned style classes (desktop -> tablet -> mobile) ->
+ * Block local base styles -> Tablet overrides -> Mobile overrides.
  */
-export function resolveResponsiveStyles(block: EditorComponent, device: PreviewDevice): ComponentStyle {
-  const baseStyles = block.styles || {};
-  if (device === 'tablet') {
-    return { ...baseStyles, ...(block.responsive?.tablet || {}) };
+export function resolveResponsiveStyles(
+  block: EditorComponent,
+  device: PreviewDevice,
+  project?: SiteProject | null,
+  pseudoState: StylePseudoState = 'normal'
+): ComponentStyle {
+  const classMap = project ? buildStyleClassLookup(project) : null;
+  const classBase = classMap ? resolveClassStylesForBlock(block, classMap, device) : {};
+
+  const localBase = block.styles || {};
+  const merged: StyleRecord = {
+    ...classBase,
+    ...localBase,
+  };
+  if (device === 'tablet' || device === 'mobile') {
+    Object.assign(merged, block.responsive?.tablet || {});
   }
   if (device === 'mobile') {
+    Object.assign(merged, block.responsive?.mobile || {});
+  }
+
+  if (pseudoState !== 'normal') {
+    if (classMap) {
+      Object.assign(merged, resolveClassStylesForBlock(block, classMap, device, pseudoState));
+    }
+    Object.assign(merged, block.stateStyles?.[pseudoState] || {});
+    if (device === 'tablet' || device === 'mobile') {
+      Object.assign(merged, block.stateStyles?.tablet?.[pseudoState] || {});
+    }
+    if (device === 'mobile') {
+      Object.assign(merged, block.stateStyles?.mobile?.[pseudoState] || {});
+    }
+  }
+
+  return merged as ComponentStyle;
+}
+
+export function resolveBlockStyleSource(
+  block: EditorComponent,
+  propKey: string,
+  device: PreviewDevice,
+  project?: SiteProject | null,
+  pseudoState: StylePseudoState = 'normal',
+  themeDefault?: string | number
+): StyleSourceInfo {
+  const classMap = project ? buildStyleClassLookup(project) : new Map();
+  const tokenMap = project ? buildTokenLookup(project) : new Map();
+
+  const resolveRaw = (val: unknown): string | number | undefined => {
+    if (val === undefined || val === null || val === '') return undefined;
+    if (typeof val === 'string') {
+      const resolved = resolveTokenValue(val, tokenMap);
+      return resolved || val;
+    }
+    return val as string | number;
+  };
+
+  if (pseudoState !== 'normal') {
+    const stateMob = device === 'mobile' ? block.stateStyles?.mobile?.[pseudoState]?.[propKey] : undefined;
+    const stateTab = (device === 'tablet' || device === 'mobile') ? block.stateStyles?.tablet?.[pseudoState]?.[propKey] : undefined;
+    const stateBase = block.stateStyles?.[pseudoState]?.[propKey];
+    const authoredState = stateMob ?? stateTab ?? stateBase;
+    if (authoredState !== undefined && authoredState !== '') {
+      return {
+        value: resolveRaw(authoredState),
+        authoredValue: authoredState,
+        source: 'state',
+        sourceLabel: `:${pseudoState}`,
+        isLocalOverride: true,
+        isDeviceOverride: Boolean(stateMob !== undefined || stateTab !== undefined),
+        isStateOverride: true,
+      };
+    }
+  }
+
+  const mobVal = device === 'mobile' ? (block.responsive?.mobile as StyleRecord | undefined)?.[propKey] : undefined;
+  if (mobVal !== undefined && mobVal !== '') {
     return {
-      ...baseStyles,
-      ...(block.responsive?.tablet || {}),
-      ...(block.responsive?.mobile || {}),
+      value: resolveRaw(mobVal),
+      authoredValue: mobVal,
+      source: 'mobile',
+      sourceLabel: 'Mobile',
+      isLocalOverride: true,
+      isDeviceOverride: true,
+      isStateOverride: false,
     };
   }
-  return { ...baseStyles };
+
+  const tabVal = (device === 'tablet' || device === 'mobile')
+    ? (block.responsive?.tablet as StyleRecord | undefined)?.[propKey]
+    : undefined;
+  if (tabVal !== undefined && tabVal !== '') {
+    return {
+      value: resolveRaw(tabVal),
+      authoredValue: tabVal,
+      source: 'tablet',
+      sourceLabel: 'Tablet',
+      isLocalOverride: true,
+      isDeviceOverride: device === 'tablet',
+      isStateOverride: false,
+      inheritedFrom: device === 'mobile' ? 'Tablet' : undefined,
+    };
+  }
+
+  const localVal = (block.styles as StyleRecord | undefined)?.[propKey];
+  if (localVal !== undefined && localVal !== '') {
+    return {
+      value: resolveRaw(localVal),
+      authoredValue: localVal,
+      source: 'local',
+      sourceLabel: 'Local',
+      isLocalOverride: true,
+      isDeviceOverride: false,
+      isStateOverride: false,
+      inheritedFrom: device !== 'desktop' ? 'Desktop' : undefined,
+    };
+  }
+
+  // Class cascade
+  const classIds = block.classNames || [];
+  for (let i = classIds.length - 1; i >= 0; i -= 1) {
+    const cls = classMap.get(classIds[i]);
+    if (!cls) continue;
+    const clsResolved = resolveClassStylesForBlock(
+      { ...block, classNames: [cls.id] },
+      classMap,
+      device,
+      pseudoState === 'normal' ? undefined : pseudoState
+    );
+    const cv = clsResolved[propKey];
+    if (cv !== undefined && cv !== '') {
+      return {
+        value: resolveRaw(cv),
+        authoredValue: cv,
+        source: 'class',
+        sourceLabel: `.${cls.name}`,
+        isLocalOverride: false,
+        isDeviceOverride: false,
+        isStateOverride: false,
+        inheritedFrom: cls.name,
+      };
+    }
+  }
+
+  if (themeDefault !== undefined && themeDefault !== '') {
+    return {
+      value: themeDefault,
+      authoredValue: undefined,
+      source: 'theme',
+      sourceLabel: 'Theme',
+      isLocalOverride: false,
+      isDeviceOverride: false,
+      isStateOverride: false,
+      inheritedFrom: 'Site Theme',
+    };
+  }
+
+  return {
+    value: undefined,
+    authoredValue: undefined,
+    source: 'default',
+    sourceLabel: 'Default',
+    isLocalOverride: false,
+    isDeviceOverride: false,
+    isStateOverride: false,
+  };
+}
+
+function collectStateOverriddenKeys(
+  block: EditorComponent,
+  project?: SiteProject | null
+): Set<string> {
+  const keys = new Set<string>();
+  const states: InteractivePseudoState[] = ['hover', 'focus', 'focus-visible', 'active', 'disabled'];
+  const scan = (rec?: StyleRecord) => {
+    if (!rec) return;
+    for (const [k, v] of Object.entries(rec)) {
+      if (v !== undefined && v !== null && v !== '') keys.add(k);
+    }
+  };
+  if (block.stateStyles) {
+    for (const st of states) {
+      scan(block.stateStyles[st]);
+      scan(block.stateStyles.tablet?.[st]);
+      scan(block.stateStyles.mobile?.[st]);
+    }
+  }
+  if (project && block.classNames?.length) {
+    const map = buildStyleClassLookup(project);
+    for (const cid of block.classNames) {
+      const cls = map.get(cid);
+      if (!cls) continue;
+      for (const st of states) {
+        scan(cls.states?.[st]);
+        scan(cls.responsiveStates?.tablet?.[st]);
+        scan(cls.responsiveStates?.mobile?.[st]);
+      }
+    }
+  }
+  return keys;
 }
 
 export function resolveBlockStyle({
   block,
   theme,
+  project,
   device,
   mode,
   isVisible = true,
+  forcedState = 'normal',
+  inlineFallback = false,
 }: {
   block: EditorComponent;
   theme: SiteTheme;
+  project?: SiteProject;
   device: PreviewDevice;
   mode: RenderMode;
   isVisible?: boolean;
+  forcedState?: StylePseudoState;
+  inlineFallback?: boolean;
 }): ResolvedBlockStyle {
-  const s = resolveResponsiveStyles(block, device);
+  const mergedRaw = resolveResponsiveStyles(
+    block,
+    device,
+    project,
+    mode === 'editor' ? forcedState : 'normal'
+  );
+  const { clean } = sanitizeStyleObject(mergedRaw as Record<string, unknown>);
+
+  // Apply safe inline-fallback constraints if rendering directly in editor DOM
+  if (inlineFallback) {
+    if (clean.position === 'fixed') {
+      clean.position = 'sticky';
+    }
+    if (clean.zIndex !== undefined && clean.zIndex !== 'auto') {
+      const n = Number(clean.zIndex);
+      if (Number.isFinite(n)) {
+        clean.zIndex = Math.max(-INLINE_FALLBACK_MAX_ZINDEX, Math.min(INLINE_FALLBACK_MAX_ZINDEX, n));
+      }
+    }
+  }
 
   const shadowValue =
     theme.shadowDepth === 'crisp'
@@ -68,10 +349,11 @@ export function resolveBlockStyle({
   const safeThemeRadius = Number.isFinite(Number(theme.radius))
     ? Math.max(0, Math.min(200, Number(theme.radius)))
     : 8;
-  const styleRadiusNum = Number(s.borderRadius);
-  const radius = Number.isFinite(styleRadiusNum) && s.borderRadius !== undefined && s.borderRadius !== ''
-    ? styleRadiusNum
-    : safeThemeRadius;
+  const styleRadiusNum = Number.parseFloat(String(clean.borderRadius ?? ''));
+  const radius =
+    Number.isFinite(styleRadiusNum) && clean.borderRadius !== undefined && clean.borderRadius !== ''
+      ? styleRadiusNum
+      : safeThemeRadius;
   const btnRadius = theme.buttonStyle === 'pill' ? 999 : radius;
 
   const animType = block.animation?.type || 'none';
@@ -101,29 +383,59 @@ export function resolveBlockStyle({
         : ''
       : '';
 
-  const wrap: CSSProperties = {
-    width: sanitizeCssValue(s.width, '') || undefined,
-    height: sanitizeCssValue(s.height, '') || undefined,
-    minWidth: sanitizeCssValue(s.minWidth, '') || undefined,
-    maxWidth: sanitizeCssValue(s.maxWidth, '') || undefined,
-    minHeight: sanitizeCssValue(s.minHeight, '') || undefined,
-    maxHeight: sanitizeCssValue(s.maxHeight, '') || undefined,
-    aspectRatio: sanitizeCssValue(s.aspectRatio, '') || undefined,
-    padding: sanitizeCssValue(s.padding, '') || undefined,
-    margin: sanitizeCssValue(s.margin, '') || undefined,
-    background: sanitizeCssValue(s.background, '') || undefined,
-    color: sanitizeCssValue(s.color, '') || sanitizeCssColor(theme.text, '#131416'),
-    textAlign: s.textAlign as CSSProperties['textAlign'],
-    fontSize: sanitizeCssValue(s.fontSize, '') || undefined,
-    border: sanitizeCssValue(s.border, '') || undefined,
-    borderRadius: sanitizeCssValue(s.borderRadius, '') || undefined,
-    boxShadow: sanitizeCssValue(s.boxShadow, '') || shadowValue,
-    fontFamily: sanitizeCssValue(theme.font, 'Inter'),
+  const itemWrap: Record<string, string | number> = {};
+  const surfaceStyles: StyleRecord = {};
+  for (const [k, v] of Object.entries(clean)) {
+    if (v === undefined || v === '') continue;
+    if (ITEM_LAYOUT_KEYS.has(k)) {
+      itemWrap[k] = v;
+    } else {
+      surfaceStyles[k] = v;
+    }
+  }
+
+  // Note: fallback theme color/fontFamily/boxShadow applied when not explicitly set
+  const fullWrapRecord: StyleRecord = {
+    ...surfaceStyles,
+    color: (surfaceStyles.color as string | undefined) || sanitizeCssColor(theme.text, '#131416'),
+    fontFamily: (surfaceStyles.fontFamily as string | undefined) || sanitizeCssValue(theme.font, 'Inter'),
+    boxShadow: (surfaceStyles.boxShadow as string | undefined) || shadowValue,
     ...animCss,
   };
 
+  // In editor mode, display:none blocks stay subtly outlined via wrapper unless in site mode
+  if (mode === 'editor' && fullWrapRecord.display === 'none') {
+    delete fullWrapRecord.display;
+  }
+
+  const wrap = deduplicateShorthandsForReact(fullWrapRecord);
+
+  // Build domWrap omitting props overridden by interactive pseudo-states (so CSS :hover/:focus wins!)
+  const stateOverriddenKeys = collectStateOverriddenKeys(block, project);
+  const domRecord: StyleRecord = { ...fullWrapRecord };
+  if (stateOverriddenKeys.size > 0) {
+    for (const k of stateOverriddenKeys) {
+      delete domRecord[k];
+    }
+  }
+  const domWrap = deduplicateShorthandsForReact(domRecord);
+
+  const classList = [`cc-b-${safeCssId(block.id)}`];
+  if (block.classNames?.length) {
+    for (const cid of block.classNames) {
+      classList.push(makeStyleClassCssName(cid));
+    }
+  }
+  if (mode === 'editor' && forcedState !== 'normal') {
+    classList.push(`cc-force-${forcedState}`);
+  }
+
   return {
     wrap,
+    domWrap,
+    itemWrap: itemWrap as CSSProperties,
+    surfaceClassName: classList.join(' '),
+    stateOverriddenKeys,
     radius,
     btnRadius,
     shadowValue,
@@ -133,37 +445,19 @@ export function resolveBlockStyle({
 }
 
 export function cssObjectToDeclarationString(value: CSSProperties): string {
-  return Object.entries(value)
-    .filter(([, v]) => v != null && v !== '')
-    .map(([key, v]) => {
-      const prop = key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
-      const safeVal = sanitizeCssValue(v);
-      return safeVal ? `${prop}:${safeVal}` : '';
-    })
-    .filter(Boolean)
-    .join(';');
+  return styleObjectToCssText(value as StyleRecord);
 }
 
 export function resolveExportWrapCss(block: EditorComponent, theme: SiteTheme): string {
-  const s = block.styles || {};
-  return cssObjectToDeclarationString({
-    width: s.width as string | undefined,
-    height: s.height as string | undefined,
-    minWidth: s.minWidth as string | undefined,
-    maxWidth: s.maxWidth as string | undefined,
-    minHeight: s.minHeight as string | undefined,
-    maxHeight: s.maxHeight as string | undefined,
-    aspectRatio: s.aspectRatio as string | undefined,
-    padding: s.padding as string | undefined,
-    margin: s.margin as string | undefined,
-    background: s.background as string | undefined,
+  const s = (block.styles || {}) as StyleRecord;
+  const stateKeys = collectStateOverriddenKeys(block, undefined);
+  const filtered: StyleRecord = {
+    ...s,
     color: (s.color as string | undefined) || sanitizeCssColor(theme.text, '#131416'),
-    textAlign: s.textAlign as CSSProperties['textAlign'],
-    fontSize: s.fontSize as string | undefined,
-    border: s.border as string | undefined,
-    borderRadius: s.borderRadius as string | undefined,
-    boxShadow: s.boxShadow as string | undefined,
-    fontFamily: sanitizeCssValue(theme.font, 'Inter'),
+    fontFamily: (s.fontFamily as string | undefined) || sanitizeCssValue(theme.font, 'Inter'),
+  };
+  return styleObjectToCssText(filtered, {
+    excludeKeys: stateKeys.size > 0 ? stateKeys : undefined,
   });
 }
 
@@ -184,4 +478,33 @@ export function collectResponsiveExportCss(blocks: EditorComponent[]): string {
     }
   }
   return lines.join('\n');
+}
+
+export function validateStylePatch(patch: Record<string, unknown>): {
+  clean: ComponentStyle;
+  clearedKeys: string[];
+  rejected: Array<{ key: string; reason: string }>;
+} {
+  const clean: StyleRecord = {};
+  const clearedKeys: string[] = [];
+  const rejected: Array<{ key: string; reason: string }> = [];
+
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined || v === null || v === '') {
+      clearedKeys.push(k);
+      continue;
+    }
+    const res = validateStylePropertyValue(k, v);
+    if (res.ok && res.value !== undefined && res.value !== '') {
+      clean[k] = res.value;
+    } else if (!res.ok) {
+      rejected.push({ key: k, reason: res.reason || 'Invalid CSS value' });
+    }
+  }
+
+  return {
+    clean: clean as ComponentStyle,
+    clearedKeys,
+    rejected,
+  };
 }

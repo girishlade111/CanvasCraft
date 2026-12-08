@@ -13,6 +13,19 @@ export const DEVICE_VIEWPORT_WIDTHS: Record<PreviewDevice, number | null> = {
   mobile: 390,
 };
 
+export const DESKTOP_MIN_LOGICAL_WIDTH = 1024;
+
+/**
+ * Compute logical CSS website viewport width independently of visual canvas zoom.
+ * Desktop stays >= 1024px so zooming never triggers tablet/mobile breakpoints.
+ */
+export function computeStageLogicalWidth(device: PreviewDevice, workspaceWidth: number): number {
+  const fixed = DEVICE_VIEWPORT_WIDTHS[device];
+  if (fixed) return fixed;
+  const safeWidth = Number.isFinite(workspaceWidth) ? workspaceWidth : DESKTOP_MIN_LOGICAL_WIDTH;
+  return Math.max(DESKTOP_MIN_LOGICAL_WIDTH, Math.round(safeWidth - 32));
+}
+
 export interface CanvasVisualPreferences {
   showGrid: boolean;
   showGuides: boolean;
