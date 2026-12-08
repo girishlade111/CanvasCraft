@@ -400,6 +400,23 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
       },
     ];
 
+    // Strict mode blocks incomplete export cleanly when a referenced asset is missing
+    const strictMissingRes = await compileWebsiteExport(
+      project,
+      {
+        target: 'nextJs',
+        includeAllPages: false,
+        selectedPageIds: [project.pages[0].id],
+        excludedLinkPolicy: 'include_linked',
+        packageLocalAssets: true,
+        allowDegradedMissingAssets: false,
+      },
+      { generateZip: false }
+    );
+    expect(strictMissingRes.ok).toBe(false);
+    expect(strictMissingRes.preflight.diagnostics.some((d) => d.code === 'ASSET_MISSING_LOCAL' && d.severity === 'error')).toBe(true);
+
+    // Explicitly approved degraded export preserves closure and emits warning
     const closureRes = await compileWebsiteExport(
       project,
       {
@@ -408,6 +425,7 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
         selectedPageIds: [project.pages[0].id],
         excludedLinkPolicy: 'include_linked',
         packageLocalAssets: true,
+        allowDegradedMissingAssets: true,
       },
       { generateZip: false }
     );
@@ -416,7 +434,7 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
     expect(closureRes.files.has('src/app/shop/page.tsx')).toBe(true);
     expect(closureRes.preflight.summary.missingAssetCount).toBe(1);
     expect(
-      closureRes.preflight.diagnostics.some((d) => d.code === 'ASSET_MISSING_LOCAL')
+      closureRes.preflight.diagnostics.some((d) => d.code === 'ASSET_MISSING_LOCAL' && d.severity === 'warning')
     ).toBe(true);
 
     // Ensure private payment keys & workflow secrets never leak into exported source
