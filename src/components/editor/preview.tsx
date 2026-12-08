@@ -136,6 +136,10 @@ export default function Preview() {
         </div>
       </div>
 
+      <div className="flex shrink-0 items-center justify-center border-b border-line bg-soft px-3 py-1.5 text-center text-[11px] leading-relaxed text-subtle">
+        Preview mode: forms, email, payments, and AI actions are simulated. Nothing is sent, charged, or saved.
+      </div>
+
       <div className="flex-1 overflow-auto">
         <div
           className="mx-auto min-h-full"

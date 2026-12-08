@@ -67,41 +67,58 @@ export function removeBlock(blocks: EditorComponent[], id: string, depth = 0): E
     );
 }
 
+function insertInto(
+  blocks: EditorComponent[],
+  block: EditorComponent,
+  index: number | undefined,
+  parentId: string,
+  depth: number
+): { blocks: EditorComponent[]; inserted: boolean } {
+  if (depth > MAX_TREE_DEPTH) return { blocks, inserted: false };
+
+  for (let position = 0; position < blocks.length; position += 1) {
+    const candidate = blocks[position];
+    if (candidate.id === parentId) {
+      const children = candidate.children || [];
+      const at = index == null ? children.length : Math.max(0, Math.min(index, children.length));
+      const next = [...blocks];
+      next[position] = {
+        ...candidate,
+        children: [...children.slice(0, at), block, ...children.slice(at)],
+      };
+      return { blocks: next, inserted: true };
+    }
+    if (candidate.children?.length) {
+      const nested = insertInto(candidate.children, block, index, parentId, depth + 1);
+      if (nested.inserted) {
+        const next = [...blocks];
+        next[position] = { ...candidate, children: nested.blocks };
+        return { blocks: next, inserted: true };
+      }
+    }
+  }
+
+  return { blocks, inserted: false };
+}
+
 export function insertBlock(
   blocks: EditorComponent[],
   block: EditorComponent,
   index?: number,
   parentId?: string
 ): EditorComponent[] {
+  const at = index == null ? blocks.length : Math.max(0, Math.min(index, blocks.length));
+
   if (!parentId) {
-    const at = index == null ? blocks.length : Math.max(0, Math.min(index, blocks.length));
     return [...blocks.slice(0, at), block, ...blocks.slice(at)];
   }
 
-  let inserted = false;
-  const next = blocks.map((candidate) => {
-    if (candidate.id === parentId) {
-      const children = candidate.children || [];
-      const at = index == null ? children.length : Math.max(0, Math.min(index, children.length));
-      inserted = true;
-      return { ...candidate, children: [...children.slice(0, at), block, ...children.slice(at)] };
-    }
-    if (candidate.children?.length && !inserted) {
-      const children = insertBlock(candidate.children, block, index, parentId);
-      if (children !== candidate.children) {
-        inserted = true;
-        return { ...candidate, children };
-      }
-    }
-    return candidate;
-  });
-
-  // Parent id was stale: keep the block instead of silently dropping it.
-  if (!inserted) {
-    const at = index == null ? blocks.length : Math.max(0, Math.min(index, blocks.length));
+  const result = insertInto(blocks, block, index, parentId, 0);
+  // Parent id was stale: keep the block at the root instead of dropping it.
+  if (!result.inserted) {
     return [...blocks.slice(0, at), block, ...blocks.slice(at)];
   }
-  return next;
+  return result.blocks;
 }
 
 function locate(

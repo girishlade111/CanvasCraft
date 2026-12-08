@@ -53,13 +53,15 @@ export function sanitizeSvg(input: unknown): string {
   if (input == null) return '';
   const value = String(input);
   if (!value) return '';
+  // Explicit allowlist instead of USE_PROFILES: DOMPurify lets USE_PROFILES
+  // override ALLOWED_TAGS, which would silently widen the SVG surface.
   return DOMPurify.sanitize(value, {
-    USE_PROFILES: { svg: true, svgFilters: false },
     ALLOWED_TAGS: SVG_TAGS,
     ALLOWED_ATTR: SVG_ATTRS,
     ALLOW_DATA_ATTR: false,
     FORBID_TAGS: ['script', 'foreignObject', 'iframe', 'object', 'embed'],
     FORBID_ATTR: ['onload', 'onerror', 'onclick', 'href', 'xlink:href'],
+    ALLOW_UNKNOWN_PROTOCOLS: false,
   });
 }
 
@@ -91,7 +93,7 @@ export function sanitizeUrl(input: unknown): string {
 /** Strip control characters from media file names and cap the length. */
 export function sanitizeFileName(input: unknown, fallback = 'upload'): string {
   const name = String(input ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, '-')
     .replace(/[\\/:*?"<>|]/g, '-')
     .trim()
     .slice(0, 120);
