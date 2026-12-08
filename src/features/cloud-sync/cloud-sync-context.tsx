@@ -104,8 +104,8 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
       if (!conflict) return;
 
       if (choice === 'keep_local_copy') {
-        await duplicateProjectSafely(project, {
-          name: `${project.name} (Local Conflict Copy)`,
+        await duplicateProjectSafely(project.id, {
+          newName: `${project.name} (Local Conflict Copy)`,
         });
         if (conflict.serverProjectJson) {
           const remoteDoc = JSON.parse(conflict.serverProjectJson) as SiteProject;

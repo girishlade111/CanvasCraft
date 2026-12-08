@@ -20,7 +20,7 @@ export async function inspectLocalProjectForCloudMigration(
   project: SiteProject
 ): Promise<CloudMigrationPreflight> {
   const val = validateProject(project);
-  if (!val.ok) {
+  if (val.fatal) {
     return {
       validSchema: false,
       validationError: val.issues[0]?.message || 'Schema validation failed.',

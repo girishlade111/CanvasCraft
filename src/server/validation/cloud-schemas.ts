@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { starterProject } from '@/lib/editor-data';
 import { normalizeProject, validateProject } from '@/lib/project-schema';
 import type { SiteProject } from '@/lib/editor-types';
 import { ApiError } from '../errors/api-errors';
@@ -135,14 +136,14 @@ export function validateAndSanitizeCloudDocument(
   fallbackProjectId: string
 ): { project: SiteProject; excludedCategories: string[]; serializedJson: string; sizeBytes: number } {
   const val = validateProject(rawDocument);
-  if (!val.ok) {
+  if (val.fatal) {
     throw new ApiError(
       'INVALID_REQUEST',
       `Invalid website document: ${val.issues[0]?.message || 'schema validation failed.'}`
     );
   }
 
-  const normalized = normalizeProject(rawDocument);
+  const normalized = normalizeProject(rawDocument, starterProject('Cloud Project', fallbackProjectId));
   if (normalized.fatal) {
     throw new ApiError('INVALID_REQUEST', normalized.issues[0]?.message || 'Document normalization failed.');
   }

@@ -146,6 +146,8 @@ export class CloudSyncCoordinator {
     }
 
     const op: PendingSyncOperation = {
+      id: opId,
+      siteId: project.id,
       operationId: opId,
       accountId: auth.uid,
       workspaceId: auth.workspaceId,

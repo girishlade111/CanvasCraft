@@ -152,7 +152,7 @@ export interface CloudVersionRecord {
 }
 
 export interface PendingSyncOperation {
-  id?: string;
+  id: string;
   siteId?: string;
   operationId: string;
   accountId: string;
