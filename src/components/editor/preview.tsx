@@ -4,7 +4,11 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { Columns2, RotateCw, X } from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
 import { findPage } from '@/lib/editor-data';
-import { DEVICE_PRESETS, clampViewportDimensions } from '@/editor/responsive/presets/device-presets';
+import {
+  DEVICE_PRESETS,
+  clampViewportHeight,
+  clampViewportWidth,
+} from '@/editor/responsive/presets/device-presets';
 import {
   getProjectBreakpoints,
   resolveActiveBreakpointForWidth,
@@ -112,9 +116,8 @@ export default function Preview() {
   };
 
   const applyClamped = (nextW: number, nextH: number) => {
-    const clamped = clampViewportDimensions(nextW, nextH);
-    setWidth(clamped.width);
-    setHeight(clamped.height);
+    setWidth(clampViewportWidth(nextW));
+    setHeight(clampViewportHeight(nextH));
   };
 
   const singleSid = `${sessionBase}-single`;
@@ -188,7 +191,7 @@ export default function Preview() {
                 <option value="">Custom</option>
                 {DEVICE_PRESETS.map((preset) => (
                   <option key={preset.id} value={preset.id}>
-                    {preset.label} ({preset.width}x{preset.height})
+                    {preset.name} ({preset.width}x{preset.height})
                   </option>
                 ))}
               </select>

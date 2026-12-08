@@ -42,7 +42,7 @@ export default function SiteTesterPanel() {
   if (!context || !report) return null;
   const { project, updateProject, versions, saveVersion, restoreVersion, publishSite, setActivePage, selectBlock } = context;
 
-  const filteredIssues = (diagnostics?.issues || []).filter(
+  const filteredIssues = (diagnostics?.diagnostics || []).filter(
     (issue) => severityFilter === 'all' || issue.severity === severityFilter
   );
 
@@ -167,13 +167,13 @@ export default function SiteTesterPanel() {
                   </span>
                   <span
                     className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      diagnostics.horizontalOverflowPx > 0
+                      diagnostics.hasGlobalOverflow
                         ? 'bg-red-100 text-red-800'
                         : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {diagnostics.horizontalOverflowPx > 0
-                      ? `Overflow +${diagnostics.horizontalOverflowPx}px`
+                    {diagnostics.hasGlobalOverflow
+                      ? `Overflow +${Math.max(0, diagnostics.documentScrollWidth - diagnostics.documentClientWidth)}px`
                       : 'No Overflow'}
                   </span>
                 </div>
@@ -231,7 +231,10 @@ export default function SiteTesterPanel() {
                         {issue.category}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] leading-[1.4] text-subtle">{issue.detail}</p>
+                    <p className="mt-0.5 text-[11px] leading-[1.4] text-subtle">{issue.description}</p>
+                    {issue.evidence && (
+                      <p className="mt-0.5 font-mono text-[10px] text-subtle/90">{issue.evidence}</p>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {issue.blockId && (
                         <button
