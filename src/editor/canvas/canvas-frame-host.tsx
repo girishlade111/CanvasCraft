@@ -707,6 +707,12 @@ export function CanvasFrameHost() {
       const capability = getEffectiveResizeCapability(block, parentBlock);
       if (!capability.resizable || !capability.handles.includes(handle)) return;
 
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        /* Synthetic events without active pointerId */
+      }
+
       const parentRect = parentId ? rectsById[parentId] ?? null : normalizeRect(0, 0, stageWidth, frameHeight);
       const siblingList = parentBlock?.children ?? activeBlocks;
       const siblingRects = siblingList
@@ -1195,7 +1201,7 @@ export function CanvasFrameHost() {
                   }
                   style={{ width: stageLogicalWidth, height: Math.max(540, frameHeight), minHeight: 540 }}
                   className={`block rounded-xl border border-line/70 bg-transparent ${
-                    handActive ? 'pointer-events-none' : ''
+                    handActive || Boolean(activeResize) || Boolean(marqueeRect) ? 'pointer-events-none' : ''
                   }`}
                 />
               )}

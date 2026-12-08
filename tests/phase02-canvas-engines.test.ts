@@ -109,7 +109,7 @@ describe('Phase 02 viewport & geometry engine', () => {
       expect(delta.y).toBeCloseTo(-20 / z, 4);
     }
 
-    const ws = clientPointToWorkspace({ x: 500, y: 400 }, { left: 100, top: 80, width: 800, height: 600 }, { x: 20, y: 50 });
+    const ws = clientPointToWorkspace({ x: 500, y: 400 }, { left: 100, top: 80 }, { x: 20, y: 50 });
     expect(ws).toEqual({ x: 420, y: 370 });
 
     const iframeDocRect = iframeViewportRectToStageRect({ left: 10, top: 20, width: 200, height: 100 }, { x: 0, y: 150 });
