@@ -346,15 +346,31 @@ export function StylePresetsSection({
   );
 }
 
+import { isBaseBreakpointId } from '@/editor/responsive/breakpoints/breakpoint-engine';
+import {
+  getTokenAuthoredValueForBreakpoint,
+  RESPONSIVE_TOKEN_CATEGORIES,
+} from '@/editor/styles/tokens/token-resolver';
+
 export function DesignTokensSection({
   project,
+  activeBreakpointId = 'desktop',
+  activeBreakpointLabel = 'Desktop',
   onCreateToken,
   onUpdateToken,
+  onUpdateTokenResponsive,
   onDeleteToken,
 }: {
   project: SiteProject;
+  activeBreakpointId?: string;
+  activeBreakpointLabel?: string;
   onCreateToken: (name: string, category: DesignTokenCategory, value: string) => void;
   onUpdateToken: (tokenId: string, patch: { name?: string; value?: string }) => void;
+  onUpdateTokenResponsive?: (
+    tokenId: string,
+    breakpointId: string,
+    value: string | undefined
+  ) => void;
   onDeleteToken: (tokenId: string, mode: 'detach' | 'clear') => void;
 }) {
   const [name, setName] = useState('');
@@ -473,6 +489,45 @@ export function DesignTokensSection({
                     className="h-6 min-w-0 flex-1 rounded border border-line bg-raised/50 px-1.5 text-[10px]"
                   />
                 </div>
+                {!isBaseBreakpointId(activeBreakpointId) &&
+                  RESPONSIVE_TOKEN_CATEGORIES.has(tok.category) &&
+                  onUpdateTokenResponsive && (
+                    <div className="flex items-center gap-1.5 pt-1 text-[10px]">
+                      <span className="shrink-0 text-brand">
+                        {activeBreakpointLabel}
+                      </span>
+                      <input
+                        aria-label={`Token ${tok.name} ${activeBreakpointLabel} override`}
+                        value={
+                          getTokenAuthoredValueForBreakpoint(
+                            tok,
+                            activeBreakpointId,
+                            project
+                          ) ?? ''
+                        }
+                        placeholder={`Inherit (${tok.value})`}
+                        onChange={(e) =>
+                          onUpdateTokenResponsive(
+                            tok.id,
+                            activeBreakpointId,
+                            e.target.value.trim() ? e.target.value : undefined
+                          )
+                        }
+                        className="h-5 min-w-0 flex-1 rounded border border-brand/40 bg-soft/30 px-1.5 text-[10px]"
+                      />
+                      {tok.responsiveValues?.[activeBreakpointId] && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateTokenResponsive(tok.id, activeBreakpointId, undefined)
+                          }
+                          className="text-[9px] text-subtle hover:text-ink"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  )}
                 {confirmDeleteId === tok.id && (
                   <div className="flex items-center justify-between gap-1 rounded border border-amber-200 bg-amber-50 p-1 text-[10px] text-amber-950">
                     <span>Referenced {refs}x:</span>

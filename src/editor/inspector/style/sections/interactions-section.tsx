@@ -49,12 +49,18 @@ const TIMING_OPTIONS = [
 export function InteractionsSection({
   block,
   styles,
+  breakpointId,
+  breakpointLabel,
   onChangeStyle,
   onUpdateLegacyAnimation,
   onUpdateCssAnimation,
+  onUpdateResponsiveAnimation,
 }: StyleSectionProps & {
   onUpdateLegacyAnimation: (patch: Partial<NonNullable<typeof block.animation>>) => void;
   onUpdateCssAnimation: (spec: CssAnimationSpec | undefined) => void;
+  onUpdateResponsiveAnimation?: (
+    override: { enabled?: boolean; durationMs?: number; delayMs?: number } | undefined
+  ) => void;
 }) {
   const transitions = useMemo(() => parseTransitions(styles.transition), [styles.transition]);
 
@@ -425,6 +431,117 @@ export function InteractionsSection({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {breakpointId && breakpointId !== 'desktop' && onUpdateResponsiveAnimation && (
+          <div className="space-y-1.5 border-t border-rule pt-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-medium text-ink">
+                Breakpoint Override ({breakpointLabel || breakpointId})
+              </span>
+              {block.responsiveAnimation?.[breakpointId] && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateResponsiveAnimation(undefined)}
+                  className="text-[10px] text-subtle hover:text-ink"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'inherit', label: 'Inherit' },
+                  { id: 'enable', label: 'Enable' },
+                  { id: 'disable', label: 'Disable' },
+                ] as const
+              ).map((opt) => {
+                const curr = block.responsiveAnimation?.[breakpointId]?.enabled;
+                const active =
+                  (opt.id === 'inherit' && curr === undefined) ||
+                  (opt.id === 'enable' && curr === true) ||
+                  (opt.id === 'disable' && curr === false);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      const prev = block.responsiveAnimation?.[breakpointId] || {};
+                      if (opt.id === 'inherit') {
+                        const { enabled: _ignored, ...rest } = prev;
+                        onUpdateResponsiveAnimation(
+                          Object.keys(rest).length > 0 ? rest : undefined
+                        );
+                      } else {
+                        onUpdateResponsiveAnimation({
+                          ...prev,
+                          enabled: opt.id === 'enable',
+                        });
+                      }
+                    }}
+                    className={`rounded border py-1 text-[10px] ${
+                      active
+                        ? 'border-brand bg-soft font-medium text-ink'
+                        : 'border-line text-subtle hover:text-ink'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="space-y-0.5 text-[10px] text-subtle">
+                <span>Duration (ms)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={block.responsiveAnimation?.[breakpointId]?.durationMs ?? ''}
+                  placeholder="Inherit"
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const prev = block.responsiveAnimation?.[breakpointId] || {};
+                    if (!raw) {
+                      const { durationMs: _d, ...rest } = prev;
+                      onUpdateResponsiveAnimation(
+                        Object.keys(rest).length > 0 ? rest : undefined
+                      );
+                    } else {
+                      const num = Math.max(0, Math.min(10000, Number(raw) || 0));
+                      onUpdateResponsiveAnimation({ ...prev, durationMs: num });
+                    }
+                  }}
+                  className="h-6 w-full rounded border border-line bg-surface px-1.5 text-[10px] text-ink"
+                />
+              </label>
+              <label className="space-y-0.5 text-[10px] text-subtle">
+                <span>Delay (ms)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={block.responsiveAnimation?.[breakpointId]?.delayMs ?? ''}
+                  placeholder="Inherit"
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const prev = block.responsiveAnimation?.[breakpointId] || {};
+                    if (!raw) {
+                      const { delayMs: _dl, ...rest } = prev;
+                      onUpdateResponsiveAnimation(
+                        Object.keys(rest).length > 0 ? rest : undefined
+                      );
+                    } else {
+                      const num = Math.max(0, Math.min(10000, Number(raw) || 0));
+                      onUpdateResponsiveAnimation({ ...prev, delayMs: num });
+                    }
+                  }}
+                  className="h-6 w-full rounded border border-line bg-surface px-1.5 text-[10px] text-ink"
+                />
+              </label>
+            </div>
           </div>
         )}
       </div>

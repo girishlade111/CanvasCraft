@@ -1,4 +1,9 @@
-import type { DesignToken, EditorComponent, PreviewDevice } from '@/lib/editor-types';
+import type {
+  DesignToken,
+  EditorComponent,
+  PreviewDevice,
+  ResponsiveMediaEntry,
+} from '@/lib/editor-types';
 import type { Rect } from '@/editor/canvas/geometry/canvas-geometry';
 import type {
   BlockStyleCapabilities,
@@ -28,4 +33,5 @@ export interface StyleSectionProps {
   onCancelPreview: () => void;
   onResetKey: (propKey: string) => void;
   onOpenMedia: (onPick: (url: string) => void) => void;
+  onUpdateResponsiveMedia?: (entry: ResponsiveMediaEntry | undefined) => { ok: boolean; reason?: string };
 }

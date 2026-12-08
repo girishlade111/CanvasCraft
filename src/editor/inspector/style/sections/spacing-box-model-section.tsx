@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { parseBoxSides } from '@/editor/styles/validation/style-validator';
 import {
   CssUnitField,
   LinkedToggleButton,
 } from '@/editor/inspector/style/controls/style-controls';
+import { FluidValueEditor } from '@/editor/inspector/responsive/controls/fluid-value-editor';
 import type { StyleSectionProps } from '@/editor/inspector/style/types';
 
 type BoxLinkMode = 'independent' | 'axis' | 'all';
@@ -14,6 +15,7 @@ type BoxLinkMode = 'independent' | 'axis' | 'all';
 export function SpacingBoxModelSection({
   styles,
   tokens,
+  viewportWidth,
   measuredRect,
   getSource,
   onChangeStyle,
@@ -24,6 +26,8 @@ export function SpacingBoxModelSection({
 }: StyleSectionProps) {
   const [marginMode, setMarginMode] = useState<BoxLinkMode>('independent');
   const [paddingMode, setPaddingMode] = useState<BoxLinkMode>('independent');
+  const [showFluidSpacing, setShowFluidSpacing] = useState(false);
+  const [fluidSpacingTarget, setFluidSpacingTarget] = useState<'padding' | 'margin' | 'gap'>('padding');
 
   const marginShorthand = parseBoxSides(styles.margin);
   const paddingShorthand = parseBoxSides(styles.padding);
@@ -409,6 +413,52 @@ export function SpacingBoxModelSection({
             onReset={() => onResetKey('paddingLeft')}
           />
         </div>
+      </div>
+
+      <div className="space-y-1.5 border-t border-rule pt-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-medium uppercase tracking-wider text-subtle">
+            Fluid Spacing
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowFluidSpacing((v) => !v)}
+            aria-expanded={showFluidSpacing}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] ${
+              showFluidSpacing ? 'border-brand/50 bg-soft text-brand' : 'border-line text-subtle hover:text-ink'
+            }`}
+          >
+            <SlidersHorizontal className="h-2.5 w-2.5" />
+            {showFluidSpacing ? 'Hide' : 'Clamp Generator'}
+          </button>
+        </div>
+        {showFluidSpacing && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1">
+              {(['padding', 'margin', 'gap'] as const).map((prop) => (
+                <button
+                  key={prop}
+                  type="button"
+                  onClick={() => setFluidSpacingTarget(prop)}
+                  className={`flex-1 rounded border py-0.5 text-[10px] ${
+                    fluidSpacingTarget === prop
+                      ? 'border-brand bg-soft font-medium text-ink'
+                      : 'border-line text-subtle hover:text-ink'
+                  }`}
+                >
+                  {prop}
+                </button>
+              ))}
+            </div>
+            <FluidValueEditor
+              mode="spacing"
+              currentValue={String(styles[fluidSpacingTarget] || '')}
+              viewportWidth={viewportWidth}
+              onApply={(css) => onChangeStyle({ [fluidSpacingTarget]: css })}
+              onClear={() => onResetKey(fluidSpacingTarget)}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -8,9 +9,11 @@ import {
   Italic,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Trash2,
   Underline,
 } from 'lucide-react';
+import { FluidValueEditor } from '@/editor/inspector/responsive/controls/fluid-value-editor';
 import { fontLibrary } from '@/lib/editor-data';
 import {
   parseTextShadows,
@@ -28,6 +31,7 @@ export function TypographySection({
   styles,
   tokens,
   capabilities,
+  viewportWidth,
   getSource,
   onChangeStyle,
   onPreviewStyle,
@@ -35,6 +39,7 @@ export function TypographySection({
   onCancelPreview,
   onResetKey,
 }: StyleSectionProps) {
+  const [showFluidFont, setShowFluidFont] = useState(false);
   if (!capabilities.supportsTypography) {
     return (
       <p className="text-[11px] text-subtle">
@@ -99,6 +104,33 @@ export function TypographySection({
         onChange={(v) => onChangeStyle({ fontFamily: v })}
         onReset={() => onResetKey('fontFamily')}
       />
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => setShowFluidFont((v) => !v)}
+            aria-expanded={showFluidFont}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] ${
+              showFluidFont || String(styles.fontSize || '').includes('clamp(')
+                ? 'border-brand/50 bg-soft text-brand'
+                : 'border-line text-subtle hover:text-ink'
+            }`}
+          >
+            <SlidersHorizontal className="h-2.5 w-2.5" />
+            Fluid Size
+          </button>
+        </div>
+        {showFluidFont && (
+          <FluidValueEditor
+            mode="typography"
+            currentValue={String(styles.fontSize || '')}
+            viewportWidth={viewportWidth}
+            onApply={(css) => onChangeStyle({ fontSize: css })}
+            onClear={() => onResetKey('fontSize')}
+          />
+        )}
+      </div>
 
       <div className="grid grid-cols-2 gap-2">
         <CssUnitField

@@ -1,25 +1,38 @@
 "use client";
 
+import { useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import {
   CssKeywordSelect,
   CssSegmentedButtons,
   CssUnitField,
 } from '@/editor/inspector/style/controls/style-controls';
+import { FluidValueEditor } from '@/editor/inspector/responsive/controls/fluid-value-editor';
+import { ResponsiveMediaControls } from '@/editor/inspector/responsive/controls/responsive-media-controls';
 import type { StyleSectionProps } from '@/editor/inspector/style/types';
 
 const SIZE_UNITS = ['px', '%', 'rem', 'em', 'vw', 'vh', 'ch', 'svh', 'lvh', 'dvh'] as const;
 
 export function SizeSection({
+  block,
   styles,
   capabilities,
   tokens,
+  breakpointId,
+  breakpointLabel,
+  viewportWidth,
   getSource,
   onChangeStyle,
   onPreviewStyle,
   onCommitPreview,
   onCancelPreview,
   onResetKey,
+  onOpenMedia,
+  onUpdateResponsiveMedia,
 }: StyleSectionProps) {
+  const [showFluidSize, setShowFluidSize] = useState(false);
+  const [fluidProp, setFluidProp] = useState<'width' | 'maxWidth' | 'minHeight' | 'height'>('maxWidth');
+
   return (
     <div className="space-y-2.5">
       <div className="grid grid-cols-2 gap-2">
@@ -181,6 +194,62 @@ export function SizeSection({
             onChange={(v) => onChangeStyle({ objectPosition: v })}
           />
         </div>
+      )}
+
+      <div className="space-y-1.5 border-t border-rule pt-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-medium uppercase tracking-wider text-subtle">
+            Fluid Sizing
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowFluidSize((v) => !v)}
+            aria-expanded={showFluidSize}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] ${
+              showFluidSize ? 'border-brand/50 bg-soft text-brand' : 'border-line text-subtle hover:text-ink'
+            }`}
+          >
+            <SlidersHorizontal className="h-2.5 w-2.5" />
+            {showFluidSize ? 'Hide' : 'Clamp Generator'}
+          </button>
+        </div>
+        {showFluidSize && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1">
+              {(['width', 'maxWidth', 'minHeight', 'height'] as const).map((prop) => (
+                <button
+                  key={prop}
+                  type="button"
+                  onClick={() => setFluidProp(prop)}
+                  className={`flex-1 rounded border py-0.5 text-[10px] ${
+                    fluidProp === prop
+                      ? 'border-brand bg-soft font-medium text-ink'
+                      : 'border-line text-subtle hover:text-ink'
+                  }`}
+                >
+                  {prop}
+                </button>
+              ))}
+            </div>
+            <FluidValueEditor
+              mode="spacing"
+              currentValue={String(styles[fluidProp] || '')}
+              viewportWidth={viewportWidth}
+              onApply={(css) => onChangeStyle({ [fluidProp]: css })}
+              onClear={() => onResetKey(fluidProp)}
+            />
+          </div>
+        )}
+      </div>
+
+      {block.type === 'Image' && breakpointId && onUpdateResponsiveMedia && (
+        <ResponsiveMediaControls
+          block={block}
+          breakpointId={breakpointId}
+          breakpointLabel={breakpointLabel || breakpointId}
+          onChangeMedia={onUpdateResponsiveMedia}
+          onOpenMedia={onOpenMedia}
+        />
       )}
     </div>
   );
