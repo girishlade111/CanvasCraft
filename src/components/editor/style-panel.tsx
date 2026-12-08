@@ -186,7 +186,7 @@ export default function StylePanel() {
         return <>
           <Field label="Heading" value={p.title || ''} onChange={(v) => setProp('title', v)} />
           <Field label="Button label" value={p.buttonLabel || ''} onChange={(v) => setProp('buttonLabel', v)} />
-          <Field label="Form endpoint" value={p.recipient || ''} onChange={(v) => setProp('recipient', v)} placeholder="https://… or mailto:you@example.com" />
+          <Field label="Form endpoint" value={p.recipient || ''} onChange={(v) => setProp('recipient', v)} placeholder="https://… or mailto:hello@northandco.com" />
           <p className="text-[12px] leading-[1.5] text-subtle">Leave empty to preview without a backend. The export connects real forms to your endpoint.</p>
         </>;
       case 'Divider':
