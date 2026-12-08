@@ -116,7 +116,7 @@ export function createImmutableExportSnapshot(
   for (const issue of normalized.issues) {
     warnings.push({
       code: `SNAPSHOT_${issue.code || 'NORMALIZED'}`,
-      severity: issue.severity === 'error' ? 'warning' : 'info',
+      severity: 'info',
       message: issue.message,
       recommendedAction: 'Review the normalized field in the editor if output differs from expectations.',
     });

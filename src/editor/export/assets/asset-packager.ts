@@ -101,7 +101,7 @@ export function decodeValidatedDataUrl(dataUrl: string): {
   bytes?: Uint8Array;
   reason?: string;
 } {
-  const match = /^data:([^;,]+)(;charset=[^;,]+)?(;base64)?,(.*)$/is.exec(dataUrl.trim());
+  const match = /^data:([^;,]+)(;charset=[^;,]+)?(;base64)?,([\s\S]*)$/i.exec(dataUrl.trim());
   if (!match) return { ok: false, reason: 'Malformed data URL syntax.' };
   const mimeType = match[1].toLowerCase().trim();
   if (!ALLOWED_EXPORT_DATA_MIME.has(mimeType)) {

@@ -265,7 +265,7 @@ export function collectExportAssetDependencies(
     }
   }
   for (const tok of doc.designTokens) {
-    if (tok.category === 'fontFamily' && tok.value) {
+    if (tok.category === 'font' && tok.value) {
       fontFamilyNames.add(tok.value.replace(/^['"]|['"]$/g, ''));
     }
     if (typeof tok.value === 'string' && (tok.value.includes('cc-asset://') || tok.value.startsWith('data:'))) {

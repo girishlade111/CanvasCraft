@@ -835,8 +835,11 @@ export function renderStaticExportNode(node: ExportNode, ctx: StaticRenderContex
       return `<div class="${cls} cc-dismissible" style="${fullStyle}"><div style="${inner};padding:16px;${R};border:1px solid ${M};background:${surface};display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><p style="margin:0;font-size:13px;flex:1">${escHtml(p.message || '')}</p><div style="display:flex;gap:8px"><button type="button" class="cc-dismiss-btn" style="height:34px;padding:0 12px;border-radius:${btnRadius};border:1px solid ${M};background:transparent;color:inherit;font-size:12.5px;cursor:pointer">${escHtml(p.declineLabel || 'Essential only')}</button><button type="button" class="cc-dismiss-btn" style="height:34px;padding:0 14px;border-radius:${btnRadius};border:0;background:${P};color:#fff;font-size:12.5px;cursor:pointer">${escHtml(p.acceptLabel || 'Accept')}</button></div></div></div>`;
     case 'EmptyState':
       return `<div class="${cls}" style="${fullStyle}"><div style="max-width:460px;margin:0 auto;text-align:center;padding:28px;${R};border:1px dashed ${M}"><h3 style="margin:0 0 8px;font-size:17px">${escHtml(p.title || '')}</h3><p style="margin:0 0 16px;font-size:13.5px;opacity:.75">${escHtml(p.description || '')}</p>${p.ctaLabel ? `<a ${makeLinkAttrs(p.ctaUrl, ctx)} style="display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:${btnRadius};background:${P};color:#fff;font-size:13px;text-decoration:none">${escHtml(p.ctaLabel)}</a>` : ''}</div></div>`;
-    case 'SkeletonBlock':
-      return `<div class="${cls}" style="${fullStyle}"><div aria-busy="true" aria-label="Loading placeholder" style="${inner};display:grid;gap:10px">${p.variant === 'card' ? `<div style="height:140px;${R};background:${M}"></div>` : ''}${Array.from({ length: Math.max(1, Math.min(12, Number(p.lines) || 3)) }, (_, idx, arr) => `<div style="height:14px;width:${idx === arr.length - 1 ? '65%' : '100%'};border-radius:6px;background:${M}"></div>`).join('')}</div></div>`;
+    case 'SkeletonBlock': {
+      const skLines = Math.max(1, Math.min(12, Number(p.lines) || 3));
+      const skBars = Array.from({ length: skLines }, (_, idx) => `<div style="height:14px;width:${idx === skLines - 1 ? '65%' : '100%'};border-radius:6px;background:${M}"></div>`).join('');
+      return `<div class="${cls}" style="${fullStyle}"><div aria-busy="true" aria-label="Loading placeholder" style="${inner};display:grid;gap:10px">${p.variant === 'card' ? `<div style="height:140px;${R};background:${M}"></div>` : ''}${skBars}</div></div>`;
+    }
 
     case 'ComponentInstance':
       // Should already be expanded; fallback renders children cleanly if ever passed directly

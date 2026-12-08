@@ -9,7 +9,12 @@ import type {
 
 type AdapterSeed = Omit<BlockExportAdapterMeta, 'type' | 'category'>;
 
-const STATIC_ONLY = (modules: string[] = []): Partial<AdapterSeed> => ({
+const STATIC_ONLY = (
+  modules: string[] = []
+): Pick<
+  AdapterSeed,
+  'staticMarkup' | 'staticInteraction' | 'nextJsMarkup' | 'nextJsInteraction' | 'requiredRuntimeModules'
+> => ({
   staticMarkup: 'full',
   staticInteraction: modules.length ? 'standalone' : 'none',
   nextJsMarkup: 'full',
