@@ -47,6 +47,7 @@ export function EditorProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Corrupt or unavailable storage: keep the starter project.
     }
+    if (window.innerWidth < 1024) setDevice('mobile');
     setLoaded(true);
   }, []);
 
