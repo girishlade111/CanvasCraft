@@ -89,3 +89,41 @@ Phase 03 replaces the flat style section with a modular Webflow/Framer-inspired 
 5. **Confirm style resolution & renderer routing**: `resolveBlockStyle` and `generateProjectStylesheet` automatically include every registered property; if the property targets an inner semantic element (like `Heading` text or `Button` link), add it to `pickTypographyStyles` or `BUTTON_TARGET_STYLE_KEYS` in `src/editor/blocks/shared.tsx` and `css-generator.ts`.
 6. **Confirm static/Next.js export** in `src/lib/editor-export.ts` (and `NEXTJS_STYLE_KEYS` in `src/lib/nextjs-export.ts` if applicable).
 7. **Add regression tests** in `tests/phase03-style-system.test.ts` covering validation, cascade, and export output.
+
+## Phase 04 — Advanced Responsive Website Builder
+
+Phase 04 generalizes CanvasCraft from 3 fixed device buckets into a dynamic, desktop-first cascading `max-width` breakpoint engine while preserving `SiteProject` version 2 backward compatibility.
+
+### Responsive Architecture Layers
+
+1. **Responsive Types, Presets, & Breakpoint Engine (`src/editor/responsive/`)**
+   - `BASE_BREAKPOINT_ID = 'desktop'` anchors all desktop-first base styles, classes, tokens, and visibility.
+   - `project.breakpoints` stores custom/editable `ResponsiveBreakpoint` rules (`maxWidth`, `previewWidth`, optional `previewHeight`, `enabled`) sorted descending by `maxWidth` so CSS cascade specificity runs largest -> smallest.
+   - `DEVICE_PRESETS` (10 logical CSS viewport presets from 320x568 to 2560x1080) remain strictly decoupled from CSS breakpoint thresholds (`maxWidth`).
+   - `resolveActiveBreakpointForWidth(breakpoints, width)` resolves the narrowest enabled `maxWidth >= width` rule (exact boundary inclusive); `getBreakpointCascadeChain` builds ordered `[largest .. target]` override chains.
+
+2. **Migration & Backward Compatibility (`src/editor/responsive/migration/responsive-migration.ts`)**
+   - `migrateResponsiveProjectData` runs idempotently inside `finalizeProject` / store normalization, converting legacy `hiddenOnDesktop`/`hiddenOnTablet`/`hiddenOnMobile` to `responsiveVisibility` (while keeping legacy flags in sync for older readers) and `stateStyles.tablet`/`mobile` to `stateStyles.responsive`.
+   - Breakpoint keys use arbitrary IDs (`Record<string, ...>`) with safe deletion (`deleteBreakpointFromProject` blocks accidental deletion when referenced unless explicit `'transfer'` with `'keep-target'` / `'overwrite-target'` or `'remove'` is chosen).
+
+3. **Ephemeral Viewport & Canvas Workspace (`src/editor/canvas/viewport/`)**
+   - `CanvasViewportState` tracks arbitrary `viewportWidth` (`240–3840`), `viewportHeight` (`240–2400`), `viewportHeightMode` (`'auto' | 'fixed'`), `orientation`, `breakpointEditingMode` (`'auto' | 'pinned'`), `activeBreakpointId`, and `rulerUnit`.
+   - Workspace zoom (`10%–400%`) scales the outer stage transform while preserving true 1:1 CSS layout width inside `canvas-frame-host.tsx` (using `ring-1` rather than border to prevent pixel subtraction on `contentWindow.innerWidth`).
+   - `ResponsiveRuler` renders zoom-aware ticks with `0px` aligned to the stage left edge plus clickable breakpoint markers; left/right/bottom stage handles resize the live viewport via `rAF` without creating undo entries.
+
+4. **Fluid CSS Math, Responsive Cascade, & Dynamic `@media` CSS**
+   - `src/editor/styles/validation/fluid-css.ts` provides a recursive-descent validator for `min()`, `max()`, `clamp()`, and `calc()` with dimension/operator checks, nesting depth limit (`4`), and linear `generateFluidClamp` calculation.
+   - `token-resolver.ts` adds breakpoint-specific CSS variable overrides (`--cc-tok-*`) for `fontSize`, `spacing`, and `radius` tokens.
+   - `style-resolver.ts` and `css-generator.ts` omit inline responsive-overridden properties (`domWrap` / `collectResponsiveOverriddenKeys`) when `useMediaQueries: true` so descending `@media (max-width: <maxWidth>px)` rules target `.cc-b-<id>`, `.cc-layout-target`, `.cc-typo-target`, `.cc-btn-target`, and visibility restoration (`display: <resolved> !important`) accurately across true preview (`/editor/preview-frame`), Multi-Device Comparison, Live Site Runner, static HTML export (including `<picture><source>` media switching), and Next.js export.
+
+5. **Responsive Diagnostics & Bridge (`src/editor/responsive/diagnostics/`, `src/editor/bridge/canvas-bridge.ts`)**
+   - `scanRenderedResponsiveDiagnostics` evaluates real iframe DOM geometry for horizontal overflow, clipped containers, Grid child track conflicts at the active breakpoint, missing image `alt`, small tap-target heuristics, and fixed-height risks.
+   - Typed Zod-validated bridge messages (`UPDATE_VIEWPORT`, `UPDATE_BREAKPOINT_CONTEXT`, `REQUEST_RESPONSIVE_DIAGNOSTICS`, `RESPONSIVE_DIAGNOSTICS_RESULT`) synchronize viewport state and diagnostics across the same-origin frame boundary.
+
+### How to Add a Responsive-Capable Feature
+
+1. **Extend persistent data** on `EditorComponent`, `StyleClassDefinition`, or `DesignToken` (using `Record<string, ...>` keyed by breakpoint ID, optional in Zod schemas in `src/lib/project-schema.ts`).
+2. **Update migration & breakpoint lifecycle** in `responsive-migration.ts` and `breakpoint-engine.ts` (`countBreakpointReferences`, `deleteBreakpointFromProject`) so breakpoint transfer, duplication, and reference counting remain atomic and undoable.
+3. **Resolve cascade order via `getBreakpointCascadeChain`** in `style-resolver.ts` / `css-generator.ts` rather than hardcoding `'tablet'` or `'mobile'` checks; ensure inline styles omit responsive-overridden keys when `@media` mode is active.
+4. **Gate mutations through `EditorEngineStore`** with `isTargetLocked` enforcement and atomic `commitDocument` transactions.
+5. **Verify parity across exports & isolated preview** (`src/lib/editor-export.ts`, `src/lib/nextjs-export.ts`, `/editor/preview-frame`) and add deterministic unit/regression tests in `tests/phase04-responsive-system.test.ts`.
