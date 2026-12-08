@@ -36,9 +36,9 @@ export default function AiTemplateGenerator() {
     <Dialog open={isAiGeneratorOpen} onOpenChange={setIsAiGeneratorOpen}>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
-          <DialogTitle>Generate with AI</DialogTitle>
+          <DialogTitle>Generate with Local AI</DialogTitle>
           <DialogDescription>
-            Describe the website you want to build. The AI will generate a starting template for you.
+            Uses local rule-based layout matching (or optional Genkit backend when configured) to scaffold a starter layout.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">

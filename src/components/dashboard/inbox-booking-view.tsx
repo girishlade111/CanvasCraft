@@ -5,6 +5,7 @@ import { Calendar, Download, Inbox, Plus, Trash2, Users } from 'lucide-react';
 import type { BookingRecord, FormSubmission, SiteMember, SiteProject } from '@/lib/editor-types';
 import { uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
+import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 
 export default function InboxBookingView({
@@ -14,6 +15,7 @@ export default function InboxBookingView({
   site: SiteProject;
   onUpdateSite: (next: SiteProject) => Promise<void>;
 }) {
+  const { toast } = useToast();
   const [submissions, setSubmissions] = useState<FormSubmission[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [members, setMembers] = useState<SiteMember[]>([]);
@@ -73,13 +75,21 @@ export default function InboxBookingView({
 
   const updateBookingStatus = async (bk: BookingRecord, status: BookingRecord['status']) => {
     const next = { ...bk, status };
-    await storage.saveBooking(next);
+    const res = await storage.saveBooking(next);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Booking update failed', description: res.error || 'Could not update booking.' });
+      return;
+    }
     setBookings((prev) => prev.map((b) => (b.id === bk.id ? next : b)));
   };
 
   const updateMemberTier = async (mem: SiteMember, tier: SiteMember['tier']) => {
     const next = { ...mem, tier };
-    await storage.saveMember(next);
+    const res = await storage.saveMember(next);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Member update failed', description: res.error || 'Could not update member.' });
+      return;
+    }
     setMembers((prev) => prev.map((m) => (m.id === mem.id ? next : m)));
   };
 
@@ -110,13 +120,17 @@ export default function InboxBookingView({
                     ))}
                   </div>
                   {sub.alertEmail && (
-                    <div className="text-[11px] text-brand">Alert queued for: {sub.alertEmail} (Email backend configures later)</div>
+                    <div className="text-[11px] text-brand">Simulated alert target: {sub.alertEmail} (Backend required for real email delivery)</div>
                   )}
                 </div>
                 <button
                   type="button"
                   onClick={async () => {
-                    await storage.deleteSubmission(sub.id);
+                    const res = await storage.deleteSubmission(sub.id);
+                    if (!res.ok) {
+                      toast({ variant: 'destructive', title: 'Delete failed', description: res.error || 'Could not delete submission.' });
+                      return;
+                    }
                     setSubmissions((prev) => prev.filter((x) => x.id !== sub.id));
                   }}
                   className="p-1 text-subtle hover:text-negative"
@@ -190,7 +204,7 @@ export default function InboxBookingView({
 
       <section className="rounded-xl border border-line bg-surface p-4">
         <h3 className="flex items-center gap-2 text-[14px] font-medium text-ink">
-          <Users className="h-4 w-4 text-brand" /> Site Members ({members.length})
+          <Users className="h-4 w-4 text-brand" /> Site Members ({members.length}) <span className="rounded bg-soft px-1.5 py-0.5 text-[10px] font-normal text-subtle">Demo mode (local IndexedDB)</span>
         </h3>
         {members.length === 0 ? (
           <p className="mt-2 text-[12px] text-subtle">No registered members yet. Test signup via Member Portal block in Staging or Live Site.</p>

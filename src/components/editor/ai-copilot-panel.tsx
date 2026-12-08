@@ -30,7 +30,7 @@ export default function AiCopilotPanel() {
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Describe a full site, a section to add, or a theme change. Changes apply directly to your canvas.',
+      text: 'Local AI (rule-based): describe a section, theme preset, or starter site to apply deterministic updates directly to your canvas without external API calls.',
     },
   ]);
 
@@ -74,7 +74,7 @@ export default function AiCopilotPanel() {
       <div className="flex-1 space-y-3 overflow-auto p-3">
         <div className="rounded-lg border border-line bg-raised p-2.5">
           <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-ink">
-            <Sparkles className="h-3.5 w-3.5 text-brand" /> Quick Architect Prompts
+            <Sparkles className="h-3.5 w-3.5 text-brand" /> Local AI Quick Prompts
           </div>
           <div className="flex flex-wrap gap-1.5">
             {quickPrompts.map((qp) => (
@@ -107,7 +107,7 @@ export default function AiCopilotPanel() {
 
         <div className="space-y-2 rounded-lg border border-line bg-raised p-2.5">
           <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
-            <Palette className="h-3.5 w-3.5 text-brand" /> AI Brand Kit &amp; Logo
+            <Palette className="h-3.5 w-3.5 text-brand" /> Local Brand Kit &amp; SVG Mark
           </div>
           <input
             value={brandName}
@@ -128,7 +128,7 @@ export default function AiCopilotPanel() {
 
         <div className="space-y-2 rounded-lg border border-line bg-raised p-2.5">
           <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
-            <Wand2 className="h-3.5 w-3.5 text-brand" /> AI Section Visual Generator
+            <Wand2 className="h-3.5 w-3.5 text-brand" /> Local SVG Visual Generator
           </div>
           <input
             value={visualPrompt}

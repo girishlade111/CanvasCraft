@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Database, Inbox, LayoutGrid, Pencil, Rocket, ShoppingBag, TrendingUp } from 'lucide-react';
 import type { SiteProject } from '@/lib/editor-types';
-import { migrateProject, starterProject } from '@/lib/editor-data';
+import { starterProject } from '@/lib/editor-data';
+import { normalizeProject } from '@/lib/project-schema';
 import { storage } from '@/lib/storage/idb';
+import { useToast } from '@/hooks/use-toast';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import SitesView from '@/components/dashboard/sites-view';
@@ -25,20 +27,37 @@ const navTabs: { id: DashboardTab; label: string; icon: typeof LayoutGrid }[] = 
 ];
 
 export default function DashboardPage() {
+  const { toast } = useToast();
   const [sites, setSites] = useState<SiteProject[]>([]);
   const [activeSiteId, setActiveSiteId] = useState<string>('');
   const [tab, setTab] = useState<DashboardTab>('sites');
   const [loaded, setLoaded] = useState(false);
 
   const reloadSites = useCallback(async () => {
-    let all = await storage.listSites();
-    if (!all.length) {
+    const rawList = await storage.listSites();
+    let all: SiteProject[] = [];
+    if (!rawList.length) {
       const legacy = storage.readLegacyProject();
-      const first = legacy ? migrateProject(legacy) : starterProject();
-      await storage.saveSite(first);
+      const firstResult = legacy
+        ? normalizeProject(legacy, starterProject())
+        : { project: starterProject(), fatal: false };
+      const first = firstResult.fatal ? starterProject() : firstResult.project;
+      const saveRes = await storage.saveSite(first);
+      if (!saveRes.ok) {
+        toast({ variant: 'destructive', title: 'Storage error', description: saveRes.error || 'Could not save initial site.' });
+      }
       all = [first];
+    } else {
+      for (const raw of rawList) {
+        const res = normalizeProject(raw, starterProject(raw?.name || 'Site', raw?.id || 'site'));
+        if (!res.fatal) {
+          all.push(res.project);
+        } else {
+          console.warn('[CanvasCraft] Skipped invalid stored site in dashboard:', raw?.id, res.issues);
+        }
+      }
+      all.sort((a, b) => b.updatedAt - a.updatedAt);
     }
-    all = all.map(migrateProject).sort((a, b) => b.updatedAt - a.updatedAt);
     setSites(all);
     const savedId = storage.getActiveSiteId();
     const valid = all.find((s) => s.id === savedId) || all[0];
@@ -47,17 +66,21 @@ export default function DashboardPage() {
       storage.setActiveSiteId(valid.id);
     }
     setLoaded(true);
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
-    reloadSites();
+    void reloadSites();
   }, [reloadSites]);
 
   const activeSite = sites.find((s) => s.id === activeSiteId) ?? sites[0];
 
   const handleUpdateSite = async (next: SiteProject) => {
     const stamped = { ...next, updatedAt: Date.now() };
-    await storage.saveSite(stamped);
+    const saveRes = await storage.saveSite(stamped);
+    if (!saveRes.ok) {
+      toast({ variant: 'destructive', title: 'Save failed', description: saveRes.error || 'Could not save site changes.' });
+      return;
+    }
     setSites((prev) => prev.map((s) => (s.id === stamped.id ? stamped : s)));
   };
 

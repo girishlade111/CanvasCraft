@@ -7,6 +7,7 @@ import type { SiteProject } from '@/lib/editor-types';
 import { starterProject, templatesLibrary, uid } from '@/lib/editor-data';
 import { runLocalAiCopilot } from '@/lib/ai-architect';
 import { storage } from '@/lib/storage/idb';
+import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 
 export default function SitesView({
@@ -20,6 +21,7 @@ export default function SitesView({
   onSelectSite: (id: string) => void;
   onSitesChanged: () => Promise<void>;
 }) {
+  const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [newName, setNewName] = useState('');
   const [aiPrompt, setAiPrompt] = useState('');
@@ -27,7 +29,11 @@ export default function SitesView({
 
   const createBlank = async () => {
     const project = starterProject(newName.trim() || `Site ${sites.length + 1}`);
-    await storage.saveSite(project);
+    const res = await storage.saveSite(project);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Could not create site', description: res.error || 'Storage write failed.' });
+      return;
+    }
     storage.setActiveSiteId(project.id);
     onSelectSite(project.id);
     setNewName('');
@@ -39,7 +45,11 @@ export default function SitesView({
     if (!tpl) return;
     const project = tpl.build();
     project.id = uid('site');
-    await storage.saveSite(project);
+    const res = await storage.saveSite(project);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Could not create site', description: res.error || 'Storage write failed.' });
+      return;
+    }
     storage.setActiveSiteId(project.id);
     onSelectSite(project.id);
     await onSitesChanged();
@@ -50,7 +60,11 @@ export default function SitesView({
     if (!aiPrompt.trim()) return;
     const base = starterProject('AI Site');
     const result = runLocalAiCopilot(base, `build a website for ${aiPrompt}`);
-    await storage.saveSite(result.project);
+    const res = await storage.saveSite(result.project);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Could not save generated site', description: res.error || 'Storage write failed.' });
+      return;
+    }
     storage.setActiveSiteId(result.project.id);
     onSelectSite(result.project.id);
     setAiPrompt('');
@@ -67,13 +81,30 @@ export default function SitesView({
       publishedSnapshot: undefined,
       updatedAt: Date.now(),
     };
-    await storage.saveSite(copy);
+    const res = await storage.saveSite(copy);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Duplicate failed', description: res.error || 'Storage write failed.' });
+      return;
+    }
     await onSitesChanged();
   };
 
   const remove = async (id: string) => {
     if (sites.length <= 1) return;
-    await storage.deleteSite(id);
+    const res = await storage.deleteSite(id);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Delete failed', description: res.error || 'Could not remove site.' });
+      return;
+    }
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        const ch = new BroadcastChannel(`canvascraft-collab:${id}`);
+        ch.postMessage({ type: 'project_deleted', clientId: 'dashboard', projectId: id });
+        ch.close();
+      } catch {
+        /* Ignore broadcast cleanup errors */
+      }
+    }
     await onSitesChanged();
   };
 
@@ -102,9 +133,10 @@ export default function SitesView({
 
         <form onSubmit={createWithAi} className="rounded-xl border border-line bg-surface p-4">
           <h2 className="flex items-center gap-1.5 text-[15px] font-medium text-ink">
-            <Sparkles className="h-4 w-4 text-brand" /> AI Full-Site Architect
+            <Sparkles className="h-4 w-4 text-brand" /> Local AI Site Builder
+            <span className="ml-1 rounded bg-soft px-1.5 py-0.5 text-[10px] font-medium text-brand">Local AI</span>
           </h2>
-          <p className="mt-1 text-[12px] text-subtle">Describe your business to generate multi-page site, brand colors, and SVG logo.</p>
+          <p className="mt-1 text-[12px] text-subtle">Uses deterministic local rules to assemble a multi-page starter site, palette, and SVG mark (no cloud LLM call).</p>
           <div className="mt-3 flex gap-2">
             <input
               value={aiPrompt}
@@ -149,7 +181,7 @@ export default function SitesView({
                       <h3 className="truncate text-[15px] font-medium text-ink">{site.name}</h3>
                     </div>
                     <p className="mt-1 ui-mono truncate text-[11px] text-subtle">
-                      {site.subdomain}.canvascraft.app | {site.pages.length} pages
+                      /{site.subdomain} (local) | {site.pages.length} pages
                     </p>
                   </div>
                   <span
@@ -157,7 +189,7 @@ export default function SitesView({
                       site.publishedAt ? 'bg-soft text-brand' : 'bg-raised text-subtle'
                     }`}
                   >
-                    {site.publishedAt ? 'Live' : 'Draft'}
+                    {site.publishedAt ? 'Local snapshot' : 'Local draft'}
                   </span>
                 </div>
 

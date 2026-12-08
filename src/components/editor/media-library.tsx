@@ -5,16 +5,14 @@ import { FlipHorizontal, RotateCw, Sliders, Trash2, Upload, X } from 'lucide-rea
 import { EditorContext } from '@/contexts/editor-context';
 import { storage } from '@/lib/storage/idb';
 import { uid } from '@/lib/editor-data';
-import { sanitizeFileName } from '@/lib/sanitize';
+import {
+  decodeImageDimensions,
+  estimateDataUrlBytes,
+  extractDataUrlMimeType,
+  validateImageFileMeta,
+} from '@/lib/media-validation';
 import type { MediaAsset } from '@/lib/editor-types';
 import { Button } from '@/components/ui/button';
-
-/**
- * Upload guardrails. SVG is intentionally excluded: an uploaded SVG can carry
- * script when served as a document, and the library only needs raster images.
- */
-const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export function MediaLibraryModal() {
   const context = useContext(EditorContext);
@@ -34,10 +32,17 @@ export function MediaLibraryModal() {
 
   useEffect(() => {
     if (!context?.isMediaOpen) return;
+    let cancelled = false;
     storage.listMedia().then((list) => {
+      if (cancelled) return;
       list.sort((a, b) => b.createdAt - a.createdAt);
       setAssets(list);
+    }).catch(() => {
+      if (!cancelled) setUploadError('Could not load saved media assets.');
     });
+    return () => {
+      cancelled = true;
+    };
   }, [context?.isMediaOpen]);
 
   // Draw live edited image preview on canvas
@@ -47,11 +52,17 @@ export function MediaLibraryModal() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const targetW = img.width;
-      let targetH = img.height;
+      if (cancelled) return;
+      const targetW = img.naturalWidth || img.width;
+      let targetH = img.naturalHeight || img.height;
+      if (!targetW || !targetH) {
+        setUploadError('Could not decode image for editing.');
+        return;
+      }
       if (cropAspect === '16:9') targetH = Math.round((targetW * 9) / 16);
       else if (cropAspect === '4:3') targetH = Math.round((targetW * 3) / 4);
       else if (cropAspect === '1:1') targetH = targetW;
@@ -67,74 +78,117 @@ export function MediaLibraryModal() {
       ctx.rotate((rotation * Math.PI) / 180);
       ctx.scale(flipX ? -1 : 1, 1);
 
-      const srcY = Math.max(0, (img.height - targetH) / 2);
-      const srcH = Math.min(img.height, targetH);
-      ctx.drawImage(img, 0, srcY, img.width, srcH, -targetW / 2, -targetH / 2, targetW, targetH);
+      const imgH = img.naturalHeight || img.height;
+      const imgW = img.naturalWidth || img.width;
+      const srcY = Math.max(0, (imgH - targetH) / 2);
+      const srcH = Math.min(imgH, targetH);
+      ctx.drawImage(img, 0, srcY, imgW, srcH, -targetW / 2, -targetH / 2, targetW, targetH);
       ctx.restore();
     };
+    img.onerror = () => {
+      if (!cancelled) setUploadError(`Could not decode "${editing.name}" for editing.`);
+    };
     img.src = editing.dataUrl;
+    return () => {
+      cancelled = true;
+    };
   }, [editing, brightness, contrast, saturate, rotation, flipX, cropAspect]);
 
   if (!context || !context.isMediaOpen) return null;
 
   const handleUpload = async (files: FileList | null) => {
     if (!files) return;
+    setUploadError(null);
     for (const file of Array.from(files)) {
-      if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-        setUploadError(`"${sanitizeFileName(file.name)}" is not a supported image type (PNG, JPEG, WebP, GIF, AVIF).`);
+      const meta = validateImageFileMeta(file);
+      if (!meta.ok) {
+        setUploadError(meta.error || 'Invalid image file.');
         continue;
       }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setUploadError(`"${sanitizeFileName(file.name)}" is larger than the 10 MB limit.`);
+
+      const decoded = await decodeImageDimensions(file, meta.safeName);
+      if (!decoded.ok) {
+        setUploadError(decoded.error || `Could not decode "${meta.safeName}".`);
         continue;
       }
-      if (file.size === 0) {
-        setUploadError(`"${sanitizeFileName(file.name)}" is empty.`);
-        continue;
-      }
+
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
         reader.onerror = () => reject(reader.error || new Error('read failed'));
         reader.readAsDataURL(file);
       }).catch(() => '');
-      if (!dataUrl.startsWith('data:image/')) {
-        setUploadError(`Could not read "${sanitizeFileName(file.name)}".`);
+
+      if (!dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg+xml')) {
+        setUploadError(`Could not read "${meta.safeName}" as a supported raster image.`);
         continue;
       }
+
       const asset: MediaAsset = {
         id: uid('med'),
-        name: sanitizeFileName(file.name),
+        name: meta.safeName,
         folder: folder === 'All' ? 'Uploads' : folder,
         mimeType: file.type,
-        width: 800,
-        height: 600,
+        width: decoded.width,
+        height: decoded.height,
         sizeBytes: file.size,
         dataUrl,
         createdAt: Date.now(),
       };
-      await storage.saveMedia(asset);
+      const saveResult = await storage.saveMedia(asset);
+      if (!saveResult.ok) {
+        setUploadError(saveResult.error || `Could not store "${meta.safeName}".`);
+        continue;
+      }
       setAssets((prev) => [asset, ...prev]);
     }
   };
 
   const saveEditedImage = async () => {
     if (!editing || !canvasRef.current) return;
-    const dataUrl = canvasRef.current.toDataURL('image/webp', 0.88);
+    const canvas = canvasRef.current;
+    if (!canvas.width || !canvas.height) {
+      setUploadError('Edited canvas has invalid dimensions.');
+      return;
+    }
+    const dataUrl = canvas.toDataURL('image/webp', 0.88);
+    const actualMime = extractDataUrlMimeType(dataUrl, 'image/webp');
+    const ext = actualMime.split('/')[1] || 'webp';
     const updated: MediaAsset = {
       ...editing,
       id: uid('med'),
-      name: `edited-${editing.name.replace(/\.\w+$/, '')}.webp`,
-      mimeType: 'image/webp',
-      width: canvasRef.current.width,
-      height: canvasRef.current.height,
-      sizeBytes: Math.round((dataUrl.length * 3) / 4),
+      name: `edited-${editing.name.replace(/\.[^.]+$/, '')}.${ext}`,
+      mimeType: actualMime,
+      width: canvas.width,
+      height: canvas.height,
+      sizeBytes: estimateDataUrlBytes(dataUrl),
       dataUrl,
       createdAt: Date.now(),
     };
-    await storage.saveMedia(updated);
+    const saveResult = await storage.saveMedia(updated);
+    if (!saveResult.ok) {
+      setUploadError(saveResult.error || 'Could not save edited image.');
+      return;
+    }
     setAssets((prev) => [updated, ...prev]);
     setEditing(null);
+  };
+
+  const deleteAsset = async (asset: MediaAsset) => {
+    // Blocks embed `asset.dataUrl` directly when selected; check if any block or item references it.
+    const serialized = JSON.stringify(context.project);
+    const isUsedInProject = serialized.includes(asset.dataUrl);
+    const res = await storage.deleteMedia(asset.id);
+    if (!res.ok) {
+      setUploadError(res.error || `Could not delete "${asset.name}".`);
+      return;
+    }
+    setAssets((prev) => prev.filter((x) => x.id !== asset.id));
+    if (isUsedInProject) {
+      setUploadError(
+        `Removed "${asset.name}" from the Media Library. Blocks already using it retain their embedded copy.`
+      );
+    }
   };
 
   const folders = ['All', ...Array.from(new Set(assets.map((a) => a.folder)))];
@@ -160,7 +214,10 @@ export function MediaLibraryModal() {
                   accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
                   multiple
                   className="hidden"
-                  onChange={(e) => handleUpload(e.target.files)}
+                  onChange={(e) => {
+                    void handleUpload(e.target.files);
+                    e.target.value = '';
+                  }}
                 />
                 <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} className="h-8 gap-1.5 text-[12px]">
                   <Upload className="h-3.5 w-3.5" /> Upload Image
@@ -228,8 +285,8 @@ export function MediaLibraryModal() {
                   <FlipHorizontal className="h-3.5 w-3.5" /> Flip
                 </Button>
               </div>
-              <Button size="sm" onClick={saveEditedImage} className="w-full bg-brand text-white">
-                Save Compressed WebP Copy
+              <Button size="sm" onClick={() => void saveEditedImage()} className="w-full bg-brand text-white">
+                Save Compressed Copy
               </Button>
             </div>
           </div>
@@ -260,7 +317,7 @@ export function MediaLibraryModal() {
             <div className="flex-1 overflow-auto p-4">
               {visible.length === 0 ? (
                 <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-line text-center">
-                  <p className="text-[13px] text-subtle">No uploaded images yet. Upload photos to store them locally and edit.</p>
+                  <p className="text-[13px] text-subtle">No uploaded images yet. Upload PNG, JPEG, WebP, GIF, or AVIF photos.</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
@@ -274,8 +331,11 @@ export function MediaLibraryModal() {
                         <img src={asset.dataUrl} alt={asset.name} className="aspect-[4/3] w-full object-cover" />
                       </button>
                       <div className="flex items-center justify-between gap-1 p-2">
-                        <span className="truncate text-[11px] text-ink">{asset.name}</span>
-                        <div className="flex items-center gap-1">
+                        <div className="min-w-0">
+                          <div className="truncate text-[11px] text-ink">{asset.name}</div>
+                          <div className="text-[10px] text-subtle">{asset.width}x{asset.height}</div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
                             title="Edit image"
@@ -295,10 +355,7 @@ export function MediaLibraryModal() {
                           <button
                             type="button"
                             title="Delete asset"
-                            onClick={async () => {
-                              await storage.deleteMedia(asset.id);
-                              setAssets((prev) => prev.filter((x) => x.id !== asset.id));
-                            }}
+                            onClick={() => void deleteAsset(asset)}
                             className="p-1 text-subtle hover:text-negative"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

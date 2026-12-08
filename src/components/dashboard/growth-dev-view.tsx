@@ -5,6 +5,7 @@ import { Activity, Code2, Download, Mail, Play, Plus, Puzzle, SearchCheck, Trash
 import type { AnalyticsEvent, NewsletterSubscriber, PluginDefinition, SiteProject, TeamRole, WorkflowLog, WorkflowRule } from '@/lib/editor-types';
 import { uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
+import { useToast } from '@/hooks/use-toast';
 import { runWorkflowsForTrigger } from '@/lib/workflow-engine';
 import { builtInPlugins, pluginSdkDocs } from '@/lib/plugin-sdk';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,7 @@ export default function GrowthDevView({
   site: SiteProject;
   onUpdateSite: (next: SiteProject) => Promise<void>;
 }) {
+  const { toast } = useToast();
   const [analytics, setAnalytics] = useState<AnalyticsEvent[]>([]);
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
   const [logs, setLogs] = useState<WorkflowLog[]>([]);
@@ -93,14 +95,18 @@ export default function GrowthDevView({
     try {
       const parsed = JSON.parse(pluginJson) as PluginDefinition;
       if (!parsed.id || !parsed.name || !parsed.htmlTemplate) throw new Error('Invalid plugin');
-      await storage.savePlugin({ ...parsed, enabled: true });
+      const res = await storage.savePlugin({ ...parsed, enabled: true });
+      if (!res.ok) {
+        toast({ variant: 'destructive', title: 'Plugin save failed', description: res.error || 'Could not persist plugin.' });
+        return;
+      }
       setCustomPlugins((prev) => [...prev.filter((p) => p.id !== parsed.id), parsed]);
       if (!site.enabledPluginIds.includes(parsed.id)) {
         await onUpdateSite({ ...site, enabledPluginIds: [...site.enabledPluginIds, parsed.id] });
       }
       setPluginJson('');
     } catch {
-      alert('Provide valid Plugin JSON matching the SDK template.');
+      toast({ variant: 'destructive', title: 'Invalid Plugin JSON', description: 'Provide valid Plugin JSON matching the SDK template.' });
     }
   };
 
@@ -115,7 +121,7 @@ export default function GrowthDevView({
     <div className="space-y-6">
       <section className="grid gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-line bg-surface p-4">
-          <div className="flex items-center gap-1.5 text-[12px] text-subtle"><Activity className="h-3.5 w-3.5 text-brand" /> Pageviews</div>
+          <div className="flex items-center gap-1.5 text-[12px] text-subtle"><Activity className="h-3.5 w-3.5 text-brand" /> Local Pageviews</div>
           <div className="mt-1 num text-[26px] font-semibold text-ink">{pageviews}</div>
         </div>
         <div className="rounded-xl border border-line bg-surface p-4">
@@ -138,7 +144,7 @@ export default function GrowthDevView({
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-2 text-[14px] font-medium text-ink">
-              <Workflow className="h-4 w-4 text-brand" /> No-Code Visual Workflows ({site.workflows.length})
+              <Workflow className="h-4 w-4 text-brand" /> Local Workflow Rules ({site.workflows.length})
             </h3>
             <Button size="sm" variant="outline" onClick={testWorkflows} className="h-7 gap-1 text-[11px]">
               <Play className="h-3 w-3" /> Test Run
@@ -181,7 +187,7 @@ export default function GrowthDevView({
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-2 text-[14px] font-medium text-ink">
-              <Mail className="h-4 w-4 text-brand" /> Email Marketing ({subscribers.length} subscribers)
+              <Mail className="h-4 w-4 text-brand" /> Email Campaigns ({subscribers.length} local) <span className="rounded bg-soft px-1.5 py-0.5 text-[10px] font-normal text-subtle">Demo mode</span>
             </h3>
             <Button size="sm" variant="outline" onClick={exportSubscribersCsv} disabled={!subscribers.length} className="h-7 gap-1 text-[11px]">
               <Download className="h-3 w-3" /> CSV
@@ -189,14 +195,21 @@ export default function GrowthDevView({
           </div>
           <div className="flex gap-2">
             <input value={campaignSubject} onChange={(e) => setCampaignSubject(e.target.value)} placeholder="Campaign subject line..." className="h-8 flex-1 rounded border border-line px-2.5 text-[12px]" />
-            <Button size="sm" onClick={() => setCampaignStatus(`Simulated campaign "${campaignSubject || 'Newsletter'}" queued for ${subscribers.length} subscriber(s).`)} className="h-8 bg-brand text-[12px] text-white">Send Blast</Button>
+            <Button size="sm" onClick={() => setCampaignStatus(`Demo mode: simulated email blast "${campaignSubject || 'Newsletter'}" for ${subscribers.length} subscriber(s). Backend required for actual email delivery.`)} className="h-8 bg-brand text-[12px] text-white">Simulate Blast</Button>
           </div>
           {campaignStatus && <p className="text-[11px] text-positive">{campaignStatus}</p>}
           <div className="max-h-36 space-y-1 overflow-auto">
             {subscribers.map((s) => (
               <div key={s.id} className="flex items-center justify-between rounded border border-line bg-raised px-2.5 py-1.5 text-[11px]">
                 <span>{s.email} ({s.source})</span>
-                <button type="button" onClick={async () => { await storage.deleteSubscriber(s.id); setSubscribers((p) => p.filter((x) => x.id !== s.id)); }} className="text-subtle hover:text-negative">
+                <button type="button" onClick={async () => {
+                  const res = await storage.deleteSubscriber(s.id);
+                  if (!res.ok) {
+                    toast({ variant: 'destructive', title: 'Delete failed', description: res.error || 'Could not remove subscriber.' });
+                    return;
+                  }
+                  setSubscribers((p) => p.filter((x) => x.id !== s.id));
+                }} className="text-subtle hover:text-negative">
                   <Trash2 className="h-3 w-3" />
                 </button>
               </div>
@@ -277,10 +290,11 @@ export default function GrowthDevView({
 
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
           <h3 className="flex items-center gap-2 text-[14px] font-medium text-ink">
-            <Code2 className="h-4 w-4 text-brand" /> Headless Content API Explorer
+            <Code2 className="h-4 w-4 text-brand" /> Local CMS Preview &amp; Headless Endpoint
+            <span className="rounded bg-soft px-1.5 py-0.5 text-[10px] font-normal text-subtle">Backend required</span>
           </h3>
           <p className="text-[12px] text-subtle">
-            Endpoint: <code className="ui-mono rounded bg-raised px-1.5 py-0.5 text-ink">/api/headless/{site.id}?resource={headlessPreview}</code>
+            Endpoint: <code className="ui-mono rounded bg-raised px-1.5 py-0.5 text-ink">/api/headless/{site.id}?resource={headlessPreview}</code> (returns schema stub; data below is read from browser IndexedDB)
           </p>
           <div className="flex gap-1.5">
             {(['cms', 'products', 'pages'] as const).map((res) => (

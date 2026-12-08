@@ -332,7 +332,7 @@ export function SitePanel() {
         />
       </Section>
 
-      <Section title="Custom Domain (Ready for Cloud)">
+      <Section title="Custom Domain (Backend Required)">
         <Field
           label="Domain Name"
           value={project.customDomain.domain}
@@ -345,7 +345,7 @@ export function SitePanel() {
           }
         />
         <p className="text-[11px] text-subtle">
-          Status: {project.customDomain.domain ? 'Configured locally (DNS & SSL activates when Cloud Hosting is connected)' : 'Not configured'}
+          Status: {project.customDomain.domain ? 'Saved as local metadata only (Backend required: does not provision DNS or SSL)' : 'Not configured'}
         </p>
       </Section>
 

@@ -20,26 +20,17 @@ import { uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
 import { runWorkflowsForTrigger } from '@/lib/workflow-engine';
 import { applyLanguageToBlock } from '@/lib/translator';
-import { sanitizeHtml, sanitizeSvg, sanitizeUrl } from '@/lib/sanitize';
+import {
+  safeVideoEmbedUrl,
+  sanitizeAudioUrl,
+  sanitizeCssValue,
+  sanitizeHtml,
+  sanitizeImageUrl,
+  sanitizeLinkUrl,
+  sanitizeSvg,
+} from '@/lib/sanitize';
 import { hashPassword, needsRehash, verifyPassword } from '@/lib/member-auth';
-
-function videoEmbed(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname === 'youtu.be') return `https://www.youtube.com/embed/${parsed.pathname.slice(1)}`;
-    if (parsed.hostname.includes('youtube.com')) {
-      const id = parsed.searchParams.get('v');
-      return id ? `https://www.youtube.com/embed/${id}` : null;
-    }
-    if (parsed.hostname.includes('vimeo.com')) {
-      const id = parsed.pathname.split('/').filter(Boolean)[0];
-      return id ? `https://player.vimeo.com/video/${id}` : null;
-    }
-  } catch {
-    /* not a URL */
-  }
-  return null;
-}
+import { shouldPersistBusinessRecord } from '@/lib/preview-policy';
 
 function SmartLink({
   item,
@@ -52,16 +43,18 @@ function SmartLink({
   className?: string;
   style?: React.CSSProperties;
 }) {
+  const safeHref = sanitizeLinkUrl(item.url || '#');
   return (
     <a
-      href={sanitizeUrl(item.url || '#')}
+      href={safeHref}
+      rel={safeHref.startsWith('http://') || safeHref.startsWith('https://') ? 'noopener noreferrer' : undefined}
       className={className}
       style={style}
       onClick={(event) => {
-        if (onNavigate && item.url && !item.url.startsWith('http') && !item.url.startsWith('mailto:')) {
+        if (onNavigate && safeHref !== '#' && !safeHref.startsWith('http') && !safeHref.startsWith('mailto:') && !safeHref.startsWith('tel:')) {
           event.preventDefault();
-          onNavigate(item.url);
-        } else if (!onNavigate) {
+          onNavigate(safeHref);
+        } else if (!onNavigate || safeHref === '#') {
           event.preventDefault();
         }
       }}
@@ -190,6 +183,8 @@ export default function BlockRenderer({
   const rootRef = useRef<HTMLDivElement>(null);
 
   const editable = mode === 'editor';
+  const canPersist = shouldPersistBusinessRecord({ mode, sandbox });
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Scroll-reveal observer
   useEffect(() => {
@@ -284,15 +279,15 @@ export default function BlockRenderer({
       : '';
 
   const wrap: React.CSSProperties = {
-    padding: (s.padding as string) || undefined,
-    margin: (s.margin as string) || undefined,
-    background: (s.background as string) || undefined,
-    color: (s.color as string) || theme.text,
+    padding: sanitizeCssValue(s.padding, '') || undefined,
+    margin: sanitizeCssValue(s.margin, '') || undefined,
+    background: sanitizeCssValue(s.background, '') || undefined,
+    color: sanitizeCssValue(s.color, '') || theme.text,
     textAlign: s.textAlign as React.CSSProperties['textAlign'],
-    fontSize: (s.fontSize as string) || undefined,
-    border: (s.border as string) || undefined,
-    borderRadius: (s.borderRadius as string) || undefined,
-    boxShadow: (s.boxShadow as string) || shadowValue,
+    fontSize: sanitizeCssValue(s.fontSize, '') || undefined,
+    border: sanitizeCssValue(s.border, '') || undefined,
+    borderRadius: sanitizeCssValue(s.borderRadius, '') || undefined,
+    boxShadow: sanitizeCssValue(s.boxShadow, '') || shadowValue,
     fontFamily: theme.font,
     ...animCss,
   };
@@ -324,6 +319,7 @@ export default function BlockRenderer({
             device={device}
             lang={lang}
             mode={mode}
+            sandbox={sandbox}
             selectedId={selectedId}
             onSelectBlock={onSelectBlock}
             onUpdateBlock={onUpdateBlock}
@@ -414,13 +410,14 @@ export default function BlockRenderer({
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 {p.buttonLabel && (
                   <a
-                    href={p.buttonUrl || '#'}
+                    href={sanitizeLinkUrl(p.buttonUrl || '#')}
                     onClick={(event) => {
+                      const safeBtnUrl = sanitizeLinkUrl(p.buttonUrl || '#');
                       onTrackEvent?.('click', p.buttonLabel);
-                      if (onNavigate && !String(p.buttonUrl).startsWith('http')) {
+                      if (onNavigate && safeBtnUrl !== '#' && !safeBtnUrl.startsWith('http')) {
                         event.preventDefault();
-                        onNavigate(String(p.buttonUrl));
-                      } else if (!onNavigate) event.preventDefault();
+                        onNavigate(safeBtnUrl);
+                      } else if (!onNavigate || safeBtnUrl === '#') event.preventDefault();
                     }}
                     style={{
                       display: 'inline-flex',
@@ -439,12 +436,13 @@ export default function BlockRenderer({
                 )}
                 {p.secondaryLabel && (
                   <a
-                    href={p.secondaryUrl || '#'}
+                    href={sanitizeLinkUrl(p.secondaryUrl || '#')}
                     onClick={(event) => {
-                      if (onNavigate && !String(p.secondaryUrl).startsWith('http')) {
+                      const safeSecUrl = sanitizeLinkUrl(p.secondaryUrl || '#');
+                      if (onNavigate && safeSecUrl !== '#' && !safeSecUrl.startsWith('http')) {
                         event.preventDefault();
-                        onNavigate(String(p.secondaryUrl));
-                      } else if (!onNavigate) event.preventDefault();
+                        onNavigate(safeSecUrl);
+                      } else if (!onNavigate || safeSecUrl === '#') event.preventDefault();
                     }}
                     style={{
                       display: 'inline-flex',
@@ -463,7 +461,9 @@ export default function BlockRenderer({
                 )}
               </div>
             </div>
-            {p.image && <img src={p.image} alt={p.title || ''} style={{ width: '100%', borderRadius: radius, display: 'block' }} />}
+            {sanitizeImageUrl(p.image) && (
+              <img src={sanitizeImageUrl(p.image)} alt={p.title || ''} style={{ width: '100%', borderRadius: radius, display: 'block' }} />
+            )}
           </div>
         );
 
@@ -603,17 +603,18 @@ export default function BlockRenderer({
           </div>
         );
 
-      case 'Button':
+      case 'Button': {
+        const btnHref = sanitizeLinkUrl(p.url || '#');
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
             <a
-              href={sanitizeUrl(p.url || '#')}
+              href={btnHref}
               onClick={(event) => {
                 onTrackEvent?.('click', p.label || 'Button');
-                if (onNavigate && !String(p.url).startsWith('http')) {
+                if (onNavigate && btnHref !== '#' && !btnHref.startsWith('http')) {
                   event.preventDefault();
-                  onNavigate(String(p.url));
-                } else if (!onNavigate) event.preventDefault();
+                  onNavigate(btnHref);
+                } else if (!onNavigate || btnHref === '#') event.preventDefault();
               }}
               style={{
                 display: 'inline-flex',
@@ -632,14 +633,17 @@ export default function BlockRenderer({
             </a>
           </div>
         );
+      }
 
-      case 'Image':
+      case 'Image': {
+        const imgSrc = sanitizeImageUrl(p.src);
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
-            <img src={p.src} alt={p.alt || ''} style={{ width: '100%', borderRadius: radius, display: 'block' }} />
+            {imgSrc && <img src={imgSrc} alt={p.alt || ''} style={{ width: '100%', borderRadius: radius, display: 'block' }} />}
             {p.caption && <p style={{ fontSize: 12, opacity: 0.7, marginTop: 10 }}>{p.caption}</p>}
           </div>
         );
+      }
 
       case 'Gallery':
         return (
@@ -652,9 +656,12 @@ export default function BlockRenderer({
                 gap: 12,
               }}
             >
-              {(p.images as ImageItem[] || []).map((image, i) => (
-                <img key={i} src={image.src} alt={image.alt || ''} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: radius }} />
-              ))}
+              {(p.images as ImageItem[] || []).map((image, i) => {
+                const safeImg = sanitizeImageUrl(image.src);
+                return safeImg ? (
+                  <img key={i} src={safeImg} alt={image.alt || ''} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: radius }} />
+                ) : null;
+              })}
             </div>
           </div>
         );
@@ -662,11 +669,12 @@ export default function BlockRenderer({
       case 'Carousel': {
         const slides = (p.slides || []) as { src: string; title: string; caption: string }[];
         const current = slides[slideIdx % Math.max(1, slides.length)];
+        const currentImg = current ? sanitizeImageUrl(current.src) : '';
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
             {current && (
               <div style={{ borderRadius: radius, overflow: 'hidden', border: `1px solid ${theme.muted}33`, background: theme.surface }}>
-                <img src={current.src} alt={current.title} style={{ width: '100%', maxHeight: 420, objectFit: 'cover', display: 'block' }} />
+                {currentImg && <img src={currentImg} alt={current.title} style={{ width: '100%', maxHeight: 420, objectFit: 'cover', display: 'block' }} />}
                 <div style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 15 }}>{current.title}</div>
@@ -756,6 +764,8 @@ export default function BlockRenderer({
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
             <iframe
               title="Location map"
+              sandbox="allow-scripts allow-same-origin"
+              referrerPolicy="strict-origin-when-cross-origin"
               src="https://www.openstreetmap.org/export/embed.html?bbox=73.8,18.48,73.92,18.58&layer=mapnik"
               style={{ width: '100%', height: Number(p.height) || 320, border: `1px solid ${theme.muted}33`, borderRadius: radius }}
             />
@@ -767,7 +777,7 @@ export default function BlockRenderer({
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto', display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: p.align === 'center' ? 'center' : 'flex-start' }}>
             {((p.links || []) as { platform: string; url: string }[]).map((l, idx) => (
-              <a key={idx} href={l.url} target="_blank" rel="noopener noreferrer" style={{ padding: '6px 14px', borderRadius: btnRadius, border: `1px solid ${theme.muted}44`, fontSize: 13, textDecoration: 'none' }}>
+              <a key={idx} href={sanitizeLinkUrl(l.url)} target="_blank" rel="noopener noreferrer" style={{ padding: '6px 14px', borderRadius: btnRadius, border: `1px solid ${theme.muted}44`, fontSize: 13, textDecoration: 'none' }}>
                 {l.platform}
               </a>
             ))}
@@ -809,16 +819,18 @@ export default function BlockRenderer({
         );
       }
 
-      case 'Audio':
+      case 'Audio': {
+        const audioSrc = sanitizeAudioUrl(p.src);
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
             <div style={{ padding: 18, borderRadius: radius, border: `1px solid ${theme.muted}33`, background: theme.surface }}>
               <div style={{ fontWeight: 600, fontSize: 15 }}>{p.title}</div>
               <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 10 }}>{p.artist}</div>
-              <audio controls src={p.src} style={{ width: '100%' }} />
+              {audioSrc ? <audio controls src={audioSrc} style={{ width: '100%' }} /> : <p style={{ fontSize: 12, opacity: 0.65 }}>Provide a valid audio URL.</p>}
             </div>
           </div>
         );
+      }
 
       case 'Features':
         return (
@@ -898,25 +910,28 @@ export default function BlockRenderer({
         const handleFormSubmit = async (event: React.FormEvent) => {
           event.preventDefault();
           if (editable) return;
+          setSubmitError(null);
           if (isMulti && formStep < maxStep) {
             setFormStep((s) => s + 1);
             return;
           }
-          if (project) {
-            if (!sandbox) {
-              await storage.saveSubmission({
-                id: uid('subm'),
-                siteId: project.id,
-                formId: block.id,
-                formTitle: p.title || 'Contact Form',
-                data: formValues,
-                alertEmail: p.recipient || undefined,
-                alertSentSimulated: Boolean(p.recipient),
-                createdAt: Date.now(),
-              });
-              await runWorkflowsForTrigger(project, 'form_submit', formValues);
-              onTrackEvent?.('conversion', `Form: ${p.title}`);
+          if (project && canPersist) {
+            const res = await storage.saveSubmission({
+              id: uid('subm'),
+              siteId: project.id,
+              formId: block.id,
+              formTitle: p.title || 'Contact Form',
+              data: formValues,
+              alertEmail: p.recipient || undefined,
+              alertSentSimulated: Boolean(p.recipient),
+              createdAt: Date.now(),
+            });
+            if (!res.ok) {
+              setSubmitError(res.error || 'Could not save submission.');
+              return;
             }
+            await runWorkflowsForTrigger(project, 'form_submit', formValues, { sandbox });
+            onTrackEvent?.('conversion', `Form: ${p.title}`);
           }
           setSent(true);
           setFormValues({});
@@ -990,7 +1005,8 @@ export default function BlockRenderer({
                   {isMulti && formStep < maxStep ? 'Next Step' : p.buttonLabel || 'Send'}
                 </button>
               </div>
-              {sent && <p style={{ fontSize: 13, color: theme.primary }}>{p.successMessage || 'Submission saved to site inbox.'}</p>}
+              {sent && <p style={{ fontSize: 13, color: theme.primary }}>{sandbox ? 'Local preview: form submission simulated (not saved).' : (p.successMessage || 'Submission saved to site inbox.')}</p>}
+              {submitError && <p role="alert" style={{ fontSize: 12, color: '#c4242a' }}>{submitError}</p>}
             </form>
           </div>
         );
@@ -1006,17 +1022,22 @@ export default function BlockRenderer({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (editable || !project) return;
+                  setSubmitError(null);
                   const email = String(formValues.newsletterEmail || '').trim();
                   if (!email) return;
-                  if (!sandbox) {
-                    await storage.saveSubscriber({
+                  if (canPersist) {
+                    const res = await storage.saveSubscriber({
                       id: uid('sub'),
                       siteId: project.id,
                       email,
                       source: 'newsletter-block',
                       createdAt: Date.now(),
                     });
-                    await runWorkflowsForTrigger(project, 'newsletter_subscribe', { email });
+                    if (!res.ok) {
+                      setSubmitError(res.error || 'Could not save subscription.');
+                      return;
+                    }
+                    await runWorkflowsForTrigger(project, 'newsletter_subscribe', { email }, { sandbox });
                     onTrackEvent?.('conversion', 'Newsletter Subscribe');
                   }
                   setSent(true);
@@ -1036,7 +1057,8 @@ export default function BlockRenderer({
                   {p.buttonLabel}
                 </button>
               </form>
-              {sent && <p style={{ fontSize: 13, color: theme.primary, marginTop: 10 }}>Subscribed!</p>}
+              {sent && <p style={{ fontSize: 13, color: theme.primary, marginTop: 10 }}>{sandbox ? 'Local preview: subscription simulated.' : 'Subscribed!'}</p>}
+              {submitError && <p role="alert" style={{ fontSize: 12, color: '#c4242a', marginTop: 8 }}>{submitError}</p>}
             </div>
           </div>
         );
@@ -1060,9 +1082,11 @@ export default function BlockRenderer({
               )}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(230px, 1fr))`, gap: 20 }}>
-              {visible.map((pr) => (
+              {visible.map((pr) => {
+                const prImg = sanitizeImageUrl(pr.image);
+                return (
                 <div key={pr.id} style={{ border: `1px solid ${theme.muted}33`, borderRadius: radius, overflow: 'hidden', background: theme.surface }}>
-                  <img src={pr.image} alt={pr.title} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', display: 'block' }} />
+                  {prImg && <img src={prImg} alt={pr.title} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', display: 'block' }} />}
                   <div style={{ padding: 16 }}>
                     <div style={{ fontSize: 11, opacity: 0.65 }}>{pr.category} {pr.isDigital ? '| Digital' : ''}</div>
                     <div style={{ fontWeight: 600, fontSize: 16, marginTop: 4 }}>{pr.title}</div>
@@ -1087,7 +1111,8 @@ export default function BlockRenderer({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
@@ -1113,7 +1138,7 @@ export default function BlockRenderer({
                 <div style={{ fontSize: 12, color: theme.primary, fontWeight: 600 }}>{activePost.category}</div>
                 <h2 style={{ fontSize: 32, margin: '8px 0' }}>{activePost.title}</h2>
                 <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 20 }}>By {activePost.author} | {activePost.tags.map((t) => `#${t}`).join(' ')}</div>
-                {activePost.coverImage && <img src={activePost.coverImage} alt={activePost.title} style={{ width: '100%', borderRadius: radius, marginBottom: 20 }} />}
+                {sanitizeImageUrl(activePost.coverImage) && <img src={sanitizeImageUrl(activePost.coverImage)} alt={activePost.title} style={{ width: '100%', borderRadius: radius, marginBottom: 20 }} />}
                 <div style={{ lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(activePost.content) }} />
               </article>
 
@@ -1143,9 +1168,14 @@ export default function BlockRenderer({
                         status: 'approved',
                         createdAt: Date.now(),
                       };
-                      if (!sandbox) {
-                        await storage.saveComment(c);
+                      if (canPersist) {
+                        const res = await storage.saveComment(c);
+                        if (!res.ok) {
+                          setSubmitError(res.error || 'Could not save comment.');
+                          return;
+                        }
                       }
+                      setSubmitError(null);
                       setComments((prev) => [...prev, c]);
                       setCommentBody('');
                     }}
@@ -1180,9 +1210,11 @@ export default function BlockRenderer({
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(250px, 1fr))`, gap: 22 }}>
-              {filtered.map((post) => (
+              {filtered.map((post) => {
+                const cover = sanitizeImageUrl(post.coverImage);
+                return (
                 <article key={post.id} style={{ border: `1px solid ${theme.muted}33`, borderRadius: radius, overflow: 'hidden', background: theme.surface }}>
-                  {post.coverImage && <img src={post.coverImage} alt={post.title} style={{ width: '100%', aspectRatio: '16 / 10', objectFit: 'cover', display: 'block' }} />}
+                  {cover && <img src={cover} alt={post.title} style={{ width: '100%', aspectRatio: '16 / 10', objectFit: 'cover', display: 'block' }} />}
                   <div style={{ padding: 16 }}>
                     <span style={{ fontSize: 11, fontWeight: 600, color: theme.primary }}>{post.category}</span>
                     <h4 style={{ margin: '6px 0 8px', fontSize: 18 }}>
@@ -1193,7 +1225,8 @@ export default function BlockRenderer({
                     <p style={{ margin: 0, fontSize: 13, opacity: 0.75, lineHeight: 1.5 }}>{post.excerpt}</p>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
@@ -1211,9 +1244,10 @@ export default function BlockRenderer({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (editable || !project) return;
+                  setSubmitError(null);
                   const srv = services.find((sv) => sv.id === bookingServiceId) || services[0];
-                  if (!sandbox) {
-                    await storage.saveBooking({
+                  if (canPersist) {
+                    const res = await storage.saveBooking({
                       id: uid('bk'),
                       siteId: project.id,
                       serviceId: srv?.id || 'default',
@@ -1225,13 +1259,17 @@ export default function BlockRenderer({
                       status: 'confirmed',
                       createdAt: Date.now(),
                     });
+                    if (!res.ok) {
+                      setSubmitError(res.error || 'Could not save booking.');
+                      return;
+                    }
                     await runWorkflowsForTrigger(project, 'booking_created', {
                       service: srv?.name,
                       date: bookingDate,
                       timeSlot: bookingSlot,
                       name: formValues.bkName,
                       email: formValues.bkEmail,
-                    });
+                    }, { sandbox });
                     onTrackEvent?.('conversion', `Booking: ${srv?.name}`);
                   }
                   setBookingDone(true);
@@ -1294,11 +1332,15 @@ export default function BlockRenderer({
                           if (!check.ok) continue;
                           matched = candidate;
                           // Upgrade legacy plaintext or weaker hashes on login.
-                          if (!sandbox && (check.legacy || needsRehash(candidate.passwordHash))) {
+                          if (canPersist && (check.legacy || needsRehash(candidate.passwordHash))) {
                             try {
                               const upgraded: SiteMember = { ...candidate, passwordHash: await hashPassword(pass) };
-                              await storage.saveMember(upgraded);
-                              matched = upgraded;
+                              const upgradeRes = await storage.saveMember(upgraded);
+                              if (upgradeRes.ok) {
+                                matched = upgraded;
+                              } else {
+                                console.warn('[CanvasCraft] Member credential rehash did not persist:', upgradeRes.error);
+                              }
                             } catch {
                               /* Keep the working credential if upgrade fails. */
                             }
@@ -1330,9 +1372,13 @@ export default function BlockRenderer({
                           active: true,
                           createdAt: Date.now(),
                         };
-                        if (!sandbox) {
-                          await storage.saveMember(created);
-                          await runWorkflowsForTrigger(project, 'member_signup', { name: created.name, email: created.email });
+                        if (canPersist) {
+                          const createRes = await storage.saveMember(created);
+                          if (!createRes.ok) {
+                            setAuthMsg(createRes.error || 'Could not save member account.');
+                            return;
+                          }
+                          await runWorkflowsForTrigger(project, 'member_signup', { name: created.name, email: created.email }, { sandbox });
                         }
                         onMemberAuth?.(created);
                         setAuthMsg('');
@@ -1354,6 +1400,7 @@ export default function BlockRenderer({
                   <input required type="email" placeholder="Email" value={formValues.memEmail || ''} onChange={(e) => setFormValues((v) => ({ ...v, memEmail: e.target.value }))} style={{ height: 38, padding: '0 12px', borderRadius: radius, border: `1px solid ${theme.muted}44` }} />
                   <input required minLength={6} type="password" placeholder="Password" value={formValues.memPass || ''} onChange={(e) => setFormValues((v) => ({ ...v, memPass: e.target.value }))} style={{ height: 38, padding: '0 12px', borderRadius: radius, border: `1px solid ${theme.muted}44` }} />
                   <button type="submit" style={{ height: 38, borderRadius: btnRadius, border: 0, background: theme.primary, color: '#fff', cursor: 'pointer', fontSize: 13 }}>{authMode === 'login' ? 'Sign in' : 'Register'}</button>
+                  <p style={{ fontSize: 11, opacity: 0.65, margin: 0 }}>Demo mode: local browser storage only (not production authentication).</p>
                   {authMsg && <p style={{ fontSize: 12, color: '#c4242a', margin: 0 }}>{authMsg}</p>}
                 </form>
               )}
@@ -1393,11 +1440,18 @@ export default function BlockRenderer({
         return <div style={{ ...wrap, height: Number(p.height) || 48 }} />;
 
       case 'Video': {
-        const embed = videoEmbed(String(p.url || ''));
+        const embed = safeVideoEmbedUrl(String(p.url || ''));
         return (
           <div style={{ ...wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
             {embed ? (
-              <iframe src={embed} title="Embedded video" allowFullScreen style={{ width: '100%', aspectRatio: '16 / 9', border: 0, borderRadius: radius }} />
+              <iframe
+                src={embed}
+                title="Embedded video"
+                sandbox="allow-scripts allow-same-origin allow-presentation"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+                style={{ width: '100%', aspectRatio: '16 / 9', border: 0, borderRadius: radius }}
+              />
             ) : (
               <div style={{ aspectRatio: '16 / 9', display: 'grid', placeItems: 'center', borderRadius: radius, border: `1px dashed ${theme.muted}55`, fontSize: 13, opacity: 0.7 }}>
                 Paste a YouTube or Vimeo URL in the Block tab.

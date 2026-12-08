@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Download, Globe, Lock, ShoppingBag, X } from 'lucide-react';
 import type { OrderItem, PreviewDevice, ProductItem, SiteMember, SiteProject } from '@/lib/editor-types';
-import { findPage, migrateProject, uid } from '@/lib/editor-data';
+import { findPage, starterProject, uid } from '@/lib/editor-data';
+import { normalizeProject } from '@/lib/project-schema';
+import { sanitizeFileName, sanitizeRedirectTarget } from '@/lib/sanitize';
 import { storage } from '@/lib/storage/idb';
 import { builtInPlugins } from '@/lib/plugin-sdk';
 import { runWorkflowsForTrigger } from '@/lib/workflow-engine';
@@ -41,13 +43,18 @@ export default function LiveSiteRunner({
         setNotFound(true);
         return;
       }
-      const migrated = migrateProject(stored);
-      let runtimeSite = migrated;
-      if (mode === 'live' && migrated.publishedSnapshot) {
+      const norm = normalizeProject(stored, starterProject('Site', siteId));
+      if (norm.fatal) {
+        setNotFound(true);
+        return;
+      }
+      let runtimeSite = norm.project;
+      if (mode === 'live' && norm.project.publishedSnapshot) {
         try {
-          runtimeSite = migrateProject(JSON.parse(migrated.publishedSnapshot));
+          const snapNorm = normalizeProject(JSON.parse(norm.project.publishedSnapshot), norm.project);
+          if (!snapNorm.fatal) runtimeSite = snapNorm.project;
         } catch {
-          runtimeSite = migrated;
+          runtimeSite = norm.project;
         }
       }
       setProject(runtimeSite);
@@ -106,9 +113,9 @@ export default function LiveSiteRunner({
       document.getElementById(url.slice(1))?.scrollIntoView({ behavior: 'smooth' });
       return;
     }
-    let clean = url.replace(/^\//, '').replace(/\.html$/, '').split('#')[0] || 'index';
+    let clean = sanitizeRedirectTarget(url).replace(/^\//, '').replace(/\.html$/, '').split('#')[0] || 'index';
     const redir = project.seo.redirects.find((r) => r.from.replace(/^\//, '').replace(/\.html$/, '') === clean);
-    if (redir) clean = redir.to.replace(/^\//, '').replace(/\.html$/, '');
+    if (redir) clean = sanitizeRedirectTarget(redir.to).replace(/^\//, '').replace(/\.html$/, '').split('#')[0] || 'index';
 
     const target = project.pages.find((p) => p.slug === clean);
     if (target) {
@@ -201,7 +208,10 @@ export default function LiveSiteRunner({
       status: 'paid',
       createdAt: Date.now(),
     };
-    await storage.saveOrder(order);
+    const orderRes = await storage.saveOrder(order);
+    if (!orderRes.ok) {
+      return;
+    }
     await runWorkflowsForTrigger(project, 'order_paid', {
       orderId: order.id,
       customerName: order.customerName,
@@ -296,7 +306,7 @@ export default function LiveSiteRunner({
 
       {whatsapp && (
         <a
-          href={`https://wa.me/${whatsapp.defaultProps.phone}`}
+          href={`https://wa.me/${String(whatsapp.defaultProps.phone || '').replace(/[^0-9]/g, '')}`}
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -391,9 +401,9 @@ export default function LiveSiteRunner({
                             const url = URL.createObjectURL(blob);
                             const a = document.createElement('a');
                             a.href = url;
-                            a.download = item.digitalFileName || 'digital-download.txt';
+                            a.download = sanitizeFileName(item.digitalFileName, 'digital-download.txt');
                             a.click();
-                            URL.revokeObjectURL(url);
+                            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                           }}
                           className="inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-[12px] hover:bg-neutral-50"
                         >
@@ -436,7 +446,7 @@ export default function LiveSiteRunner({
                     <input required placeholder="Shipping / Billing Address" value={shippingAddress} onChange={(e) => setShippingAddress(e.target.value)} className="h-9 rounded border px-2.5" />
 
                     <div className="space-y-1">
-                      <span className="text-[11px] text-neutral-500">Payment Gateway (Sandbox / Test Mode)</span>
+                      <span className="text-[11px] text-neutral-500">Simulated payment (Demo mode — no real charges)</span>
                       <div className="grid grid-cols-2 gap-1.5">
                         {(['razorpay', 'stripe', 'paypal', 'cod'] as const).map((gw) => (
                           <button

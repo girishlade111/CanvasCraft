@@ -161,22 +161,22 @@ export default function SiteTesterPanel() {
           </div>
 
           <div className="space-y-2 rounded-xl border border-line bg-raised p-3">
-            <div className="text-[12px] font-medium text-ink">2. Publish Live Website</div>
+            <div className="text-[12px] font-medium text-ink">2. Local Published Snapshot</div>
             <p className="text-[11px] leading-[1.45] text-subtle">
-              Subdomain: <span className="ui-mono text-ink">{project.subdomain}.canvascraft.app</span>
+              Saves a snapshot to browser IndexedDB only (Backend required for public hosting, DNS, or SSL).
             </p>
             {project.publishedAt && (
               <p className="text-[11px] text-positive">
-                Last published: {new Date(project.publishedAt).toLocaleString()}
+                Last snapshot: {new Date(project.publishedAt).toLocaleString()}
               </p>
             )}
             <Button size="sm" onClick={publishSite} className="h-8 w-full gap-1.5 bg-brand text-[12px] text-white">
-              <Rocket className="h-3.5 w-3.5" /> Publish Now
+              <Rocket className="h-3.5 w-3.5" /> Save Local Snapshot
             </Button>
             {project.publishedAt && (
               <Button size="sm" variant="outline" className="h-8 w-full gap-1.5 text-[12px]" asChild>
                 <Link href={`/site/${project.id}`} target="_blank">
-                  Open Live Site <ExternalLink className="ml-auto h-3 w-3" />
+                  Open Local Snapshot <ExternalLink className="ml-auto h-3 w-3" />
                 </Link>
               </Button>
             )}

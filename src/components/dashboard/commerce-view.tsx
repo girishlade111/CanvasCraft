@@ -5,6 +5,7 @@ import { CreditCard, Package, Plus, Trash2 } from 'lucide-react';
 import type { OrderItem, ProductItem, SiteProject } from '@/lib/editor-types';
 import { slugify, uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
+import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 
 export default function CommerceView({
@@ -14,6 +15,7 @@ export default function CommerceView({
   site: SiteProject;
   onUpdateSite: (next: SiteProject) => Promise<void>;
 }) {
+  const { toast } = useToast();
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [newProd, setNewProd] = useState({ title: '', price: '49', category: 'General', isDigital: false, digitalFileName: 'guide.txt' });
   const [newCoupon, setNewCoupon] = useState({ code: '', percent: '15' });
@@ -62,7 +64,11 @@ export default function CommerceView({
 
   const updateOrderStatus = async (order: OrderItem, status: OrderItem['status']) => {
     const next = { ...order, status };
-    await storage.saveOrder(next);
+    const res = await storage.saveOrder(next);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Order update failed', description: res.error || 'Could not update order.' });
+      return;
+    }
     setOrders((prev) => prev.map((o) => (o.id === order.id ? next : o)));
   };
 
@@ -94,7 +100,7 @@ export default function CommerceView({
 
         <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
           <h3 className="flex items-center gap-1.5 text-[14px] font-medium text-ink">
-            <CreditCard className="h-4 w-4 text-brand" /> Payment Gateways &amp; Tax
+            <CreditCard className="h-4 w-4 text-brand" /> Payment Gateways (Demo Mode / Simulated)
           </h3>
           <div className="grid gap-2 text-[12px]">
             <label className="flex items-center justify-between rounded border border-line bg-raised px-3 py-2">
@@ -131,7 +137,7 @@ export default function CommerceView({
             <Button size="sm" variant="outline" onClick={addCoupon} className="h-8 text-[12px]">Add Coupon</Button>
           </div>
           <p className="text-[11px] text-subtle">
-            Active coupons: {site.coupons.map((c) => `${c.code} (${c.percentOff}%)`).join(', ') || 'None'}. Live backend keys configure later.
+            Active coupons: {site.coupons.map((c) => `${c.code} (${c.percentOff}%)`).join(', ') || 'None'}. Simulated payment only; backend required for real charges.
           </p>
         </div>
       </div>

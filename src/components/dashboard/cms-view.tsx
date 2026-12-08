@@ -5,6 +5,7 @@ import { Check, MessageSquare, Plus, Trash2, X } from 'lucide-react';
 import type { CmsItem, CommentItem, SiteProject } from '@/lib/editor-types';
 import { slugify, uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
+import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 
 export default function CmsView({
@@ -14,6 +15,7 @@ export default function CmsView({
   site: SiteProject;
   onUpdateSite: (next: SiteProject) => Promise<void>;
 }) {
+  const { toast } = useToast();
   const [activeCollectionId, setActiveCollectionId] = useState(site.collections[0]?.id || 'col-blog');
   const [editingItem, setEditingItem] = useState<CmsItem | null>(null);
   const [newColName, setNewColName] = useState('');
@@ -76,7 +78,11 @@ export default function CmsView({
 
   const moderateComment = async (comment: CommentItem, status: CommentItem['status']) => {
     const next = { ...comment, status };
-    await storage.saveComment(next);
+    const res = await storage.saveComment(next);
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Update failed', description: res.error || 'Could not update comment.' });
+      return;
+    }
     setComments((prev) => prev.map((c) => (c.id === comment.id ? next : c)));
   };
 

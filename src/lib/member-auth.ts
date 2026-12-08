@@ -63,7 +63,7 @@ async function derive(password: string, salt: Uint8Array, iterations: number): P
   return new Uint8Array(bits);
 }
 
-export function isHashedPassword(value: unknown): value is string {
+export function isHashedPassword(value: unknown): boolean {
   return typeof value === 'string' && value.startsWith(PREFIX);
 }
 
