@@ -69,16 +69,17 @@ export function HeroCanvasStage() {
       <Stage
         width={680}
         height={430}
-        compact={{ below: 520, width: 358, height: 390 }}
+        compact={{ below: 520, width: 358, height: 404 }}
         fill
         initial={HERO_INITIAL}
         poster={HERO_POSTER}
         script={heroScript}
-        cursor={{ at: { wide: { x: 430, y: 375 }, compact: { x: 300, y: 350 } } }}
+        cursor={{ at: { wide: { x: 430, y: 375 }, compact: { x: 300, y: 365 } } }}
       >
         {(s, rect, layout) => {
           const swatch = rect('swatch-brand');
           const previewBtn = rect('preview-btn');
+          const activeRow = rect(s.selected === 'text' ? 'row-text' : 'row-button');
           return (
             <>
               <Window url="canvascraft.app/editor" urlShape="pill" className="cc-hero-win">
@@ -109,12 +110,6 @@ export function HeroCanvasStage() {
                         <span className="cc-hero-canvas-count">2 blocks</span>
                       </div>
                       <div className="cc-hero-block-list">
-                        <Follow
-                          target={s.selected === 'text' ? 'row-text' : 'row-button'}
-                          pad={1}
-                          radius={7}
-                          color="rgba(27, 108, 128, 0.55)"
-                        />
                         <div
                           className="cc-hero-row"
                           data-target="row-text"
@@ -153,6 +148,11 @@ export function HeroCanvasStage() {
                   </div>
                 </div>
               </Window>
+
+              <Follow
+                to={activeRow.width > 0 ? activeRow : null}
+                className="cc-hero-follow"
+              />
 
               <aside className="cc-hero-inspector" data-target="inspector">
                 <div className="cc-insp-head">
@@ -209,7 +209,6 @@ export function HeroCanvasStage() {
               {layout !== 'compact' && swatch.width > 0 && previewBtn.width > 0 && (
                 <Connector
                   show={s.linked}
-                  color="#1b6c80"
                   from={{ x: swatch.x + swatch.width / 2, y: swatch.y + swatch.height + 6 }}
                   to={{ x: previewBtn.x + previewBtn.width + 8, y: previewBtn.y + previewBtn.height / 2 }}
                   route="v"
@@ -221,7 +220,7 @@ export function HeroCanvasStage() {
                 style={{
                   position: 'absolute',
                   left: layout === 'compact' ? 300 : 430,
-                  top: layout === 'compact' ? 350 : 375,
+                  top: layout === 'compact' ? 365 : 375,
                 }}
               />
             </>
