@@ -110,6 +110,8 @@ export interface DesignToken {
   value: string;
   cssVar: string;
   description?: string;
+  /** Breakpoint-specific token value overrides keyed by stable breakpoint ID. */
+  responsiveValues?: Record<string, string | undefined>;
 }
 
 export type StyleRecord = CSSProperties & Record<string, string | number | undefined>;
@@ -120,22 +122,22 @@ export interface BlockStateStyles {
   'focus-visible'?: StyleRecord;
   active?: StyleRecord;
   disabled?: StyleRecord;
+  /** Legacy tablet/mobile state maps (migrated into `responsive`). */
   tablet?: Partial<Record<InteractivePseudoState, StyleRecord>>;
   mobile?: Partial<Record<InteractivePseudoState, StyleRecord>>;
+  /** Canonical breakpoint-keyed interactive pseudo-state overrides. */
+  responsive?: Record<string, Partial<Record<InteractivePseudoState, StyleRecord>> | undefined>;
 }
 
 export interface StyleClassDefinition {
   id: string;
   name: string;
   styles: StyleRecord;
-  responsive?: {
-    tablet?: StyleRecord;
-    mobile?: StyleRecord;
-  };
+  /** Breakpoint-keyed style overrides (`tablet`, `mobile`, or custom breakpoint IDs). */
+  responsive?: Record<string, StyleRecord | undefined>;
   states?: Partial<Record<InteractivePseudoState, StyleRecord>>;
-  responsiveStates?: Partial<
-    Record<'tablet' | 'mobile', Partial<Record<InteractivePseudoState, StyleRecord>>>
-  >;
+  /** Breakpoint-keyed pseudo-state overrides (`tablet`, `mobile`, or custom breakpoint IDs). */
+  responsiveStates?: Record<string, Partial<Record<InteractivePseudoState, StyleRecord>> | undefined>;
   description?: string;
   updatedAt?: number;
 }
@@ -285,6 +287,7 @@ export type StyleSourceKind =
   | 'local'
   | 'tablet'
   | 'mobile'
+  | 'breakpoint'
   | 'state'
   | 'mixed';
 
@@ -297,6 +300,8 @@ export interface StyleSourceInfo {
   isDeviceOverride: boolean;
   isStateOverride: boolean;
   inheritedFrom?: string;
+  breakpointId?: string;
+  className?: string;
 }
 
 export interface BlockStyleCapabilities {

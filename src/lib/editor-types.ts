@@ -5,12 +5,28 @@ import type {
   DesignToken,
   StyleClassDefinition,
 } from '@/editor/styles/types/style-types';
+import type {
+  BreakpointEditingMode,
+  ResponsiveAnimationOverride,
+  ResponsiveBreakpoint,
+  ResponsiveMediaEntry,
+  ResponsiveVisibilityState,
+  ViewportHeightMode,
+  ViewportOrientation,
+} from '@/editor/responsive/types/responsive-types';
 
 export type {
   BlockStateStyles,
+  BreakpointEditingMode,
   CssAnimationSpec,
   DesignToken,
+  ResponsiveAnimationOverride,
+  ResponsiveBreakpoint,
+  ResponsiveMediaEntry,
+  ResponsiveVisibilityState,
   StyleClassDefinition,
+  ViewportHeightMode,
+  ViewportOrientation,
 };
 
 export type BlockType =
@@ -74,10 +90,7 @@ export interface BlockAnimation {
   hover?: HoverEffectType;
 }
 
-export interface ResponsiveStyles {
-  tablet?: ComponentStyle;
-  mobile?: ComponentStyle;
-}
+export type ResponsiveStyles = Record<string, ComponentStyle | undefined>;
 
 export interface EditorComponent<T extends BlockType = BlockType> {
   id: string;
@@ -93,6 +106,9 @@ export interface EditorComponent<T extends BlockType = BlockType> {
   stateStyles?: BlockStateStyles;
   animation?: BlockAnimation;
   cssAnimation?: CssAnimationSpec;
+  responsiveAnimation?: Record<string, ResponsiveAnimationOverride | undefined>;
+  responsiveMedia?: Record<string, ResponsiveMediaEntry | undefined>;
+  responsiveVisibility?: Record<string, ResponsiveVisibilityState | undefined>;
   children?: EditorComponent[];
   hiddenOnDesktop?: boolean;
   hiddenOnTablet?: boolean;
@@ -112,6 +128,15 @@ export interface CanvasViewportState {
   showGuides: boolean;
   showDimensions: boolean;
   snappingEnabled: boolean;
+  viewportWidth: number;
+  viewportHeight: number;
+  viewportHeightMode: ViewportHeightMode;
+  selectedDevicePresetId: string | null;
+  activeBreakpointId: string;
+  breakpointEditingMode: BreakpointEditingMode;
+  orientation: ViewportOrientation;
+  showRuler: boolean;
+  showBreakpointMarkers: boolean;
 }
 
 export type TypedEditorComponent<T extends BlockType = BlockType> = {
@@ -460,6 +485,7 @@ export interface SiteProject {
   pages: SitePage[];
   activePageId: string;
   theme: SiteTheme;
+  breakpoints?: ResponsiveBreakpoint[];
   styleClasses?: StyleClassDefinition[];
   designTokens?: DesignToken[];
   globals: SiteGlobals;
