@@ -33,7 +33,7 @@ export default function LandingPage() {
               <h1 className="rise text-[clamp(40px,4.5vw,56px)] font-medium leading-[1.05] tracking-[-0.03em] text-ink" style={{ '--rise-delay': '80ms' } as React.CSSProperties}>
                 Build websites.<br />Skip the code.
               </h1>
-              <p className="rise mt-5 text-[15px] leading-[1.5] text-subtle" style={{ '--rise-delay': '160ms' } as React.CSSProperties}>
+              <p className="rise mt-5 text-[16px] leading-[1.5] text-ink" style={{ '--rise-delay': '160ms' } as React.CSSProperties}>
                 CanvasCraft is a visual website builder. Drag, drop and ship without writing code.
               </p>
               <div className="rise mt-7 flex flex-wrap items-center gap-6" style={{ '--rise-delay': '240ms' } as React.CSSProperties}>
@@ -67,12 +67,12 @@ export default function LandingPage() {
         <div className="mx-auto max-w-[1600px] px-[var(--page-x)]">
           <Reveal>
             <SectionHeading>Tune it until it&apos;s right.</SectionHeading>
-            <p className="mt-4 max-w-[560px] text-[16px] leading-[1.5] text-subtle">
+            <p className="mt-4 max-w-[560px] text-[16px] leading-[1.5] text-ink">
               Every control is live. Click a block, move a slider, and the canvas answers immediately.
             </p>
           </Reveal>
           <Reveal delay={80} className="mx-auto mt-10 max-w-[760px]"><LiveDemo /></Reveal>
-          <p className="mx-auto mt-5 max-w-[760px] text-[14px] text-subtle">
+          <p className="mx-auto mt-5 max-w-[760px] text-[14px] text-ink">
             The same controls are waiting in the editor when you start a new site.
           </p>
         </div>
@@ -99,8 +99,8 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="min-h-[70svh] bg-brand text-white">
-        <div className="mx-auto flex min-h-[70svh] max-w-[1600px] flex-col justify-center gap-12 px-[var(--page-x)] py-16 md:flex-row md:items-center">
+      <section className="min-h-[520px] bg-brand lg:min-h-[70svh] text-white">
+        <div className="mx-auto flex min-h-[520px] max-w-[1600px] lg:min-h-[70svh] flex-col justify-center gap-12 px-[var(--page-x)] py-16 md:flex-row md:items-center">
           <div className="md:w-1/2">
             <h2 className="text-[clamp(56px,7vw,112px)] font-medium leading-[0.92] tracking-[-0.03em]">Your site<br />starts here.</h2>
             <p className="mt-6 max-w-[420px] text-[17px] leading-[1.5] text-white/85">
@@ -111,7 +111,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 bg-ground px-[var(--page-x)] py-6 text-[12px] text-subtle">
+      <footer className="flex flex-wrap items-center justify-between gap-3 bg-ground px-[var(--page-x)] py-6 text-[13px] text-subtle">
         <span>CanvasCraft — built by <a href="https://ladestack.in" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Ladestack</a></span>
         <Link href="/editor" className="underline underline-offset-4">Open the editor</Link>
       </footer>

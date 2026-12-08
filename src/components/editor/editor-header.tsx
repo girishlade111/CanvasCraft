@@ -44,12 +44,12 @@ export default function EditorHeader() {
         <Button variant="ghost" size="icon" className="h-8 w-8 text-subtle hover:text-ink" asChild>
           <Link href="/" aria-label="Back to home"><ArrowLeft className="h-4 w-4" /></Link>
         </Button>
-        <Icons.logo className="h-5 w-5 shrink-0 text-brand" />
-        <span className="truncate text-[15px] font-medium text-ink">{siteName}</span>
-        <span className="ui-mono rounded bg-active px-1.5 py-0.5 text-[10px] text-subtle">draft</span>
+        <Icons.logo className="hidden h-5 w-5 shrink-0 text-brand sm:block" />
+        <h1 className="min-w-[80px] truncate text-[18px] font-medium text-ink">{siteName}</h1>
+        <span className="ui-mono hidden rounded bg-active px-1.5 py-0.5 text-[10px] text-subtle sm:inline">draft</span>
       </div>
 
-      <div className="flex items-center gap-1" role="group" aria-label="Preview device">
+      <div className="hidden items-center gap-1 md:flex" role="group" aria-label="Preview device">
         {devices.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -68,13 +68,13 @@ export default function EditorHeader() {
       </div>
 
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-[13px]" onClick={() => context?.setIsAiGeneratorOpen(true)}>
+        <Button variant="ghost" size="sm" className="hidden h-8 gap-1.5 px-2 text-[13px] lg:inline-flex" onClick={() => context?.setIsAiGeneratorOpen(true)}>
           <Sparkles className="h-4 w-4" /> <span className="hidden lg:inline">Generate</span>
         </Button>
-        <span className="h-5 w-px bg-line" aria-hidden="true" />
+        <span className="hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-[13px]">
+            <Button variant="outline" size="sm" className="hidden h-8 gap-1.5 px-2.5 text-[13px] lg:inline-flex">
               <Code className="h-4 w-4" /> Export
             </Button>
           </DropdownMenuTrigger>
@@ -83,7 +83,7 @@ export default function EditorHeader() {
           </DropdownMenuContent>
         </DropdownMenu>
         <Button size="sm" className="h-8 px-3 text-[13px]">Publish</Button>
-        <span className="h-5 w-px bg-line" aria-hidden="true" />
+        <span className="hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
 
         {isUserLoading ? (
           <div className="loading-skeleton h-8 w-8 rounded-full bg-active" aria-label="Loading account" />

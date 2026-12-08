@@ -23,7 +23,9 @@ export function Reveal({ children, delay = 0, className = '' }: {
       }
     }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
     observer.observe(node);
-    return () => observer.disconnect();
+    // Fallback: content must never stay hidden if the observer never fires.
+    const timer = setTimeout(() => setShown(true), 1200);
+    return () => { observer.disconnect(); clearTimeout(timer); };
   }, []);
 
   return (

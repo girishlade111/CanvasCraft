@@ -118,8 +118,13 @@ export function CommandList() {
                 i === current ? 'bg-brand px-4 text-white' : 'px-4 text-ink hover:bg-raised'
               }`}
             >
-              <span className="text-[clamp(30px,4.6vw,76px)] font-medium leading-[1.1] tracking-[-0.02em]">
-                {command.name}
+              <span className="min-w-0 flex-1">
+                <span className="block text-[clamp(30px,4.6vw,76px)] font-medium leading-[1.1] tracking-[-0.02em]">
+                  {command.name}
+                </span>
+                {i === current && (
+                  <span className="block pb-4 pt-2 text-[17px] font-normal leading-[1.4] text-white/90">{command.detail}</span>
+                )}
               </span>
               <span className="ml-auto hidden shrink-0 gap-1 sm:flex">
                 {command.keys.map((key, k) => (
@@ -127,7 +132,6 @@ export function CommandList() {
                 ))}
               </span>
             </button>
-            {i === current && <p className={`px-4 pb-5 pt-1 text-[17px] ${i === current ? 'text-white/85' : ''}`}>{command.detail}</p>}
           </div>
         ))}
       </div>
@@ -169,7 +173,7 @@ export function LiveDemo() {
   );
 
   return (
-    <div data-ui className="flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface md:h-[640px] md:flex-row">
+    <div data-ui className="flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface md:h-[480px] md:flex-row">
       <div className="flex min-h-[360px] flex-1 flex-col bg-raised p-4">
         <div className="mb-3 flex items-center justify-between">
           <span className="text-[13px] font-medium text-ink">Untitled site</span>
@@ -187,7 +191,7 @@ export function LiveDemo() {
             {blocks.map((block, i) => (
               <button
                 type="button" key={`${block.type}-${i}`} onClick={() => setSelected(i)}
-                className={`mb-2 flex w-full items-center gap-2 rounded p-2 text-left transition-colors ${i === selected ? 'bg-soft ring-1 ring-brand' : 'bg-raised hover:bg-active'}`}
+                className={`mb-2 flex w-full items-center gap-2 rounded border p-2 text-left transition-colors ${i === selected ? 'border-brand bg-soft' : 'border-transparent bg-raised hover:bg-active'}`}
                 style={i === selected ? { padding, borderRadius: radius, width: `${Math.min(100, (width / 400) * 100)}%` } : undefined}
               >
                 <span className="num flex h-5 w-5 items-center justify-center rounded bg-surface text-[10px] text-subtle">{typeTile[block.type]}</span>

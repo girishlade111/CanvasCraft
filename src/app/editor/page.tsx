@@ -79,15 +79,22 @@ export default function EditorPage() {
   const [device, setDevice] = useState<PreviewDevice>('desktop');
   const { toast } = useToast();
 
+  const makeComponent = (type: ComponentType, offset = 0): EditorComponent => ({
+    id: `${type}-${Date.now()}-${offset}`,
+    type,
+    props: defaultProps[type] || {},
+    styles: { padding: '16px' },
+  });
+
   const addComponent = (type: ComponentType) => {
-    const component: EditorComponent = {
-      id: `${type}-${Date.now()}`,
-      type,
-      props: defaultProps[type] || {},
-      styles: { padding: '16px' },
-    };
+    const component = makeComponent(type);
     setComponents((previous) => [...previous, component]);
     setSelectedComponentId(component.id);
+  };
+
+  const applyTemplate = (types: ComponentType[]) => {
+    setComponents(types.map((type, index) => makeComponent(type, index)));
+    setSelectedComponentId(null);
   };
 
   const updateComponent = useCallback((id: string, next: Partial<EditorComponent>) => {
@@ -147,7 +154,7 @@ export default function EditorPage() {
             </div>
 
             {components.length === 0 ? (
-              <div className="flex min-h-[420px] flex-col items-center justify-center rounded-xl border border-dashed border-control bg-raised/60 px-6 text-center">
+              <div className="flex min-h-[240px] flex-col items-center justify-center rounded-xl border border-dashed border-control bg-raised/60 px-6 text-center">
                 <h2 className="text-[16px] font-medium text-ink">Your canvas is empty</h2>
                 <p className="mt-2 max-w-[340px] text-[13px] leading-[1.5] text-subtle">
                   Add a block from Components, or generate a starting template.
@@ -155,6 +162,26 @@ export default function EditorPage() {
                 <Button variant="outline" className="mt-5 h-8 rounded-md text-[13px]" onClick={() => setIsAiGeneratorOpen(true)}>
                   Generate with AI
                 </Button>
+                <div className="mt-6 w-full max-w-[420px] text-left">
+                  <p className="text-[13px] font-medium text-ink">Start from a template</p>
+                  <div className="mt-2 overflow-hidden rounded-lg border border-line bg-surface">
+                    {([
+                      ['Portfolio', ['Navbar', 'Text', 'Image', 'Footer']],
+                      ['Landing page', ['Navbar', 'Text', 'Button', 'Image', 'Footer']],
+                      ['Contact page', ['Navbar', 'Text', 'Form', 'Footer']],
+                    ] as [string, ComponentType[]][]).map(([name, types], index) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => applyTemplate(types)}
+                        className={`flex h-12 w-full items-center justify-between px-3 text-left hover:bg-raised ${index > 0 ? 'border-t border-rule' : ''}`}
+                      >
+                        <span className="text-[13px] text-ink">{name}</span>
+                        <span className="num text-[11px] text-subtle">{types.length} blocks</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="mx-auto w-full max-w-[338px]">
