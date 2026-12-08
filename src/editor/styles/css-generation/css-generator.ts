@@ -245,17 +245,17 @@ function collectBlockCssRules(
         }
       }
     } else {
-      // Static export / live site mode (real media queries)
-      const baseCss = styleObjectToCssText(block.styles as StyleRecord);
+      // Static export / live site / unpinned device mode
+      const baseCss = styleObjectToCssText(block.styles as StyleRecord, { inlineFallback: opts.inlineFallback });
       if (baseCss) lines.push(`${baseSel}{${baseCss}}`);
 
       for (const st of INTERACTIVE_STATES) {
         const stObj = block.stateStyles?.[st];
         if (stObj && Object.keys(stObj).length > 0) {
           const split = splitStateStylesForBlock(block, stObj);
-          const wrapCss = styleObjectToCssText(split.wrapper);
+          const wrapCss = styleObjectToCssText(split.wrapper, { inlineFallback: opts.inlineFallback });
           if (wrapCss) lines.push(`${baseSel}:${st}{${wrapCss}}`);
-          const tgtCss = styleObjectToCssText(split.target);
+          const tgtCss = styleObjectToCssText(split.target, { inlineFallback: opts.inlineFallback });
           if (tgtCss) lines.push(`${baseSel} .cc-btn-target:${st}{${tgtCss}}`);
         }
       }

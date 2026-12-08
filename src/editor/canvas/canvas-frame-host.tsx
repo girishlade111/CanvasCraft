@@ -585,6 +585,15 @@ export function CanvasFrameHost() {
   }, [compatibilityFallback, postToCanvas, runtimeReady, selectedId, selectedIds]);
 
   useEffect(() => {
+    if (!selectedId || !rectsById[selectedId]) {
+      actions.setSelectedBlockRect(null);
+      return;
+    }
+    const r = rectsById[selectedId];
+    actions.setSelectedBlockRect({ width: r.width, height: r.height });
+  }, [actions, rectsById, selectedId]);
+
+  useEffect(() => {
     if (compatibilityFallback || !runtimeReady) return;
     postToCanvas({ type: 'UPDATE_DEVICE', device });
   }, [compatibilityFallback, device, postToCanvas, runtimeReady]);

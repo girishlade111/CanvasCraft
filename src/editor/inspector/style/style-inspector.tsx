@@ -13,6 +13,7 @@ import {
   Search,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import { blockRegistry } from '@/editor/registry';
 import { findParentBlockId } from '@/editor/canvas/selection/selection-engine';
@@ -26,6 +27,7 @@ import {
   useEditorSelector,
   useProjectState,
   useSelectedBlock,
+  useSelectedBlockRect,
   useSelectedIds,
 } from '@/editor/selectors/use-editor-selectors';
 import {
@@ -66,6 +68,7 @@ import type {
   StyleRecord,
   StyleSourceInfo,
 } from '@/editor/styles/types/style-types';
+import type { StylePatchInput } from '@/editor/inspector/style/types';
 import type { AnimationType, ComponentStyle, EditorComponent, HoverEffectType } from '@/lib/editor-types';
 
 type TopSubTab = 'style' | 'content' | 'motion' | 'settings';
@@ -141,8 +144,10 @@ export function StyleInspector() {
   const activeBlocks = useActiveBlocks();
   const blockIndex = useEditorSelector((s) => s.document.blockIndex);
   const device = useEditorDevice();
-  const pseudoState = useActiveStylePseudoState();
+  const activeStylePseudoState = useActiveStylePseudoState();
   const activeStyleClassId = useActiveStyleClassId();
+  const selectedBlockRect = useSelectedBlockRect();
+  const pseudoState = activeStylePseudoState;
   const actions = useEditorActions();
 
   const [subTab, setSubTab] = useState<TopSubTab>('style');
@@ -206,7 +211,7 @@ export function StyleInspector() {
           }
         : undefined;
 
-    const applyBatch = (patch: StyleRecord) => {
+    const applyBatch = (patch: StylePatchInput) => {
       actions.updateBlocksStylesBatch(selectedIds, patch as ComponentStyle, device, pseudoState);
     };
 
@@ -464,7 +469,7 @@ export function StyleInspector() {
   const selfLocked = isBlockLocked(block);
   const locked = isBlockOrAncestorLocked(activeBlocks, block.id);
 
-  const handleStyleChange = (patch: StyleRecord) => {
+  const handleStyleChange = (patch: StylePatchInput) => {
     if (editingClass) {
       actions.updateStyleClassStyles(editingClass.id, patch as ComponentStyle, device, pseudoState);
     } else {
@@ -472,7 +477,7 @@ export function StyleInspector() {
     }
   };
 
-  const handleStylePreview = (patch: StyleRecord) => {
+  const handleStylePreview = (patch: StylePatchInput) => {
     actions.beginTransaction();
     actions.setLiveStylePreview({
       blockId: block.id,
@@ -483,7 +488,7 @@ export function StyleInspector() {
     });
   };
 
-  const handleCommitPreview = (patch: StyleRecord) => {
+  const handleCommitPreview = (patch: StylePatchInput) => {
     actions.setLiveStylePreview(null);
     if (editingClass) {
       actions.updateStyleClassStyles(editingClass.id, patch as ComponentStyle, device, pseudoState);
@@ -513,7 +518,7 @@ export function StyleInspector() {
     parentDisplay,
     capabilities,
     tokens: project.designTokens || [],
-    measuredRect: null,
+    measuredRect: selectedBlockRect,
     getSource,
     onChangeStyle: handleStyleChange,
     onPreviewStyle: handleStylePreview,

@@ -5,6 +5,12 @@ import {
   resolveSharedResponsiveCss,
 } from '@/editor/adapters/export-adapter';
 import {
+  generateProjectStylesheet,
+  styleObjectToCssText,
+} from '@/editor/styles/css-generation/css-generator';
+import { makeStyleClassCssName } from '@/editor/styles/classes/style-class-engine';
+import type { StyleRecord } from '@/editor/styles/types/style-types';
+import {
   safeCssId,
   safeJsonForHtmlScript,
   safeSlug,
@@ -31,6 +37,11 @@ const wrapStyle = resolveSharedExportStyles;
 
 function blockClasses(block: EditorComponent): string {
   const classes = ['cc-block', `cc-b-${safeCssId(block.id)}`];
+  if (block.classNames?.length) {
+    for (const cid of block.classNames) {
+      classes.push(makeStyleClassCssName(cid));
+    }
+  }
   if (block.hiddenOnMobile) classes.push('cc-hide-mobile');
   if (block.hiddenOnTablet) classes.push('cc-hide-tablet');
   if (block.hiddenOnDesktop) classes.push('cc-hide-desktop');
@@ -41,6 +52,37 @@ function blockClasses(block: EditorComponent): string {
     classes.push(`cc-hover-${safeCssId(block.animation.hover)}`);
   }
   return classes.join(' ');
+}
+
+function innerLayoutCssFromBlock(block: EditorComponent, defaults: StyleRecord): string {
+  const s = (block.styles || {}) as StyleRecord;
+  const keys = [
+    'display', 'flexDirection', 'flexWrap', 'justifyContent', 'alignItems',
+    'alignContent', 'justifyItems', 'gap', 'rowGap', 'columnGap',
+    'gridTemplateColumns', 'gridTemplateRows', 'gridAutoColumns',
+    'gridAutoRows', 'gridAutoFlow',
+  ];
+  const merged: StyleRecord = { ...defaults };
+  for (const k of keys) {
+    if (s[k] !== undefined && s[k] !== '') merged[k] = s[k];
+  }
+  return styleObjectToCssText(merged);
+}
+
+function typographyCssFromBlock(block: EditorComponent): string {
+  const s = (block.styles || {}) as StyleRecord;
+  const keys = [
+    'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight',
+    'letterSpacing', 'wordSpacing', 'textAlign', 'textTransform',
+    'textDecorationLine', 'textDecorationStyle', 'textDecorationColor',
+    'whiteSpace', 'overflowWrap', 'wordBreak', 'textOverflow',
+    'textIndent', 'textShadow', 'color',
+  ];
+  const picked: StyleRecord = {};
+  for (const k of keys) {
+    if (s[k] !== undefined && s[k] !== '') picked[k] = s[k];
+  }
+  return styleObjectToCssText(picked);
 }
 
 function linkAttrs(url: string): string {
@@ -84,46 +126,82 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
     case 'Container': {
       const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
       const maxW = sanitizeCssValue(p.maxWidth || `${safeMaxWidth}px`, `${safeMaxWidth}px`);
-      const dir = p.direction === 'row' ? 'row' : 'column';
-      const gap = sanitizeCssValue(p.gap || '16px', '16px');
-      const align = sanitizeCssValue(p.align || 'stretch', 'stretch');
-      const justify = sanitizeCssValue(p.justify || 'flex-start', 'flex-start');
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="max-width:${esc(maxW)};margin:0 auto;display:flex;flex-direction:${dir};gap:${esc(gap)};align-items:${esc(align)};justify-content:${esc(justify)}">${childrenHtml}</div></div>`;
+      const layoutCss = innerLayoutCssFromBlock(block, {
+        display: 'flex',
+        flexDirection: p.direction === 'row' ? 'row' : 'column',
+        gap: String(p.gap || '16px'),
+        alignItems: String(p.align || 'stretch'),
+        justifyContent: String(p.justify || 'flex-start'),
+      });
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="max-width:${esc(maxW)};margin:0 auto;${layoutCss}">${childrenHtml}</div></div>`;
     }
 
     case 'Grid': {
       const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
       const cols = Math.max(1, Math.min(12, Number(p.columns) || 3));
-      const gap = sanitizeCssValue(p.gap || '20px', '20px');
-      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${esc(gap)}">${childrenHtml}</div></div>`;
+      const layoutCss = innerLayoutCssFromBlock(block, {
+        display: 'grid',
+        gridTemplateColumns: `repeat(${cols},minmax(0,1fr))`,
+        gap: String(p.gap || '20px'),
+      });
+      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};${layoutCss}">${childrenHtml}</div></div>`;
     }
 
     case 'Columns': {
       const cols = p.ratio === '2:1' ? '2fr 1fr' : p.ratio === '1:2' ? '1fr 2fr' : '1fr 1fr';
-      const gap = sanitizeCssValue(p.gap || '24px', '24px');
       const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
-      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};display:grid;grid-template-columns:${cols};gap:${esc(gap)}">${childrenHtml}</div></div>`;
+      const layoutCss = innerLayoutCssFromBlock(block, {
+        display: 'grid',
+        gridTemplateColumns: cols,
+        gap: String(p.gap || '24px'),
+      });
+      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};${layoutCss}">${childrenHtml}</div></div>`;
     }
 
     case 'Heading': {
       const tag = p.level === 'h1' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2';
       const size = p.level === 'h1' ? 44 : p.level === 'h3' ? 20 : 30;
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><${tag} style="font-size:${size}px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0;font-family:'${esc(headingFont)}',sans-serif">${esc(p.text)}</${tag}></div></div>`;
+      const typo = typographyCssFromBlock(block);
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><${tag} style="font-size:${size}px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0;font-family:'${esc(headingFont)}',sans-serif;${typo}">${esc(p.text)}</${tag}></div></div>`;
     }
 
-    case 'Text':
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><p style="font-size:16px;line-height:1.65;max-width:68ch;margin:0">${esc(p.text)}</p></div></div>`;
+    case 'Text': {
+      const typo = typographyCssFromBlock(block);
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><p style="font-size:16px;line-height:1.65;max-width:68ch;margin:0;${typo}">${esc(p.text)}</p></div></div>`;
+    }
 
     case 'RichText':
       return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};line-height:1.65">${sanitizeHtml(p.html)}</div></div>`;
 
-    case 'Button':
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><a ${linkAttrs(p.url)} class="cc-btn" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};background:${p.variant === 'outline' ? 'transparent' : P};color:${p.variant === 'outline' ? P : '#fff'};border:1px solid ${P};font-size:14px;text-decoration:none">${esc(p.label)}</a></div></div>`;
+    case 'Button': {
+      const s = (block.styles || {}) as StyleRecord;
+      const btnCss = styleObjectToCssText({
+        background: s.background,
+        backgroundColor: s.backgroundColor,
+        backgroundImage: s.backgroundImage,
+        color: s.color,
+        borderRadius: s.borderRadius,
+        borderWidth: s.borderWidth,
+        borderStyle: s.borderStyle,
+        borderColor: s.borderColor,
+        boxShadow: s.boxShadow,
+        fontSize: s.fontSize,
+        fontWeight: s.fontWeight,
+        fontFamily: s.fontFamily,
+        padding: s.padding,
+        opacity: s.opacity,
+        transform: s.transform,
+        transition: s.transition,
+      });
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><a ${linkAttrs(p.url)} class="cc-btn cc-btn-target" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};background:${p.variant === 'outline' ? 'transparent' : P};color:${p.variant === 'outline' ? P : '#fff'};border:1px solid ${P};font-size:14px;text-decoration:none;${btnCss}">${esc(p.label)}</a></div></div>`;
+    }
 
     case 'Image': {
       const imgSrc = sanitizeImageUrl(p.src);
       const hasHeight = Boolean(block.styles?.height);
-      const imgStyle = `width:100%;${hasHeight ? `height:${p.caption ? 'calc(100% - 26px)' : '100%'};object-fit:cover;` : ''}${block.styles?.aspectRatio ? `aspect-ratio:${esc(sanitizeCssValue(block.styles.aspectRatio))};object-fit:cover;` : ''}${R};display:block`;
+      const fit = sanitizeCssValue(block.styles?.objectFit, '');
+      const pos = sanitizeCssValue(block.styles?.objectPosition, '');
+      const imgStyle = `width:100%;${hasHeight ? `height:${p.caption ? 'calc(100% - 26px)' : '100%'};object-fit:${fit || 'cover'};` : fit ? `object-fit:${fit};` : ''}${pos ? `object-position:${pos};` : ''}${block.styles?.aspectRatio ? `aspect-ratio:${esc(sanitizeCssValue(block.styles.aspectRatio))};object-fit:${fit || 'cover'};` : ''}${block.styles?.borderRadius ? `border-radius:${esc(sanitizeCssValue(block.styles.borderRadius))};` : R};display:block`;
       return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};${hasHeight ? 'height:100%' : ''}">${imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(p.alt)}" style="${imgStyle}">` : ''}${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
     }
 
@@ -256,7 +334,11 @@ function pageHtml(
   const translatedBlocks = page.blocks.map((b) => applyLanguageToBlock(b, project, lang));
   const prefix = lang !== project.languages.defaultLang ? '../' : '';
   const fontUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(theme.font)}:wght@400;500;600;700&display=swap`;
-  const respCss = collectResponsiveCss(translatedBlocks);
+  const projectCss = generateProjectStylesheet(project, translatedBlocks, {
+    scopeSelector: '.cc-site-root',
+    includeForcedStates: false,
+  });
+  const respCss = projectCss || collectResponsiveCss(translatedBlocks);
 
   const schemaJson = safeJsonForHtmlScript({
     '@context': 'https://schema.org',
@@ -300,7 +382,7 @@ ${ogImg ? `<meta property="og:image" content="${esc(ogImg)}">` : ''}
 <script type="application/ld+json">${schemaJson}</script>
 ${respCss ? `<style>${respCss}</style>` : ''}
 </head>
-<body style="background:${bg};color:${txt};font-family:'${esc(bodyFont)}',system-ui,sans-serif;margin:0">
+<body class="cc-site-root" style="background:${bg};color:${txt};font-family:'${esc(bodyFont)}',system-ui,sans-serif;margin:0">
 ${translatedBlocks.map((block) => renderBlock(block, theme, project)).join('\n')}
 ${extraBodyHtml}
 <div id="cc-cart-drawer" style="display:none;position:fixed;inset:0;z-index:60;background:rgba(0,0,0,0.4)"><div style="position:absolute;right:0;top:0;bottom:0;width:min(360px,100%);background:${surf};padding:20px;display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;align-items:center"><strong>Your Cart</strong><button type="button" id="cc-close-cart" style="border:0;background:transparent;font-size:18px;cursor:pointer">x</button></div><div id="cc-cart-items" style="flex:1;overflow:auto;font-size:14px"></div><div id="cc-cart-total" style="font-weight:600"></div><button type="button" id="cc-checkout-btn" style="height:40px;border:0;border-radius:${safeRadius}px;background:${primary};color:#fff;cursor:pointer">Place Demo Order</button></div></div>

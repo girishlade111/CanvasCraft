@@ -94,11 +94,20 @@ export function updateBlock(
   if (depth > MAX_TREE_DEPTH) return blocks;
   return blocks.map((block) => {
     if (block.id === id) {
+      let nextStyles = block.styles;
+      if (patch.styles) {
+        nextStyles = { ...block.styles, ...patch.styles };
+        for (const [k, v] of Object.entries(patch.styles)) {
+          if (v === undefined) {
+            delete (nextStyles as Record<string, unknown>)[k];
+          }
+        }
+      }
       return {
         ...block,
         ...patch,
         props: patch.props ? { ...block.props, ...patch.props } : block.props,
-        styles: patch.styles ? { ...block.styles, ...patch.styles } : block.styles,
+        styles: nextStyles,
         responsive: patch.responsive ? { ...block.responsive, ...patch.responsive } : block.responsive,
         animation: patch.animation ? { ...block.animation, ...patch.animation } : block.animation,
       };

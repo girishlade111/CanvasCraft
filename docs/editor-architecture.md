@@ -41,6 +41,51 @@ This document summarizes the modular editor engine (Phase 01) and professional c
    - **Drop Target Engine (`src/editor/canvas/drag-drop/drop-target-engine.ts`, `drag-session.ts`)**: Deterministic nested hit-testing supporting root, empty containers, flex-row/grid horizontal orientation, cross-container moves, cycle/depth/lock rejection without silent root fallback, and workspace/Layers edge auto-scrolling.
    - **Typed Bridge (`src/editor/bridge/canvas-bridge.ts`)**: Extends `canvascraft-canvas-bridge` (`version: 1`) with `UPDATE_TOOL`, `UPDATE_ACTIVE_DRAG`, `PREVIEW_BLOCK_STYLE`, `ELEMENT_GEOMETRY_UPDATE`, `CONTEXT_MENU_REQUEST`, and `DROP_TARGET_CHANGED`, validated by Zod, `origin`, `source`, `sessionId`, `projectId`, and `interactionId` deduplication.
 
-## Phase 03 Readiness (Advanced Styling & Layout System)
+## Phase 03 — Advanced Styling & Layout System
 
-- Phase 03 should extend `resolveBlockStyle` / `resolveExportWrapCss` (`src/editor/rendering/style-resolver.ts`) and `StylePanel` (`src/components/editor/style-panel.tsx`) with full box-model, typography, flex/grid, positioning, shadows, gradients, filters, transforms, and style classes, reusing `EditorEngineStore.updateBlockStyles`, `beginTransaction`/`commitTransaction`/`cancelTransaction`, and `PREVIEW_BLOCK_STYLE` for smooth live slider/drag previews without intermediate history bloat.
+Phase 03 replaces the flat style section with a modular Webflow/Framer-inspired visual CSS engine integrated into the canonical `SiteProject` v2 schema, `EditorEngineStore`, `ModularBlockRenderer`, `CanvasFrameHost`, `Preview`, `LiveSiteRunner`, and static/Next.js exporters.
+
+### Style Architecture Layers
+
+1. **Style Types (`src/editor/styles/types/style-types.ts`, `src/lib/editor-types.ts`)**
+   - `StyleClassDefinition`, `DesignToken`, `BlockStateStyles`, `CssAnimationSpec`, `BackgroundLayer`, `BoxShadowItem`, `TextShadowItem`, `FilterItem`, `TransformConfig`, `TransitionItem`, `GridTrackSpec`.
+   - Backward-compatible optional fields on `SiteProject` v2 (`styleClasses`, `designTokens`) and `EditorComponent` (`classNames`, `stateStyles`, `cssAnimation`).
+
+2. **Canonical CSS Property Registry (`src/editor/styles/registry/css-property-registry.ts`)**
+   - Centralized metadata for all supported CSS properties (`id`, `cssName`, `label`, `category`, `valueType`, `allowedUnits`, `allowedKeywords`, `min`/`max`, `allowNegative`, `responsive`, `pseudoState`, `inheritable`, `applicableContext`, `tokenCategory`, `exportSupport`).
+   - `getBlockStyleCapabilities(blockType)` distinguishes block-specific style targets (`Navbar`/`Footer`, `Container`/`Grid`/`Columns`, `Button`/`Popup`, `Image`/`Video`/`Hero`).
+
+3. **Property-Aware Validation & Structured Parsers (`src/editor/styles/validation/style-validator.ts`, `src/lib/sanitize.ts`)**
+   - `validateStylePropertyValue` rejects unsupported property keys, invalid units, negative padding, excessive bounds, CSS declaration breakouts (`;`, `{`, `}`, `</style`), `expression()`, `@import`, `filter: url()`, and unsafe image protocols.
+   - `sanitizeBackgroundImageCss` validates comma-separated background layers and routes `url(...)` strictly through `sanitizeImageUrl`.
+
+4. **Design Tokens, Style Classes, Presets, & Animations**
+   - **Tokens (`src/editor/styles/tokens/token-resolver.ts`)**: Project-scoped `--cc-tok-<safeId>` variables with cycle detection (`wouldCreateTokenCycle`) and safe delete (`detach` to resolved values or `clear`).
+   - **Classes (`src/editor/styles/classes/style-class-engine.ts`)**: Create, rename, duplicate, assign multiple classes, shared edit propagation, local override clearing, and delete (`remove` or `detach` into local declarations).
+   - **Presets (`src/editor/styles/presets/style-presets.ts`)**: 12 curated presets applied atomically as one history entry.
+   - **Animations (`src/editor/styles/animation/animation-presets.ts`)**: 12 CSS keyframe presets + custom keyframe step editor generating collision-safe `@keyframes cc-kf-<blockId>-<animId>` with `prefers-reduced-motion` support.
+
+5. **Shared Cascade & Scoped Stylesheet (`src/editor/rendering/style-resolver.ts`, `src/editor/styles/css-generation/css-generator.ts`)**
+   - Precedence: Block/Theme defaults -> Design Tokens -> Reusable Classes (in assignment order) -> Block Local Styles -> Tablet Overrides -> Mobile Overrides -> Interactive Pseudo-States (`:hover`, `:focus`, `:focus-visible`, `:active`, `:disabled`) -> Ephemeral `liveStylePreview`.
+   - Inline styles omit properties overridden by pseudo-states (`domWrap`) so native `:hover`/`:focus` CSS rules in `.cc-site-root` win without `!important` hacks.
+   - `inlineFallback` confines `fixed` -> `sticky` and clamps `zIndex` to `[-20, 20]` without mutating persisted block data.
+
+6. **Modular Style Inspector (`src/editor/inspector/style/`)**
+   - Tabbed (`Style` / `Content` / `Motion` / `Settings`), searchable sections (`Classes & Presets`, `Layout` with Flex matrix & structured Grid track editor & Flex/Grid child placement, `Spacing` interactive visual box-model with real canvas dimensions, `Size`, `Position & Overflow`, `Typography`, `Backgrounds & Gradients`, `Borders & Radius`, `Shadows`, `Effects & Filters`, `Transforms`, `Design Tokens`).
+   - Unit-aware controls (`CssUnitField`, `ColorTokenControl`, `CssKeywordSelect`, `CssSegmentedButtons`) with draft input protection, source indicators, and live slider previews via `beginTransaction`/`PREVIEW_BLOCK_STYLE`/`commitTransaction`/`cancelTransaction`.
+
+### How to Add a New CSS Property
+
+1. **Register metadata** in `src/editor/styles/registry/css-property-registry.ts`:
+   ```ts
+   caretColor: def('caretColor', 'Caret Color', 'typography', 'color', {
+     tokenCategory: 'color',
+     applicableContext: 'text',
+   }),
+   ```
+2. **Verify validation** in `src/editor/styles/validation/style-validator.ts` (`validateStylePropertyValue` automatically handles `color`, `length`, `keyword`, `number`, `integer` from registry metadata; add custom branch only for compound CSS grammars).
+3. **Verify block/layout capability gating** in `getBlockStyleCapabilities` / `isPropertyApplicableToContext`.
+4. **Add or reuse an inspector control** in the matching section under `src/editor/inspector/style/sections/` (e.g., `ColorTokenControl` or `CssUnitField` wired to `onChangeStyle` / `onResetKey`).
+5. **Confirm style resolution & renderer routing**: `resolveBlockStyle` and `generateProjectStylesheet` automatically include every registered property; if the property targets an inner semantic element (like `Heading` text or `Button` link), add it to `pickTypographyStyles` or `BUTTON_TARGET_STYLE_KEYS` in `src/editor/blocks/shared.tsx` and `css-generator.ts`.
+6. **Confirm static/Next.js export** in `src/lib/editor-export.ts` (and `NEXTJS_STYLE_KEYS` in `src/lib/nextjs-export.ts` if applicable).
+7. **Add regression tests** in `tests/phase03-style-system.test.ts` covering validation, cascade, and export output.

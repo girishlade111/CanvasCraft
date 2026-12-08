@@ -49,7 +49,7 @@ export function StyleClassesSection({
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const classes = project.styleClasses || [];
+  const classes = useMemo(() => project.styleClasses || [], [project.styleClasses]);
   const assignedSet = new Set(block.classNames || []);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

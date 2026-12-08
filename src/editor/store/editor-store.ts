@@ -95,6 +95,7 @@ export interface EditorUiState {
   activeStylePseudoState: StylePseudoState;
   activeStyleClassId: string | null;
   liveStylePreview: LiveStylePreview | null;
+  selectedBlockRect: { width: number; height: number } | null;
 }
 
 export interface OperationalState {
@@ -254,6 +255,7 @@ export class EditorEngineStore {
         activeStylePseudoState: 'normal',
         activeStyleClassId: null,
         liveStylePreview: null,
+        selectedBlockRect: null,
       },
       operational: {
         saveState: 'saved',
@@ -561,8 +563,12 @@ export class EditorEngineStore {
   ): Partial<EditorComponent> {
     if (pseudoState === 'normal') {
       if (targetDevice === 'desktop') {
+        const nextDesktop = this.applyCleanStylePatch(existing.styles as StyleRecord, clean, clearedKeys);
+        for (const k of clearedKeys) {
+          nextDesktop[k] = undefined;
+        }
         return {
-          styles: this.applyCleanStylePatch(existing.styles as StyleRecord, clean, clearedKeys) as ComponentStyle,
+          styles: nextDesktop as ComponentStyle,
         };
       }
       const currentResp = existing.responsive || {};
@@ -1532,6 +1538,17 @@ export class EditorEngineStore {
         ? prev
         : { ...prev, ui: { ...prev.ui, liveStylePreview } }
     );
+  };
+
+  setSelectedBlockRect = (rect: { width: number; height: number } | null): void => {
+    this.setState((prev) => {
+      const curr = prev.ui.selectedBlockRect;
+      if (curr === null && rect === null) return prev;
+      if (curr && rect && Math.abs(curr.width - rect.width) < 0.5 && Math.abs(curr.height - rect.height) < 0.5) {
+        return prev;
+      }
+      return { ...prev, ui: { ...prev.ui, selectedBlockRect: rect } };
+    });
   };
 
   // -------------------------------------------------------------------------

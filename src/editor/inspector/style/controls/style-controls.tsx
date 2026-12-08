@@ -541,7 +541,7 @@ export function ColorTokenControl({
     onChange(val);
   };
 
-  const recentColors = useMemo(() => loadRecentColors(), [showTokens]);
+  const recentColors = showTokens ? loadRecentColors() : [];
 
   return (
     <div className="relative space-y-1">

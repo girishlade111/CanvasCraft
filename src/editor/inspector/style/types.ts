@@ -7,6 +7,8 @@ import type {
   StyleSourceInfo,
 } from '@/editor/styles/types/style-types';
 
+export type StylePatchInput = Record<string, string | number | undefined>;
+
 export interface StyleSectionProps {
   block: EditorComponent;
   styles: StyleRecord;
@@ -15,11 +17,11 @@ export interface StyleSectionProps {
   parentDisplay?: string;
   capabilities: BlockStyleCapabilities;
   tokens: DesignToken[];
-  measuredRect?: Rect | null;
+  measuredRect?: { width: number; height: number } | null;
   getSource: (propKey: string, themeDefault?: string | number) => StyleSourceInfo;
-  onChangeStyle: (patch: StyleRecord) => void;
-  onPreviewStyle: (patch: StyleRecord) => void;
-  onCommitPreview: (patch: StyleRecord) => void;
+  onChangeStyle: (patch: StylePatchInput) => void;
+  onPreviewStyle: (patch: StylePatchInput) => void;
+  onCommitPreview: (patch: StylePatchInput) => void;
   onCancelPreview: () => void;
   onResetKey: (propKey: string) => void;
   onOpenMedia: (onPick: (url: string) => void) => void;

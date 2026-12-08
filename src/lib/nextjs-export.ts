@@ -5,6 +5,8 @@ import {
   sanitizeImageUrl,
   sanitizeLinkUrl,
 } from './sanitize';
+import { validateStylePropertyValue } from '@/editor/styles/validation/style-validator';
+import { generateProjectStylesheet } from '@/editor/styles/css-generation/css-generator';
 
 /**
  * Escape user content before it is interpolated into generated JSX.
@@ -39,14 +41,23 @@ function safeInternalOrExternalHref(raw: unknown): string {
   return safe;
 }
 
+const NEXTJS_STYLE_KEYS = [
+  'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'aspectRatio',
+  'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+  'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
+  'backgroundColor', 'color', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
+  'textAlign', 'borderRadius', 'borderWidth', 'borderStyle', 'borderColor',
+  'boxShadow', 'opacity', 'display', 'flexDirection', 'justifyContent', 'alignItems', 'gap',
+] as const;
+
 function inlineDimAttr(block: EditorComponent): string {
-  const s = block.styles || {};
+  const s = (block.styles || {}) as Record<string, unknown>;
   const entries: Record<string, string> = {};
-  for (const key of ['width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight'] as const) {
+  for (const key of NEXTJS_STYLE_KEYS) {
     const val = s[key];
-    if (typeof val === 'string' && /^[0-9.]+(px|%|rem|em|vw|vh)$/.test(val.trim())) {
-      entries[key] = val.trim();
-    }
+    if (val === undefined || val === null || val === '') continue;
+    const check = validateStylePropertyValue(key, val);
+    if (check.ok && check.value) entries[key] = check.value;
   }
   return Object.keys(entries).length > 0 ? ` style={${JSON.stringify(entries)}}` : '';
 }
@@ -127,7 +138,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 }
 `;
 
-  files['src/app/globals.css'] = `@tailwind base;\n@tailwind components;\n@tailwind utilities;\n`;
+  const allBlocks = project.pages.flatMap((p) => p.blocks);
+  const projectCss = generateProjectStylesheet(project, allBlocks, {
+    scopeSelector: '.cc-site-root',
+    includeForcedStates: false,
+  });
+  files['src/app/globals.css'] = `@tailwind base;\n@tailwind components;\n@tailwind utilities;\n${projectCss ? `\n${projectCss}\n` : ''}`;
 
   const usedRoutes = new Set<string>();
   project.pages.forEach((page) => {

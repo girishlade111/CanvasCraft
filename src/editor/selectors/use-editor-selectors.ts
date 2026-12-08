@@ -79,6 +79,7 @@ export interface EditorActions {
   setActiveStylePseudoState: (state: StylePseudoState) => void;
   setActiveStyleClassId: (classId: string | null) => void;
   setLiveStylePreview: (preview: LiveStylePreview | null) => void;
+  setSelectedBlockRect: (rect: { width: number; height: number } | null) => void;
   removeBlock: (id: string) => MutationFeedback;
   removeBlocks: (ids: string[]) => MutationFeedback;
   duplicateBlock: (id: string) => MutationFeedback & { copyId?: string | null };
@@ -268,6 +269,7 @@ export function buildStableEditorActions(
     setActiveStylePseudoState: store.setActiveStylePseudoState,
     setActiveStyleClassId: store.setActiveStyleClassId,
     setLiveStylePreview: store.setLiveStylePreview,
+    setSelectedBlockRect: store.setSelectedBlockRect,
     removeBlock: store.removeBlock,
     removeBlocks: store.removeBlocks,
     duplicateBlock: store.duplicateBlock,
@@ -325,6 +327,10 @@ export function useActiveStyleClassId(): string | null {
 
 export function useLiveStylePreview(): LiveStylePreview | null {
   return useEditorSelector((s) => s.ui.liveStylePreview);
+}
+
+export function useSelectedBlockRect(): { width: number; height: number } | null {
+  return useEditorSelector((s) => s.ui.selectedBlockRect);
 }
 
 export function useOperationalStatus() {
