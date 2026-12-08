@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import type {
   BlockType,
+  BreakpointEditingMode,
   CanvasTool,
   CanvasViewportState,
   ComponentStyle,
@@ -11,10 +12,16 @@ import type {
   EditorComponent,
   InspectorTab,
   PreviewDevice,
+  ResponsiveAnimationOverride,
+  ResponsiveBreakpoint,
+  ResponsiveMediaEntry,
+  ResponsiveVisibilityState,
   SitePage,
   SiteProject,
   SiteTheme,
+  ViewportHeightMode,
 } from '@/lib/editor-types';
+import { getProjectBreakpoints } from '@/editor/responsive/breakpoints/breakpoint-engine';
 import type {
   DesignTokenCategory,
   StylePseudoState,
@@ -40,13 +47,13 @@ export interface EditorActions {
   updateBlockStyles: (
     id: string,
     stylePatch: ComponentStyle,
-    deviceOverride?: PreviewDevice,
+    deviceOverride?: string,
     stateOverride?: StylePseudoState
   ) => MutationFeedback;
   updateBlocksStylesBatch: (
     ids: string[],
     stylePatch: ComponentStyle,
-    deviceOverride?: PreviewDevice,
+    deviceOverride?: string,
     stateOverride?: StylePseudoState
   ) => MutationFeedback & { updatedCount: number; skippedLocked: number };
   updateBlockCssAnimation: (id: string, spec: CssAnimationSpec | undefined) => MutationFeedback;
@@ -62,7 +69,7 @@ export interface EditorActions {
   updateStyleClassStyles: (
     classId: string,
     stylePatch: ComponentStyle,
-    deviceOverride?: PreviewDevice,
+    deviceOverride?: string,
     stateOverride?: StylePseudoState
   ) => MutationFeedback;
   deleteStyleClass: (classId: string, mode?: 'remove' | 'detach') => MutationFeedback;
@@ -85,7 +92,72 @@ export interface EditorActions {
   duplicateBlock: (id: string) => MutationFeedback & { copyId?: string | null };
   duplicateBlocks: (ids: string[]) => MutationFeedback & { copyIds: string[] };
   setBlocksLocked: (ids: string[], locked: boolean) => MutationFeedback;
-  setBlocksHiddenOnDevice: (ids: string[], device: PreviewDevice, hidden: boolean) => MutationFeedback;
+  setBlocksHiddenOnDevice: (ids: string[], device: PreviewDevice | string, hidden: boolean) => MutationFeedback;
+  setBlocksResponsiveVisibility: (
+    ids: string[],
+    breakpointId: string,
+    visibility: ResponsiveVisibilityState
+  ) => MutationFeedback;
+  createBreakpoint: (input: {
+    id?: string;
+    name: string;
+    maxWidth: number;
+    previewWidth?: number;
+    previewHeight?: number;
+    enabled?: boolean;
+  }) => MutationFeedback & { breakpointId?: string };
+  updateBreakpoint: (
+    breakpointId: string,
+    patch: Partial<Pick<ResponsiveBreakpoint, 'name' | 'maxWidth' | 'previewWidth' | 'previewHeight' | 'enabled'>>
+  ) => MutationFeedback;
+  duplicateBreakpoint: (
+    breakpointId: string,
+    copyOverrides?: boolean
+  ) => MutationFeedback & { breakpointId?: string };
+  deleteBreakpoint: (
+    breakpointId: string,
+    options?: {
+      mode: 'remove' | 'transfer';
+      targetBreakpointId?: string;
+      conflictPolicy?: 'keep-target' | 'overwrite-target';
+    }
+  ) => MutationFeedback;
+  resetBlockBreakpointOverrides: (
+    blockId: string,
+    breakpointId: string,
+    opts?: { keys?: string[]; pseudoState?: StylePseudoState }
+  ) => MutationFeedback;
+  resetStyleClassBreakpointOverrides: (
+    classId: string,
+    breakpointId: string,
+    opts?: { keys?: string[]; pseudoState?: StylePseudoState }
+  ) => MutationFeedback;
+  updateDesignTokenResponsiveValue: (
+    tokenId: string,
+    breakpointId: string,
+    value: string
+  ) => MutationFeedback;
+  updateBlockResponsiveMedia: (
+    blockId: string,
+    breakpointId: string,
+    entry: ResponsiveMediaEntry | undefined
+  ) => MutationFeedback;
+  updateBlockResponsiveAnimation: (
+    blockId: string,
+    breakpointId: string,
+    override: ResponsiveAnimationOverride | undefined
+  ) => MutationFeedback;
+  applyResponsiveLayoutPreset: (blockId: string, presetId: string) => MutationFeedback;
+  setViewportDimensions: (
+    width: number,
+    height?: number,
+    opts?: { presetId?: string | null; orientation?: 'portrait' | 'landscape'; heightMode?: ViewportHeightMode }
+  ) => void;
+  selectDevicePreset: (presetId: string) => void;
+  toggleViewportOrientation: () => void;
+  setViewportHeightMode: (mode: ViewportHeightMode) => void;
+  selectBreakpointTarget: (breakpointId: string, opts?: { moveViewport?: boolean }) => void;
+  setBreakpointEditingMode: (mode: BreakpointEditingMode) => void;
   moveBlock: (id: string, toIndex: number, targetParentId?: string) => MutationFeedback;
   selectBlock: (id: string | null) => void;
   setSelection: (ids: string[], primaryId?: string | null) => void;
@@ -276,6 +348,23 @@ export function buildStableEditorActions(
     duplicateBlocks: store.duplicateBlocks,
     setBlocksLocked: store.setBlocksLocked,
     setBlocksHiddenOnDevice: store.setBlocksHiddenOnDevice,
+    setBlocksResponsiveVisibility: store.setBlocksResponsiveVisibility,
+    createBreakpoint: store.createBreakpoint,
+    updateBreakpoint: store.updateBreakpoint,
+    duplicateBreakpoint: store.duplicateBreakpoint,
+    deleteBreakpoint: store.deleteBreakpoint,
+    resetBlockBreakpointOverrides: store.resetBlockBreakpointOverrides,
+    resetStyleClassBreakpointOverrides: store.resetStyleClassBreakpointOverrides,
+    updateDesignTokenResponsiveValue: store.updateDesignTokenResponsiveValue,
+    updateBlockResponsiveMedia: store.updateBlockResponsiveMedia,
+    updateBlockResponsiveAnimation: store.updateBlockResponsiveAnimation,
+    applyResponsiveLayoutPreset: store.applyResponsiveLayoutPreset,
+    setViewportDimensions: store.setViewportDimensions,
+    selectDevicePreset: store.selectDevicePreset,
+    toggleViewportOrientation: store.toggleViewportOrientation,
+    setViewportHeightMode: store.setViewportHeightMode,
+    selectBreakpointTarget: store.selectBreakpointTarget,
+    setBreakpointEditingMode: store.setBreakpointEditingMode,
     moveBlock: store.moveBlock,
     selectBlock: store.selectBlock,
     setSelection: store.setSelection,
@@ -331,6 +420,19 @@ export function useLiveStylePreview(): LiveStylePreview | null {
 
 export function useSelectedBlockRect(): { width: number; height: number } | null {
   return useEditorSelector((s) => s.ui.selectedBlockRect);
+}
+
+export function useActiveBreakpointId(): string {
+  return useEditorSelector((s) => s.ui.viewport.activeBreakpointId || s.ui.device);
+}
+
+export function useBreakpointEditingMode(): BreakpointEditingMode {
+  return useEditorSelector((s) => s.ui.viewport.breakpointEditingMode);
+}
+
+export function useProjectBreakpoints(): ResponsiveBreakpoint[] {
+  const project = useProjectState();
+  return useMemo(() => getProjectBreakpoints(project), [project]);
 }
 
 export function useOperationalStatus() {

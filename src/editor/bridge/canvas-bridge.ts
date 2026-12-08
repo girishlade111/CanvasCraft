@@ -1,14 +1,39 @@
 import { z } from 'zod';
 import type { PreviewDevice, SiteProject, SiteTheme } from '@/lib/editor-types';
 import { blockRegistry } from '@/editor/registry';
+import {
+  VIEWPORT_HEIGHT_MAX,
+  VIEWPORT_HEIGHT_MIN,
+  VIEWPORT_WIDTH_MAX,
+  VIEWPORT_WIDTH_MIN,
+} from '@/editor/responsive/types/responsive-types';
 
 export const CANVAS_BRIDGE_PROTOCOL = 'canvascraft-canvas-bridge' as const;
 export const CANVAS_BRIDGE_VERSION = 1 as const;
 
 const SafeIdSchema = z.string().min(1).max(200);
+const BreakpointIdSchema = z.string().min(2).max(40).regex(/^[a-z0-9][a-z0-9_-]{1,39}$/);
 const DeviceSchema = z.enum(['desktop', 'tablet', 'mobile']);
+const ViewportWidthSchema = z.number().finite().min(VIEWPORT_WIDTH_MIN).max(VIEWPORT_WIDTH_MAX);
+const ViewportHeightSchema = z.number().finite().min(VIEWPORT_HEIGHT_MIN).max(VIEWPORT_HEIGHT_MAX);
 const FiniteCoordSchema = z.number().finite().min(-100_000).max(100_000);
 const FiniteDimSchema = z.number().finite().min(0).max(100_000);
+
+export const BridgeResponsiveDiagnosticSchema = z.object({
+  id: SafeIdSchema,
+  severity: z.enum(['error', 'warning', 'info']),
+  category: z.enum(['overflow', 'clipping', 'grid', 'visibility', 'accessibility', 'layout']),
+  breakpointId: BreakpointIdSchema,
+  breakpointName: z.string().min(1).max(80),
+  viewportWidth: ViewportWidthSchema,
+  blockId: SafeIdSchema.optional(),
+  blockLabel: z.string().max(120).optional(),
+  title: z.string().min(1).max(200),
+  description: z.string().min(1).max(500),
+  evidence: z.string().max(500),
+  suggestion: z.string().max(500),
+  classification: z.enum(['measured', 'heuristic']),
+});
 
 export const BridgeRectSchema = z.object({
   left: FiniteCoordSchema,
@@ -57,6 +82,10 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('INITIALIZE_RUNTIME'),
     projectId: SafeIdSchema,
     device: DeviceSchema,
+    breakpointId: BreakpointIdSchema.optional(),
+    viewportWidth: ViewportWidthSchema.optional(),
+    viewportHeight: ViewportHeightSchema.optional(),
+    viewportHeightMode: z.enum(['auto', 'fixed']).optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('LOAD_DOCUMENT'),
@@ -66,6 +95,7 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
     activeVariant: z.enum(['A', 'B']),
     activeLang: z.string().min(1).max(20),
     device: DeviceSchema,
+    breakpointId: BreakpointIdSchema.optional(),
     selectedId: SafeIdSchema.nullable(),
     selectedIds: z.array(SafeIdSchema).max(500).optional(),
   }),
@@ -77,6 +107,21 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
   BaseEnvelope.extend({
     type: z.literal('UPDATE_DEVICE'),
     device: DeviceSchema,
+    breakpointId: BreakpointIdSchema.optional(),
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('UPDATE_VIEWPORT'),
+    projectId: SafeIdSchema,
+    width: ViewportWidthSchema,
+    height: ViewportHeightSchema,
+    heightMode: z.enum(['auto', 'fixed']),
+    breakpointId: BreakpointIdSchema,
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('UPDATE_BREAKPOINT_CONTEXT'),
+    projectId: SafeIdSchema,
+    breakpointId: BreakpointIdSchema,
+    useMediaQueries: z.boolean().optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('UPDATE_SELECTION'),
@@ -101,7 +146,7 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('PREVIEW_BLOCK_STYLE'),
     projectId: SafeIdSchema,
     blockId: SafeIdSchema,
-    device: DeviceSchema,
+    device: BreakpointIdSchema,
     pseudoState: z.enum(['normal', 'hover', 'focus', 'focus-visible', 'active', 'disabled']).optional(),
     classId: SafeIdSchema.optional(),
     stylePatch: z.record(z.string(), z.union([z.string().max(2000), z.number().finite()])).nullable(),
@@ -115,6 +160,13 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
   BaseEnvelope.extend({
     type: z.literal('REQUEST_MEASUREMENTS'),
     projectId: SafeIdSchema,
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('REQUEST_RESPONSIVE_DIAGNOSTICS'),
+    projectId: SafeIdSchema,
+    breakpointId: BreakpointIdSchema,
+    viewportWidth: ViewportWidthSchema,
+    viewportHeight: ViewportHeightSchema,
   }),
 ]);
 
@@ -224,46 +276,84 @@ export const CanvasToEditorMessageSchema = z.discriminatedUnion('type', [
     clientY: FiniteCoordSchema.optional(),
     dragLabel: z.string().max(120).optional(),
   }),
+  BaseEnvelope.extend({
+    type: z.literal('RESPONSIVE_DIAGNOSTICS_RESULT'),
+    projectId: SafeIdSchema,
+    viewportWidth: ViewportWidthSchema,
+    viewportHeight: ViewportHeightSchema,
+    breakpointId: BreakpointIdSchema,
+    breakpointName: z.string().min(1).max(80),
+    documentScrollWidth: FiniteDimSchema,
+    documentClientWidth: FiniteDimSchema,
+    hasGlobalOverflow: z.boolean(),
+    diagnostics: z.array(BridgeResponsiveDiagnosticSchema).max(100),
+  }),
 ]);
 
 export type EditorToCanvasMessage =
-  | {
-      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
-      version: typeof CANVAS_BRIDGE_VERSION;
-      sessionId: string;
-      type: 'INITIALIZE_RUNTIME';
-      projectId: string;
-      device: PreviewDevice;
-    }
-  | {
-      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
-      version: typeof CANVAS_BRIDGE_VERSION;
-      sessionId: string;
-      type: 'LOAD_DOCUMENT';
-      projectId: string;
-      revision: number;
-      project: SiteProject;
-      activeVariant: 'A' | 'B';
-      activeLang: string;
-      device: PreviewDevice;
-      selectedId: string | null;
-      selectedIds?: string[];
-    }
-  | {
-      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
-      version: typeof CANVAS_BRIDGE_VERSION;
-      sessionId: string;
-      type: 'UPDATE_THEME';
-      projectId: string;
-      theme: SiteTheme;
-    }
-  | {
-      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
-      version: typeof CANVAS_BRIDGE_VERSION;
-      sessionId: string;
-      type: 'UPDATE_DEVICE';
-      device: PreviewDevice;
-    }
+    | {
+        protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+        version: typeof CANVAS_BRIDGE_VERSION;
+        sessionId: string;
+        type: 'INITIALIZE_RUNTIME';
+        projectId: string;
+        device: PreviewDevice;
+        breakpointId?: string;
+        viewportWidth?: number;
+        viewportHeight?: number;
+        viewportHeightMode?: 'auto' | 'fixed';
+      }
+    | {
+        protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+        version: typeof CANVAS_BRIDGE_VERSION;
+        sessionId: string;
+        type: 'LOAD_DOCUMENT';
+        projectId: string;
+        revision: number;
+        project: SiteProject;
+        activeVariant: 'A' | 'B';
+        activeLang: string;
+        device: PreviewDevice;
+        breakpointId?: string;
+        selectedId: string | null;
+        selectedIds?: string[];
+      }
+    | {
+        protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+        version: typeof CANVAS_BRIDGE_VERSION;
+        sessionId: string;
+        type: 'UPDATE_THEME';
+        projectId: string;
+        theme: SiteTheme;
+      }
+    | {
+        protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+        version: typeof CANVAS_BRIDGE_VERSION;
+        sessionId: string;
+        type: 'UPDATE_DEVICE';
+        device: PreviewDevice;
+        breakpointId?: string;
+      }
+    | {
+        protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+        version: typeof CANVAS_BRIDGE_VERSION;
+        sessionId: string;
+        type: 'UPDATE_VIEWPORT';
+        projectId: string;
+        width: number;
+        height: number;
+        heightMode: 'auto' | 'fixed';
+        breakpointId: string;
+      }
+    | {
+        protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+        version: typeof CANVAS_BRIDGE_VERSION;
+        sessionId: string;
+        type: 'UPDATE_BREAKPOINT_CONTEXT';
+        projectId: string;
+        breakpointId: string;
+        useMediaQueries?: boolean;
+      }
   | {
       protocol: typeof CANVAS_BRIDGE_PROTOCOL;
       version: typeof CANVAS_BRIDGE_VERSION;
@@ -302,7 +392,7 @@ export type EditorToCanvasMessage =
       type: 'PREVIEW_BLOCK_STYLE';
       projectId: string;
       blockId: string;
-      device: PreviewDevice;
+      device: string;
       pseudoState?: 'normal' | 'hover' | 'focus' | 'focus-visible' | 'active' | 'disabled';
       classId?: string;
       stylePatch: Record<string, string | number> | null;
@@ -322,6 +412,16 @@ export type EditorToCanvasMessage =
       sessionId: string;
       type: 'REQUEST_MEASUREMENTS';
       projectId: string;
+    }
+  | {
+      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+      version: typeof CANVAS_BRIDGE_VERSION;
+      sessionId: string;
+      type: 'REQUEST_RESPONSIVE_DIAGNOSTICS';
+      projectId: string;
+      breakpointId: string;
+      viewportWidth: number;
+      viewportHeight: number;
     };
 
 export type CanvasToEditorMessage = z.infer<typeof CanvasToEditorMessageSchema>;

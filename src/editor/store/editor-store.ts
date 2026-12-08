@@ -1,6 +1,7 @@
 import type {
   BlockStateStyles,
   BlockType,
+  BreakpointEditingMode,
   CanvasTool,
   CanvasViewportState,
   ComponentStyle,
@@ -9,12 +10,45 @@ import type {
   EditorComponent,
   InspectorTab,
   PreviewDevice,
+  ResponsiveAnimationOverride,
+  ResponsiveBreakpoint,
+  ResponsiveMediaEntry,
+  ResponsiveVisibilityState,
   SitePage,
   SiteProject,
   SiteTheme,
   SiteVersion,
   StyleClassDefinition,
+  ViewportHeightMode,
 } from '@/lib/editor-types';
+import {
+  BASE_BREAKPOINT_ID,
+  DEFAULT_DESKTOP_VIEWPORT_HEIGHT,
+  DEFAULT_DESKTOP_VIEWPORT_WIDTH,
+} from '@/editor/responsive/types/responsive-types';
+import {
+  cloneDefaultBreakpoints,
+  deleteBreakpointFromProject,
+  getBreakpointCascadeChain,
+  getProjectBreakpoints,
+  getRecommendedViewportWidthForBreakpoint,
+  isBaseBreakpointId,
+  resolveActiveBreakpointForWidth,
+  sortBreakpointsDescending,
+  validateBreakpointInput,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
+import {
+  clampViewportHeight,
+  clampViewportWidth,
+  detectDevicePresetForDimensions,
+  getDevicePresetById,
+  inferOrientation,
+} from '@/editor/responsive/presets/device-presets';
+import {
+  isPresetApplicableToBlock,
+  previewResponsiveLayoutPreset,
+} from '@/editor/responsive/presets/layout-presets';
+import { sanitizeImageUrl } from '@/lib/sanitize';
 import type {
   DesignTokenCategory,
   InteractivePseudoState,
@@ -74,7 +108,7 @@ export interface DocumentState {
 
 export interface LiveStylePreview {
   blockId: string;
-  device: PreviewDevice;
+  device: string;
   pseudoState: StylePseudoState;
   classId?: string;
   stylePatch: Record<string, string | number>;
@@ -558,11 +592,12 @@ export class EditorEngineStore {
     existing: EditorComponent,
     clean: ComponentStyle,
     clearedKeys: string[],
-    targetDevice: PreviewDevice,
+    targetBreakpointId: string,
     pseudoState: StylePseudoState
   ): Partial<EditorComponent> {
+    const isBase = isBaseBreakpointId(targetBreakpointId);
     if (pseudoState === 'normal') {
-      if (targetDevice === 'desktop') {
+      if (isBase) {
         const nextDesktop = this.applyCleanStylePatch(existing.styles as StyleRecord, clean, clearedKeys);
         for (const k of clearedKeys) {
           nextDesktop[k] = undefined;
@@ -572,21 +607,25 @@ export class EditorEngineStore {
         };
       }
       const currentResp = existing.responsive || {};
+      const nextBucket = this.applyCleanStylePatch(
+        currentResp[targetBreakpointId] as StyleRecord,
+        clean,
+        clearedKeys
+      ) as ComponentStyle;
+      const nextResponsive: Record<string, ComponentStyle | undefined> = { ...currentResp };
+      if (Object.keys(nextBucket).length > 0) {
+        nextResponsive[targetBreakpointId] = nextBucket;
+      } else {
+        delete nextResponsive[targetBreakpointId];
+      }
       return {
-        responsive: {
-          ...currentResp,
-          [targetDevice]: this.applyCleanStylePatch(
-            currentResp[targetDevice] as StyleRecord,
-            clean,
-            clearedKeys
-          ) as ComponentStyle,
-        },
+        responsive: nextResponsive,
       };
     }
 
     const st = pseudoState as InteractivePseudoState;
     const prevStates: BlockStateStyles = existing.stateStyles || {};
-    if (targetDevice === 'desktop') {
+    if (isBase) {
       return {
         stateStyles: {
           ...prevStates,
@@ -594,22 +633,36 @@ export class EditorEngineStore {
         },
       };
     }
-    const devStates = prevStates[targetDevice] || {};
-    return {
-      stateStyles: {
-        ...prevStates,
-        [targetDevice]: {
-          ...devStates,
-          [st]: this.applyCleanStylePatch(devStates[st], clean, clearedKeys),
-        },
-      },
+    const prevResp = prevStates.responsive || {};
+    const legacyBucket =
+      targetBreakpointId === 'tablet'
+        ? prevStates.tablet
+        : targetBreakpointId === 'mobile'
+          ? prevStates.mobile
+          : undefined;
+    const devStates = prevResp[targetBreakpointId] || legacyBucket || {};
+    const nextStBucket = this.applyCleanStylePatch(devStates[st], clean, clearedKeys);
+    const nextDevStates = { ...devStates };
+    if (Object.keys(nextStBucket).length > 0) nextDevStates[st] = nextStBucket;
+    else delete nextDevStates[st];
+
+    const nextRespStates = { ...prevResp };
+    if (Object.keys(nextDevStates).length > 0) nextRespStates[targetBreakpointId] = nextDevStates;
+    else delete nextRespStates[targetBreakpointId];
+
+    const nextStateStyles: BlockStateStyles = {
+      ...prevStates,
+      responsive: nextRespStates,
     };
+    if (targetBreakpointId === 'tablet') delete nextStateStyles.tablet;
+    if (targetBreakpointId === 'mobile') delete nextStateStyles.mobile;
+    return { stateStyles: nextStateStyles };
   }
 
   updateBlockStyles = (
     id: string,
     stylePatch: ComponentStyle,
-    deviceOverride?: PreviewDevice,
+    deviceOverride?: string,
     stateOverride?: StylePseudoState
   ): MutationFeedback => {
     const existing = this.state.document.blockIndex.get(id);
@@ -618,7 +671,7 @@ export class EditorEngineStore {
     if (Object.keys(clean).length === 0 && clearedKeys.length === 0) {
       return { ok: false, reason: rejected[0]?.reason || 'No valid style changes provided.' };
     }
-    const targetDevice = deviceOverride ?? this.state.ui.device;
+    const targetDevice = deviceOverride ?? this.state.ui.viewport.activeBreakpointId ?? this.state.ui.device;
     const targetState = stateOverride ?? 'normal';
     const patch = this.buildPatchedBlockStyleFields(existing, clean, clearedKeys, targetDevice, targetState);
     return this.updateBlock(id, patch);
@@ -627,7 +680,7 @@ export class EditorEngineStore {
   updateBlocksStylesBatch = (
     ids: string[],
     stylePatch: ComponentStyle,
-    deviceOverride?: PreviewDevice,
+    deviceOverride?: string,
     stateOverride?: StylePseudoState
   ): MutationFeedback & { updatedCount: number; skippedLocked: number } => {
     if (!this.canEditContent) {
@@ -653,7 +706,7 @@ export class EditorEngineStore {
       return { ...this.notifyLocked('edited'), updatedCount: 0, skippedLocked };
     }
 
-    const targetDevice = deviceOverride ?? this.state.ui.device;
+    const targetDevice = deviceOverride ?? this.state.ui.viewport.activeBreakpointId ?? this.state.ui.device;
     const targetState = stateOverride ?? 'normal';
     const res = this.commitDocument((current) =>
       mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
@@ -774,15 +827,16 @@ export class EditorEngineStore {
   updateStyleClassStyles = (
     classId: string,
     stylePatch: ComponentStyle,
-    deviceOverride?: PreviewDevice,
+    deviceOverride?: string,
     stateOverride?: StylePseudoState
   ): MutationFeedback => {
     const { clean, clearedKeys, rejected } = validateStylePatch(stylePatch as Record<string, unknown>);
     if (Object.keys(clean).length === 0 && clearedKeys.length === 0) {
       return { ok: false, reason: rejected[0]?.reason || 'No valid style changes provided.' };
     }
-    const targetDevice = deviceOverride ?? this.state.ui.device;
+    const targetDevice = deviceOverride ?? this.state.ui.viewport.activeBreakpointId ?? this.state.ui.device;
     const targetState = stateOverride ?? 'normal';
+    const isBase = isBaseBreakpointId(targetDevice);
     return this.commitDocument((current) => {
       const classes = current.styleClasses || [];
       if (!classes.some((c) => c.id === classId)) return current;
@@ -791,24 +845,25 @@ export class EditorEngineStore {
         styleClasses: classes.map((cls) => {
           if (cls.id !== classId) return cls;
           if (targetState === 'normal') {
-            if (targetDevice === 'desktop') {
+            if (isBase) {
               return {
                 ...cls,
                 styles: this.applyCleanStylePatch(cls.styles, clean, clearedKeys),
                 updatedAt: Date.now(),
               };
             }
+            const nextBucket = this.applyCleanStylePatch(cls.responsive?.[targetDevice], clean, clearedKeys);
+            const nextResp = { ...(cls.responsive || {}) };
+            if (Object.keys(nextBucket).length > 0) nextResp[targetDevice] = nextBucket;
+            else delete nextResp[targetDevice];
             return {
               ...cls,
-              responsive: {
-                ...(cls.responsive || {}),
-                [targetDevice]: this.applyCleanStylePatch(cls.responsive?.[targetDevice], clean, clearedKeys),
-              },
+              responsive: nextResp,
               updatedAt: Date.now(),
             };
           }
           const st = targetState as InteractivePseudoState;
-          if (targetDevice === 'desktop') {
+          if (isBase) {
             return {
               ...cls,
               states: {
@@ -819,15 +874,16 @@ export class EditorEngineStore {
             };
           }
           const prevRespStates = cls.responsiveStates || {};
+          const prevBucket = { ...(prevRespStates[targetDevice] || {}) };
+          const nextSt = this.applyCleanStylePatch(prevBucket[st], clean, clearedKeys);
+          if (Object.keys(nextSt).length > 0) prevBucket[st] = nextSt;
+          else delete prevBucket[st];
+          const nextRespStates = { ...prevRespStates };
+          if (Object.keys(prevBucket).length > 0) nextRespStates[targetDevice] = prevBucket;
+          else delete nextRespStates[targetDevice];
           return {
             ...cls,
-            responsiveStates: {
-              ...prevRespStates,
-              [targetDevice]: {
-                ...(prevRespStates[targetDevice] || {}),
-                [st]: this.applyCleanStylePatch(prevRespStates[targetDevice]?.[st], clean, clearedKeys),
-              },
-            },
+            responsiveStates: nextRespStates,
             updatedAt: Date.now(),
           };
         }),
@@ -1039,7 +1095,15 @@ export class EditorEngineStore {
     );
   };
 
-  setBlocksHiddenOnDevice = (ids: string[], device: PreviewDevice, hidden: boolean): MutationFeedback => {
+  setBlocksHiddenOnDevice = (ids: string[], device: PreviewDevice | string, hidden: boolean): MutationFeedback => {
+    return this.setBlocksResponsiveVisibility(ids, device, hidden ? 'hidden' : 'inherit');
+  };
+
+  setBlocksResponsiveVisibility = (
+    ids: string[],
+    breakpointId: string,
+    visibility: ResponsiveVisibilityState
+  ): MutationFeedback => {
     if (!this.canEditContent) return { ok: false, reason: 'Current role cannot edit block visibility.' };
     const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
     const validIds = Array.from(new Set(ids)).filter(
@@ -1049,22 +1113,512 @@ export class EditorEngineStore {
       const anyValid = ids.some((id) => this.state.document.blockIndex.has(id));
       return anyValid ? this.notifyLocked('edited') : { ok: false, reason: 'No valid blocks selected.' };
     }
-    const patch: Partial<EditorComponent> =
-      device === 'mobile'
-        ? { hiddenOnMobile: hidden }
-        : device === 'tablet'
-          ? { hiddenOnTablet: hidden }
-          : { hiddenOnDesktop: hidden };
+
+    const bpKey = isBaseBreakpointId(breakpointId) ? BASE_BREAKPOINT_ID : breakpointId;
 
     return this.commitDocument((current) =>
       mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
         let next = blocks;
         for (const id of validIds) {
+          const blk = findBlock(next, id);
+          if (!blk) continue;
+          const nextVis = { ...(blk.responsiveVisibility || {}) };
+          if (visibility === 'inherit') delete nextVis[bpKey];
+          else nextVis[bpKey] = visibility;
+          const patch: Partial<EditorComponent> = {
+            responsiveVisibility: Object.keys(nextVis).length > 0 ? nextVis : undefined,
+          };
+          if (bpKey === 'desktop') patch.hiddenOnDesktop = visibility === 'hidden';
+          else if (bpKey === 'tablet') patch.hiddenOnTablet = visibility === 'hidden';
+          else if (bpKey === 'mobile') patch.hiddenOnMobile = visibility === 'hidden';
           next = updateBlockInTree(next, id, patch);
         }
         return next;
       })
     );
+  };
+
+  // -------------------------------------------------------------------------
+  // Responsive Breakpoint Management Actions
+  // -------------------------------------------------------------------------
+  createBreakpoint = (input: {
+    id?: string;
+    name: string;
+    maxWidth: number;
+    previewWidth?: number;
+    previewHeight?: number;
+    enabled?: boolean;
+  }): MutationFeedback & { breakpointId?: string } => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role cannot edit breakpoints.' };
+    const currentBps = getProjectBreakpoints(this.state.document.project);
+    const check = validateBreakpointInput(input, currentBps);
+    if (!check.ok || !check.normalized) {
+      return { ok: false, reason: check.error || 'Invalid breakpoint configuration.' };
+    }
+    const created = check.normalized;
+    const nextBps = sortBreakpointsDescending([...currentBps, created]);
+    const res = this.commitDocument((current) => ({
+      ...current,
+      breakpoints: nextBps,
+    }));
+    return { ...res, breakpointId: res.ok ? created.id : undefined };
+  };
+
+  updateBreakpoint = (
+    breakpointId: string,
+    patch: Partial<Pick<ResponsiveBreakpoint, 'name' | 'maxWidth' | 'previewWidth' | 'previewHeight' | 'enabled'>>
+  ): MutationFeedback => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role cannot edit breakpoints.' };
+    if (isBaseBreakpointId(breakpointId)) {
+      return { ok: false, reason: 'Desktop Base cannot be modified.' };
+    }
+    const currentBps = getProjectBreakpoints(this.state.document.project);
+    const existing = currentBps.find((bp) => bp.id === breakpointId);
+    if (!existing) return { ok: false, reason: `Breakpoint "${breakpointId}" not found.` };
+
+    const check = validateBreakpointInput(
+      {
+        id: existing.id,
+        name: patch.name ?? existing.name,
+        maxWidth: patch.maxWidth ?? existing.maxWidth,
+        previewWidth: patch.previewWidth ?? existing.previewWidth,
+        previewHeight: patch.previewHeight !== undefined ? patch.previewHeight : existing.previewHeight,
+        enabled: patch.enabled !== undefined ? patch.enabled : existing.enabled,
+      },
+      currentBps,
+      existing.id
+    );
+    if (!check.ok || !check.normalized) {
+      return { ok: false, reason: check.error || 'Invalid breakpoint update.' };
+    }
+    const updated = check.normalized;
+    const nextBps = sortBreakpointsDescending(
+      currentBps.map((bp) => (bp.id === breakpointId ? updated : bp))
+    );
+    const res = this.commitDocument((current) => ({
+      ...current,
+      breakpoints: nextBps,
+    }));
+    if (res.ok && this.state.ui.viewport.breakpointEditingMode === 'auto') {
+      const detected = resolveActiveBreakpointForWidth(nextBps, this.state.ui.viewport.viewportWidth);
+      this.setViewport({ activeBreakpointId: detected.id });
+    }
+    return res;
+  };
+
+  duplicateBreakpoint = (
+    breakpointId: string,
+    copyOverrides = true
+  ): MutationFeedback & { breakpointId?: string } => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role cannot duplicate breakpoints.' };
+    if (isBaseBreakpointId(breakpointId)) {
+      return { ok: false, reason: 'Desktop Base cannot be duplicated.' };
+    }
+    const currentBps = getProjectBreakpoints(this.state.document.project);
+    const source = currentBps.find((bp) => bp.id === breakpointId);
+    if (!source) return { ok: false, reason: `Breakpoint "${breakpointId}" not found.` };
+
+    const usedWidths = new Set(currentBps.map((b) => b.maxWidth));
+    let candidateWidth = source.maxWidth - 1;
+    while (candidateWidth >= 240 && usedWidths.has(candidateWidth)) candidateWidth -= 1;
+    if (candidateWidth < 240) {
+      candidateWidth = source.maxWidth + 1;
+      while (candidateWidth <= 3840 && usedWidths.has(candidateWidth)) candidateWidth += 1;
+    }
+    const check = validateBreakpointInput(
+      {
+        name: `${source.name} Copy`,
+        maxWidth: candidateWidth,
+        previewWidth: Math.min(source.previewWidth, candidateWidth),
+        previewHeight: source.previewHeight,
+        enabled: source.enabled,
+      },
+      currentBps
+    );
+    if (!check.ok || !check.normalized) {
+      return { ok: false, reason: check.error || 'Could not duplicate breakpoint.' };
+    }
+    const created = check.normalized;
+    const nextBps = sortBreakpointsDescending([...currentBps, created]);
+
+    const cloneBlockOverrides = (blocks: EditorComponent[]): EditorComponent[] =>
+      blocks.map((b) => {
+        const nextChildren = b.children?.length ? cloneBlockOverrides(b.children) : b.children;
+        const srcResp = b.responsive?.[breakpointId];
+        const nextResp = srcResp
+          ? { ...(b.responsive || {}), [created.id]: structuredClone(srcResp) }
+          : b.responsive;
+        const srcVis = b.responsiveVisibility?.[breakpointId];
+        const nextVis = srcVis
+          ? { ...(b.responsiveVisibility || {}), [created.id]: srcVis }
+          : b.responsiveVisibility;
+        const srcState = b.stateStyles?.responsive?.[breakpointId];
+        const nextStateStyles = srcState
+          ? {
+              ...b.stateStyles,
+              responsive: {
+                ...(b.stateStyles?.responsive || {}),
+                [created.id]: structuredClone(srcState),
+              },
+            }
+          : b.stateStyles;
+        return {
+          ...b,
+          ...(nextResp ? { responsive: nextResp } : {}),
+          ...(nextVis ? { responsiveVisibility: nextVis } : {}),
+          ...(nextStateStyles ? { stateStyles: nextStateStyles } : {}),
+          children: nextChildren,
+        };
+      });
+
+    const res = this.commitDocument((current) => ({
+      ...current,
+      breakpoints: nextBps,
+      ...(copyOverrides
+        ? {
+            styleClasses: (current.styleClasses || []).map((cls) => ({
+              ...cls,
+              responsive: cls.responsive?.[breakpointId]
+                ? { ...(cls.responsive || {}), [created.id]: structuredClone(cls.responsive[breakpointId]) }
+                : cls.responsive,
+              responsiveStates: cls.responsiveStates?.[breakpointId]
+                ? {
+                    ...(cls.responsiveStates || {}),
+                    [created.id]: structuredClone(cls.responsiveStates[breakpointId]),
+                  }
+                : cls.responsiveStates,
+            })),
+            pages: current.pages.map((p) => ({
+              ...p,
+              blocks: cloneBlockOverrides(p.blocks),
+              abTest: p.abTest ? { ...p.abTest, blocksB: cloneBlockOverrides(p.abTest.blocksB) } : p.abTest,
+            })),
+          }
+        : {}),
+    }));
+    return { ...res, breakpointId: res.ok ? created.id : undefined };
+  };
+
+  deleteBreakpoint = (
+    breakpointId: string,
+    options: {
+      mode: 'remove' | 'transfer';
+      targetBreakpointId?: string;
+      conflictPolicy?: 'keep-target' | 'overwrite-target';
+    } = { mode: 'remove' }
+  ): MutationFeedback => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role cannot delete breakpoints.' };
+    let errorReason: string | undefined;
+    const res = this.commitDocument(
+      (current) => {
+        const result = deleteBreakpointFromProject(current, breakpointId, options);
+        if (!result.ok) {
+          errorReason = result.reason;
+          return current;
+        }
+        return result.project;
+      },
+      { notifyOnReject: false }
+    );
+    if (!res.ok) {
+      const reason = errorReason || res.reason;
+      if (errorReason) {
+        this.hooks.onNotify?.({ variant: 'destructive', title: 'Cannot delete breakpoint', description: reason });
+      }
+      return { ok: false, reason };
+    }
+    // Revalidate activeBreakpointId so UI never points at deleted breakpoint
+    const nextBps = getProjectBreakpoints(this.state.document.project);
+    const detected = resolveActiveBreakpointForWidth(nextBps, this.state.ui.viewport.viewportWidth);
+    if (this.state.ui.viewport.activeBreakpointId === breakpointId) {
+      this.setViewport({
+        activeBreakpointId: detected.id,
+        breakpointEditingMode: 'auto',
+      });
+    }
+    return res;
+  };
+
+  resetBlockBreakpointOverrides = (
+    blockId: string,
+    breakpointId: string,
+    opts?: { keys?: string[]; pseudoState?: StylePseudoState }
+  ): MutationFeedback => {
+    const existing = this.state.document.blockIndex.get(blockId);
+    if (!existing) return { ok: false, reason: `Block "${blockId}" not found.` };
+    if (this.isTargetLocked(blockId)) return this.notifyLocked('edited');
+
+    const keys = opts?.keys;
+    const pseudoState = opts?.pseudoState ?? 'normal';
+    const isBase = isBaseBreakpointId(breakpointId);
+
+    if (pseudoState === 'normal') {
+      if (isBase) {
+        if (!keys || keys.length === 0) {
+          return this.updateBlock(blockId, { styles: {} });
+        }
+        const nextStyles: StyleRecord = { ...(existing.styles as StyleRecord) };
+        for (const k of keys) delete nextStyles[k];
+        return this.updateBlock(blockId, { styles: nextStyles as ComponentStyle });
+      }
+      const nextResp = { ...(existing.responsive || {}) };
+      const currBucket = nextResp[breakpointId];
+      if (!currBucket) return { ok: true };
+      if (!keys || keys.length === 0) {
+        delete nextResp[breakpointId];
+      } else {
+        const nextBucket: StyleRecord = { ...(currBucket as StyleRecord) };
+        for (const k of keys) delete nextBucket[k];
+        if (Object.keys(nextBucket).length > 0) nextResp[breakpointId] = nextBucket as ComponentStyle;
+        else delete nextResp[breakpointId];
+      }
+      return this.updateBlock(blockId, {
+        responsive: Object.keys(nextResp).length > 0 ? nextResp : undefined,
+      });
+    }
+
+    const st = pseudoState as InteractivePseudoState;
+    const prevStates: BlockStateStyles = { ...(existing.stateStyles || {}) };
+    if (isBase) {
+      const curr = prevStates[st];
+      if (!curr) return { ok: true };
+      if (!keys || keys.length === 0) {
+        delete prevStates[st];
+      } else {
+        const nextSt = { ...curr };
+        for (const k of keys) delete nextSt[k];
+        if (Object.keys(nextSt).length > 0) prevStates[st] = nextSt;
+        else delete prevStates[st];
+      }
+      return this.updateBlock(blockId, { stateStyles: prevStates });
+    }
+    const respMap = { ...(prevStates.responsive || {}) };
+    const bucket = { ...(respMap[breakpointId] || {}) };
+    const stBucket = bucket[st];
+    if (!stBucket) return { ok: true };
+    if (!keys || keys.length === 0) {
+      delete bucket[st];
+    } else {
+      const nextSt = { ...stBucket };
+      for (const k of keys) delete nextSt[k];
+      if (Object.keys(nextSt).length > 0) bucket[st] = nextSt;
+      else delete bucket[st];
+    }
+    if (Object.keys(bucket).length > 0) respMap[breakpointId] = bucket;
+    else delete respMap[breakpointId];
+    prevStates.responsive = respMap;
+    if (breakpointId === 'tablet') delete prevStates.tablet;
+    if (breakpointId === 'mobile') delete prevStates.mobile;
+    return this.updateBlock(blockId, { stateStyles: prevStates });
+  };
+
+  resetStyleClassBreakpointOverrides = (
+    classId: string,
+    breakpointId: string,
+    opts?: { keys?: string[]; pseudoState?: StylePseudoState }
+  ): MutationFeedback => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role is read-only.' };
+    const isBase = isBaseBreakpointId(breakpointId);
+    const keys = opts?.keys;
+    const pseudoState = opts?.pseudoState ?? 'normal';
+    return this.commitDocument((current) => ({
+      ...current,
+      styleClasses: (current.styleClasses || []).map((cls) => {
+        if (cls.id !== classId) return cls;
+        if (pseudoState === 'normal') {
+          if (isBase) {
+            if (!keys?.length) return { ...cls, styles: {}, updatedAt: Date.now() };
+            const next = { ...cls.styles };
+            for (const k of keys) delete next[k];
+            return { ...cls, styles: next, updatedAt: Date.now() };
+          }
+          const nextResp = { ...(cls.responsive || {}) };
+          if (!keys?.length) {
+            delete nextResp[breakpointId];
+          } else if (nextResp[breakpointId]) {
+            const nextBucket = { ...nextResp[breakpointId]! };
+            for (const k of keys) delete nextBucket[k];
+            if (Object.keys(nextBucket).length > 0) nextResp[breakpointId] = nextBucket;
+            else delete nextResp[breakpointId];
+          }
+          return {
+            ...cls,
+            responsive: Object.keys(nextResp).length > 0 ? nextResp : undefined,
+            updatedAt: Date.now(),
+          };
+        }
+        const st = pseudoState as InteractivePseudoState;
+        if (isBase) {
+          const nextStates = { ...(cls.states || {}) };
+          if (!keys?.length) delete nextStates[st];
+          else if (nextStates[st]) {
+            const nextSt = { ...nextStates[st]! };
+            for (const k of keys) delete nextSt[k];
+            if (Object.keys(nextSt).length > 0) nextStates[st] = nextSt;
+            else delete nextStates[st];
+          }
+          return { ...cls, states: nextStates, updatedAt: Date.now() };
+        }
+        const nextRespStates = { ...(cls.responsiveStates || {}) };
+        const bucket = { ...(nextRespStates[breakpointId] || {}) };
+        if (!keys?.length) delete bucket[st];
+        else if (bucket[st]) {
+          const nextSt = { ...bucket[st]! };
+          for (const k of keys) delete nextSt[k];
+          if (Object.keys(nextSt).length > 0) bucket[st] = nextSt;
+          else delete bucket[st];
+        }
+        if (Object.keys(bucket).length > 0) nextRespStates[breakpointId] = bucket;
+        else delete nextRespStates[breakpointId];
+        return {
+          ...cls,
+          responsiveStates: Object.keys(nextRespStates).length > 0 ? nextRespStates : undefined,
+          updatedAt: Date.now(),
+        };
+      }),
+    }));
+  };
+
+  updateDesignTokenResponsiveValue = (
+    tokenId: string,
+    breakpointId: string,
+    value: string
+  ): MutationFeedback => {
+    if (isBaseBreakpointId(breakpointId)) {
+      return this.updateDesignToken(tokenId, { value });
+    }
+    const currentTokens = this.state.document.project.designTokens || [];
+    const target = currentTokens.find((t) => t.id === tokenId);
+    if (!target) return { ok: false, reason: 'Design token not found.' };
+    const trimmed = value.trim();
+    if (trimmed) {
+      const map = buildTokenLookup(this.state.document.project);
+      if (wouldCreateTokenCycle(tokenId, trimmed, map)) {
+        return { ok: false, reason: 'Circular token reference is not allowed.' };
+      }
+    }
+    return this.commitDocument((current) => ({
+      ...current,
+      designTokens: (current.designTokens || []).map((t) => {
+        if (t.id !== tokenId) return t;
+        const nextVals = { ...(t.responsiveValues || {}) };
+        if (!trimmed) delete nextVals[breakpointId];
+        else nextVals[breakpointId] = trimmed;
+        return {
+          ...t,
+          responsiveValues: Object.keys(nextVals).length > 0 ? nextVals : undefined,
+        };
+      }),
+    }));
+  };
+
+  updateBlockResponsiveMedia = (
+    blockId: string,
+    breakpointId: string,
+    entry: ResponsiveMediaEntry | undefined
+  ): MutationFeedback => {
+    const existing = this.state.document.blockIndex.get(blockId);
+    if (!existing) return { ok: false, reason: `Block "${blockId}" not found.` };
+    if (this.isTargetLocked(blockId)) return this.notifyLocked('edited');
+    if (isBaseBreakpointId(breakpointId)) {
+      if (entry?.src) return this.updateBlockProps(blockId, { src: sanitizeImageUrl(entry.src) });
+      return { ok: false, reason: 'Base media uses block src property.' };
+    }
+
+    const nextMedia = { ...(existing.responsiveMedia || {}) };
+    if (!entry || (!entry.src && !entry.srcset && !entry.sizes)) {
+      delete nextMedia[breakpointId];
+    } else {
+      const cleanSrc = entry.src ? sanitizeImageUrl(entry.src) : undefined;
+      if (entry.src && !cleanSrc) {
+        return { ok: false, reason: 'Responsive image URL is invalid or unsafe.' };
+      }
+      // Validate each srcset candidate URL
+      let cleanSrcset: string | undefined;
+      if (entry.srcset && entry.srcset.trim()) {
+        const candidates = entry.srcset
+          .split(',')
+          .map((part) => part.trim())
+          .filter(Boolean);
+        const safeParts: string[] = [];
+        for (const cand of candidates.slice(0, 8)) {
+          const [url, desc] = cand.split(/\s+/);
+          const safeUrl = sanitizeImageUrl(url);
+          if (!safeUrl) {
+            return { ok: false, reason: `Invalid URL in srcset: "${url}".` };
+          }
+          if (desc && !/^\d+(?:w|x)$/i.test(desc)) {
+            return { ok: false, reason: `Invalid srcset descriptor "${desc}". Expected e.g. 800w or 2x.` };
+          }
+          safeParts.push(desc ? `${safeUrl} ${desc}` : safeUrl);
+        }
+        cleanSrcset = safeParts.join(', ');
+      }
+      const cleanSizes = entry.sizes ? entry.sizes.replace(/[<>;"`{}]/g, '').trim().slice(0, 200) : undefined;
+      nextMedia[breakpointId] = {
+        ...(cleanSrc ? { src: cleanSrc } : {}),
+        ...(cleanSrcset ? { srcset: cleanSrcset } : {}),
+        ...(cleanSizes ? { sizes: cleanSizes } : {}),
+      };
+    }
+
+    return this.updateBlock(blockId, {
+      responsiveMedia: Object.keys(nextMedia).length > 0 ? nextMedia : undefined,
+    });
+  };
+
+  updateBlockResponsiveAnimation = (
+    blockId: string,
+    breakpointId: string,
+    override: ResponsiveAnimationOverride | undefined
+  ): MutationFeedback => {
+    const existing = this.state.document.blockIndex.get(blockId);
+    if (!existing) return { ok: false, reason: `Block "${blockId}" not found.` };
+    if (this.isTargetLocked(blockId)) return this.notifyLocked('edited');
+    if (isBaseBreakpointId(breakpointId)) {
+      return { ok: false, reason: 'Base animation uses cssAnimation directly.' };
+    }
+    const nextMap = { ...(existing.responsiveAnimation || {}) };
+    if (!override) {
+      delete nextMap[breakpointId];
+    } else {
+      const clean: ResponsiveAnimationOverride = {};
+      if (override.enabled !== undefined) clean.enabled = Boolean(override.enabled);
+      if (override.durationMs !== undefined && Number.isFinite(override.durationMs)) {
+        clean.durationMs = Math.max(0, Math.min(60_000, Math.round(override.durationMs)));
+      }
+      if (override.delayMs !== undefined && Number.isFinite(override.delayMs)) {
+        clean.delayMs = Math.max(0, Math.min(60_000, Math.round(override.delayMs)));
+      }
+      if (Object.keys(clean).length > 0) nextMap[breakpointId] = clean;
+      else delete nextMap[breakpointId];
+    }
+    return this.updateBlock(blockId, {
+      responsiveAnimation: Object.keys(nextMap).length > 0 ? nextMap : undefined,
+    });
+  };
+
+  applyResponsiveLayoutPreset = (blockId: string, presetId: string): MutationFeedback => {
+    const existing = this.state.document.blockIndex.get(blockId);
+    if (!existing) return { ok: false, reason: `Block "${blockId}" not found.` };
+    if (this.isTargetLocked(blockId)) return this.notifyLocked('edited');
+
+    const { preset, changes } = previewResponsiveLayoutPreset(this.state.document.project, presetId);
+    if (!preset) return { ok: false, reason: `Unknown responsive preset "${presetId}".` };
+    if (!isPresetApplicableToBlock(preset, existing.type)) {
+      return { ok: false, reason: `${preset.name} is not applicable to ${existing.type} blocks.` };
+    }
+
+    this.beginTransaction();
+    for (const ch of changes) {
+      const res = this.updateBlockStyles(blockId, ch.styles, ch.breakpointId, 'normal');
+      if (!res.ok) {
+        this.cancelTransaction();
+        return res;
+      }
+    }
+    this.commitTransaction();
+    return { ok: true };
   };
 
   // -------------------------------------------------------------------------
@@ -1175,6 +1729,7 @@ export class EditorEngineStore {
     const current = this.state.document.project;
     const stamped: SiteProject = { ...previous, updatedAt: Date.now() };
     const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+    const nextBps = getProjectBreakpoints(stamped);
 
     this.setState((prev) => {
       const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
@@ -1182,6 +1737,11 @@ export class EditorEngineStore {
         prev.ui.selectedId && nextIndex.has(prev.ui.selectedId)
           ? prev.ui.selectedId
           : (nextSelectedIds[nextSelectedIds.length - 1] ?? null);
+      const currBp = prev.ui.viewport.activeBreakpointId;
+      const bpStillExists = isBaseBreakpointId(currBp) || nextBps.some((b) => b.id === currBp);
+      const nextBp = bpStillExists
+        ? currBp
+        : resolveActiveBreakpointForWidth(nextBps, prev.ui.viewport.viewportWidth).id;
       return {
         ...prev,
         document: { project: stamped, blockIndex: nextIndex },
@@ -1190,6 +1750,7 @@ export class EditorEngineStore {
           selectedId: nextSelectedId,
           selectedIds: nextSelectedIds,
           hoveredId: null,
+          viewport: nextBp === currBp ? prev.ui.viewport : { ...prev.ui.viewport, activeBreakpointId: nextBp },
         },
         history: {
           past: prev.history.past.slice(0, -1),
@@ -1209,6 +1770,7 @@ export class EditorEngineStore {
     const current = this.state.document.project;
     const stamped: SiteProject = { ...next, updatedAt: Date.now() };
     const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+    const nextBps = getProjectBreakpoints(stamped);
 
     this.setState((prev) => {
       const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
@@ -1216,6 +1778,11 @@ export class EditorEngineStore {
         prev.ui.selectedId && nextIndex.has(prev.ui.selectedId)
           ? prev.ui.selectedId
           : (nextSelectedIds[nextSelectedIds.length - 1] ?? null);
+      const currBp = prev.ui.viewport.activeBreakpointId;
+      const bpStillExists = isBaseBreakpointId(currBp) || nextBps.some((b) => b.id === currBp);
+      const nextBp = bpStillExists
+        ? currBp
+        : resolveActiveBreakpointForWidth(nextBps, prev.ui.viewport.viewportWidth).id;
       return {
         ...prev,
         document: { project: stamped, blockIndex: nextIndex },
@@ -1224,6 +1791,7 @@ export class EditorEngineStore {
           selectedId: nextSelectedId,
           selectedIds: nextSelectedIds,
           hoveredId: null,
+          viewport: nextBp === currBp ? prev.ui.viewport : { ...prev.ui.viewport, activeBreakpointId: nextBp },
         },
         history: {
           past: [...past.slice(-(MAX_HISTORY_ENTRIES - 1)), current],
@@ -1250,6 +1818,7 @@ export class EditorEngineStore {
   loadProjectClean = (project: SiteProject): void => {
     const variant = this.state.ui.activeVariant;
     const nextIndex = buildBlockIndex(getActivePageBlocks(project, variant));
+    const nextBps = getProjectBreakpoints(project);
     this.activeTransactionBaseline = null;
     this.setState((prev) => ({
       ...prev,
@@ -1263,6 +1832,10 @@ export class EditorEngineStore {
         liveStylePreview: null,
         activeStylePseudoState: 'normal',
         activeLang: project.languages?.defaultLang || 'en',
+        viewport: {
+          ...prev.ui.viewport,
+          activeBreakpointId: resolveActiveBreakpointForWidth(nextBps, prev.ui.viewport.viewportWidth).id,
+        },
       },
       history: { past: [], future: [] },
     }));
@@ -1408,36 +1981,40 @@ export class EditorEngineStore {
   setViewport = (patch: Partial<CanvasViewportState>): void => {
     this.setState((prev) => {
       const curr = prev.ui.viewport;
+      const nextWidth =
+        patch.viewportWidth !== undefined ? clampViewportWidth(patch.viewportWidth) : curr.viewportWidth;
+      const nextHeight =
+        patch.viewportHeight !== undefined ? clampViewportHeight(patch.viewportHeight) : curr.viewportHeight;
       const next: CanvasViewportState = {
         ...curr,
         ...patch,
         zoom: patch.zoom !== undefined ? clampZoom(patch.zoom) : curr.zoom,
         panX: patch.panX !== undefined ? clampPan(patch.panX) : curr.panX,
         panY: patch.panY !== undefined ? clampPan(patch.panY) : curr.panY,
+        viewportWidth: nextWidth,
+        viewportHeight: nextHeight,
       };
-      if (
-        next.zoom === curr.zoom &&
-        next.panX === curr.panX &&
-        next.panY === curr.panY &&
-        next.activeTool === curr.activeTool &&
-        next.showGrid === curr.showGrid &&
-        next.showGuides === curr.showGuides &&
-        next.showDimensions === curr.showDimensions &&
-        next.snappingEnabled === curr.snappingEnabled
-      ) {
+      const changed = (Object.keys(next) as Array<keyof CanvasViewportState>).some(
+        (k) => next[k] !== curr[k]
+      );
+      if (!changed) {
         return prev;
       }
       if (
         next.showGrid !== curr.showGrid ||
         next.showGuides !== curr.showGuides ||
         next.showDimensions !== curr.showDimensions ||
-        next.snappingEnabled !== curr.snappingEnabled
+        next.snappingEnabled !== curr.snappingEnabled ||
+        next.showRuler !== curr.showRuler ||
+        next.showBreakpointMarkers !== curr.showBreakpointMarkers
       ) {
         saveCanvasPreferences({
           showGrid: next.showGrid,
           showGuides: next.showGuides,
           showDimensions: next.showDimensions,
           snappingEnabled: next.snappingEnabled,
+          showRuler: next.showRuler,
+          showBreakpointMarkers: next.showBreakpointMarkers,
         });
       }
       return { ...prev, ui: { ...prev.ui, viewport: next } };
@@ -1453,11 +2030,153 @@ export class EditorEngineStore {
   };
 
   resetViewport = (): void => {
-    this.setViewport({ zoom: 1, panX: 0, panY: 0 });
+    const bps = getProjectBreakpoints(this.state.document.project);
+    const detected = resolveActiveBreakpointForWidth(bps, DEFAULT_DESKTOP_VIEWPORT_WIDTH);
+    this.setState((prev) => ({
+      ...prev,
+      ui: {
+        ...prev.ui,
+        device: 'desktop',
+        viewport: {
+          ...prev.ui.viewport,
+          zoom: 1,
+          panX: 0,
+          panY: 0,
+          viewportWidth: DEFAULT_DESKTOP_VIEWPORT_WIDTH,
+          viewportHeight: DEFAULT_DESKTOP_VIEWPORT_HEIGHT,
+          viewportHeightMode: 'auto',
+          selectedDevicePresetId: 'laptop',
+          orientation: 'landscape',
+          activeBreakpointId:
+            prev.ui.viewport.breakpointEditingMode === 'auto'
+              ? detected.id
+              : prev.ui.viewport.activeBreakpointId,
+        },
+      },
+    }));
   };
 
   setActiveTool = (activeTool: CanvasTool): void => {
     this.setViewport({ activeTool });
+  };
+
+  private inferLegacyDevice(viewportWidth: number, activeBreakpointId: string): PreviewDevice {
+    if (activeBreakpointId === 'mobile' || viewportWidth <= 720) return 'mobile';
+    if (activeBreakpointId === 'tablet' || viewportWidth <= 1024) return 'tablet';
+    return 'desktop';
+  }
+
+  setViewportDimensions = (
+    width: number,
+    height?: number,
+    opts?: { presetId?: string | null; orientation?: 'portrait' | 'landscape'; heightMode?: ViewportHeightMode }
+  ): void => {
+    const cleanW = clampViewportWidth(width);
+    const cleanH = height !== undefined ? clampViewportHeight(height) : this.state.ui.viewport.viewportHeight;
+    const bps = getProjectBreakpoints(this.state.document.project);
+    const detected = resolveActiveBreakpointForWidth(bps, cleanW);
+    const matchedPreset =
+      opts?.presetId !== undefined ? opts.presetId : detectDevicePresetForDimensions(cleanW, cleanH)?.id ?? null;
+
+    this.setState((prev) => {
+      const nextBp =
+        prev.ui.viewport.breakpointEditingMode === 'auto'
+          ? detected.id
+          : prev.ui.viewport.activeBreakpointId;
+      return {
+        ...prev,
+        ui: {
+          ...prev.ui,
+          device: this.inferLegacyDevice(cleanW, nextBp),
+          viewport: {
+            ...prev.ui.viewport,
+            viewportWidth: cleanW,
+            viewportHeight: cleanH,
+            viewportHeightMode: opts?.heightMode ?? prev.ui.viewport.viewportHeightMode,
+            selectedDevicePresetId: matchedPreset,
+            orientation: opts?.orientation ?? inferOrientation(cleanW, cleanH),
+            activeBreakpointId: nextBp,
+          },
+        },
+      };
+    });
+  };
+
+  selectDevicePreset = (presetId: string): void => {
+    const preset = getDevicePresetById(presetId);
+    if (!preset) return;
+    this.setViewportDimensions(preset.width, preset.height, {
+      presetId: preset.id,
+      orientation: inferOrientation(preset.width, preset.height),
+    });
+  };
+
+  toggleViewportOrientation = (): void => {
+    const curr = this.state.ui.viewport;
+    const nextOrientation = curr.orientation === 'portrait' ? 'landscape' : 'portrait';
+    this.setViewportDimensions(curr.viewportHeight, curr.viewportWidth, {
+      presetId: curr.selectedDevicePresetId,
+      orientation: nextOrientation,
+    });
+  };
+
+  setViewportHeightMode = (viewportHeightMode: ViewportHeightMode): void => {
+    this.setViewport({ viewportHeightMode });
+  };
+
+  setBreakpointEditingMode = (breakpointEditingMode: BreakpointEditingMode): void => {
+    const bps = getProjectBreakpoints(this.state.document.project);
+    const detected = resolveActiveBreakpointForWidth(bps, this.state.ui.viewport.viewportWidth);
+    this.setViewport({
+      breakpointEditingMode,
+      ...(breakpointEditingMode === 'auto' ? { activeBreakpointId: detected.id } : {}),
+    });
+  };
+
+  selectBreakpointTarget = (
+    breakpointId: string,
+    opts: { moveViewport?: boolean } = { moveViewport: true }
+  ): void => {
+    const bps = getProjectBreakpoints(this.state.document.project);
+    const isBase = isBaseBreakpointId(breakpointId);
+    const bp = isBase ? null : bps.find((b) => b.id === breakpointId) ?? null;
+    if (!isBase && !bp) return;
+    const targetId = isBase ? BASE_BREAKPOINT_ID : bp!.id;
+
+    if (opts.moveViewport !== false) {
+      const targetWidth = getRecommendedViewportWidthForBreakpoint(bps, targetId);
+      const targetHeight = bp?.previewHeight ?? (targetWidth <= 720 ? 844 : targetWidth <= 1024 ? 1024 : 800);
+      this.setState((prev) => ({
+        ...prev,
+        ui: {
+          ...prev.ui,
+          device: this.inferLegacyDevice(targetWidth, targetId),
+          liveStylePreview: null,
+          viewport: {
+            ...prev.ui.viewport,
+            viewportWidth: targetWidth,
+            viewportHeight: clampViewportHeight(targetHeight),
+            selectedDevicePresetId: detectDevicePresetForDimensions(targetWidth, targetHeight)?.id ?? null,
+            orientation: inferOrientation(targetWidth, targetHeight),
+            activeBreakpointId: targetId,
+          },
+        },
+      }));
+      return;
+    }
+
+    this.setState((prev) => ({
+      ...prev,
+      ui: {
+        ...prev.ui,
+        liveStylePreview: null,
+        viewport: {
+          ...prev.ui.viewport,
+          breakpointEditingMode: 'pinned',
+          activeBreakpointId: targetId,
+        },
+      },
+    }));
   };
 
   setHoveredId = (id: string | null): void => {
@@ -1467,11 +2186,30 @@ export class EditorEngineStore {
   };
 
   setDevice = (device: PreviewDevice): void => {
-    this.setState((prev) =>
-      prev.ui.device === device
-        ? prev
-        : { ...prev, ui: { ...prev.ui, device, liveStylePreview: null } }
-    );
+    const bps = getProjectBreakpoints(this.state.document.project);
+    const presetWidth = device === 'mobile' ? 390 : device === 'tablet' ? 768 : DEFAULT_DESKTOP_VIEWPORT_WIDTH;
+    const presetHeight = device === 'mobile' ? 844 : device === 'tablet' ? 1024 : DEFAULT_DESKTOP_VIEWPORT_HEIGHT;
+    const presetId = device === 'mobile' ? 'mobile' : device === 'tablet' ? 'tablet' : 'laptop';
+    const hasExactBp = device === 'desktop' ? true : bps.some((b) => b.id === device);
+    const targetBp = hasExactBp
+      ? device
+      : resolveActiveBreakpointForWidth(bps, presetWidth).id;
+    this.setState((prev) => ({
+      ...prev,
+      ui: {
+        ...prev.ui,
+        device,
+        liveStylePreview: null,
+        viewport: {
+          ...prev.ui.viewport,
+          viewportWidth: presetWidth,
+          viewportHeight: presetHeight,
+          selectedDevicePresetId: presetId,
+          orientation: inferOrientation(presetWidth, presetHeight),
+          activeBreakpointId: targetBp,
+        },
+      },
+    }));
   };
 
   setPreview = (preview: boolean): void => {
