@@ -1,19 +1,23 @@
 "use client";
 
 import { useContext, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import EditorHeader from './editor-header';
 import ComponentLibrary from './component-library';
 import LayersPanel from './layers-panel';
 import StylePanel from './style-panel';
-import AiCopilotPanel from './ai-copilot-panel';
-import SiteTesterPanel from './site-tester-panel';
 import { PagePanel, SitePanel } from './settings-panels';
-import { MediaLibraryModal } from './media-library';
 import Preview from './preview';
 import { EditorContext } from '@/contexts/editor-context';
 import type { InspectorTab } from '@/lib/editor-types';
+
+const AiCopilotPanel = dynamic(() => import('./ai-copilot-panel'), { ssr: false });
+const SiteTesterPanel = dynamic(() => import('./site-tester-panel'), { ssr: false });
+const MediaLibraryModal = dynamic(() => import('./media-library').then((m) => m.MediaLibraryModal), {
+  ssr: false,
+});
 
 const tabs: { id: InspectorTab; label: string }[] = [
   { id: 'block', label: 'Block' },
