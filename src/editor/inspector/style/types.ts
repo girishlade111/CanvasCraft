@@ -13,6 +13,9 @@ export interface StyleSectionProps {
   block: EditorComponent;
   styles: StyleRecord;
   device: PreviewDevice;
+  breakpointId?: string;
+  breakpointLabel?: string;
+  viewportWidth?: number;
   pseudoState: StylePseudoState;
   parentDisplay?: string;
   capabilities: BlockStyleCapabilities;

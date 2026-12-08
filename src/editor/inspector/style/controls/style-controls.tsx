@@ -15,6 +15,7 @@ import {
   parseCssNumberAndUnit,
   validateStylePropertyValue,
 } from '@/editor/styles/validation/style-validator';
+import { isFluidMathFunctionCandidate } from '@/editor/styles/validation/fluid-css';
 import { resolveTokenValue } from '@/editor/styles/tokens/token-resolver';
 
 const RECENT_COLORS_KEY = 'canvascraft:recent-colors:v1';
@@ -53,7 +54,7 @@ export function StyleSourceBadge({
   const dotColor =
     source.source === 'state'
       ? 'bg-purple-600'
-      : source.source === 'mobile' || source.source === 'tablet'
+      : source.source === 'mobile' || source.source === 'tablet' || source.source === 'breakpoint'
       ? 'bg-amber-600'
       : source.source === 'local'
       ? 'bg-brand'
@@ -63,20 +64,25 @@ export function StyleSourceBadge({
       ? 'bg-neutral-500'
       : 'bg-line';
 
+  const badgeText =
+    source.inheritedFrom && !source.isDeviceOverride
+      ? `<- ${source.inheritedFrom}`
+      : source.sourceLabel;
+
   return (
     <span className="inline-flex items-center gap-1">
       <span
-        title={`Source: ${source.sourceLabel}${source.inheritedFrom ? ` (from ${source.inheritedFrom})` : ''}`}
+        title={`Source: ${source.sourceLabel}${source.inheritedFrom ? ` (inherited from ${source.inheritedFrom})` : ''}`}
         className="inline-flex items-center gap-1 text-[10px] text-subtle"
       >
         <span className={`inline-block h-1.5 w-1.5 rounded-full ${dotColor}`} />
-        {isOverridden && <span className="max-w-[68px] truncate">{source.sourceLabel}</span>}
+        {isOverridden && <span className="max-w-[82px] truncate">{badgeText}</span>}
       </span>
-      {isOverridden && source.isLocalOverride && onReset && (
+      {isOverridden && (source.isLocalOverride || source.isDeviceOverride) && onReset && (
         <button
           type="button"
           onClick={onReset}
-          title="Reset override"
+          title={`Reset ${source.sourceLabel} override`}
           aria-label="Reset override"
           className="rounded p-0.5 text-subtle hover:bg-raised hover:text-ink"
         >
@@ -267,7 +273,8 @@ export function CssUnitField({
             // Commit valid values with an explicit unit (or unitless when allowedUnits is empty, or valid keyword)
             if (
               (parsedNext && (parsedNext.unit !== '' || allowedUnits.length === 0)) ||
-              allowedKeywords.includes(trimmed.toLowerCase())
+              allowedKeywords.includes(trimmed.toLowerCase()) ||
+              isFluidMathFunctionCandidate(trimmed)
             ) {
               const check = customValidator
                 ? customValidator(trimmed)
