@@ -124,7 +124,7 @@ a { color: inherit; }
   .cc-block > div { padding-left: 20px !important; padding-right: 20px !important; }
   .cc-block h1 { font-size: 36px !important; }
   .cc-hero > div { grid-template-columns: 1fr !important; }
-  .cc-hero h1 { font-size: 30px !important; }
+  .cc-hero h1 { font-size: 26px !important; }
   .cc-gallery { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
 }
 `;
