@@ -260,6 +260,7 @@ export async function compileWebsiteExport(
     const packagedAssets = await packageExportAssets(built.document, assetDeps, config, {
       mediaAssets: loaders.mediaAssets,
       assetBlobs: loaders.assetBlobs,
+      cloudAssetLoader: loaders.cloudAssetLoader,
     });
     await yieldToEventLoop();
 

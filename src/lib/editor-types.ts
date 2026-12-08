@@ -613,6 +613,13 @@ export interface MediaAsset {
   trashedAt?: number;
   updatedAt?: number;
   createdAt: number;
+  // Phase 08 cloud metadata extensions (optional, backward-compatible)
+  ownerId?: string | null;
+  workspaceId?: string | null;
+  storageObjectPath?: string;
+  cloudVersion?: number;
+  sha256?: string;
+  cloudSynced?: boolean;
 }
 
 export interface AssetFolder {
@@ -663,6 +670,15 @@ export interface ProjectMetadataRecord {
   publishedAt?: number;
   estimatedSizeBytes: number;
   thumbnail?: ProjectThumbnailRecord;
+  // Phase 08 account ownership & cloud sync tracking (optional)
+  storageMode?: 'LOCAL_ONLY' | 'CLOUD_SYNCED' | 'CLOUD_PENDING' | 'CLOUD_SYNC_ERROR' | 'CLOUD_CONFLICT' | 'CLOUD_UNAVAILABLE';
+  ownerId?: string | null;
+  workspaceId?: string | null;
+  cloudRevision?: number;
+  lastSyncedAt?: number;
+  syncError?: string | null;
+  conflictDetected?: boolean;
+  deletedRemotely?: boolean;
 }
 
 export interface ProjectFolder {

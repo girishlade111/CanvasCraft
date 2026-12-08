@@ -1,5 +1,6 @@
 import type { EditorComponent, MediaAsset } from '@/lib/editor-types';
 import { safeSlug, sanitizeFileName, sanitizeSvg } from '@/lib/sanitize';
+import { sha256Hex } from '@/lib/crypto-hash';
 import { storage } from '@/lib/storage/idb';
 import { parseAssetIdFromUri } from '@/features/assets/asset-resolver';
 import type {
@@ -72,27 +73,7 @@ export interface PackagedAssetsResult {
 }
 
 async function hashBytesSha256(bytes: Uint8Array): Promise<string> {
-  try {
-    if (typeof crypto !== 'undefined' && crypto.subtle) {
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      const digest = await crypto.subtle.digest('SHA-256', copy.buffer);
-      return Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    }
-  } catch {
-    /* fallback below */
-  }
-  let h1 = 2166136261;
-  let h2 = 3735928559;
-  for (let i = 0; i < bytes.length; i += 1) {
-    h1 ^= bytes[i];
-    h1 = Math.imul(h1, 16777619);
-    h2 ^= bytes[i] + i;
-    h2 = Math.imul(h2, 2246822519);
-  }
-  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+  return sha256Hex(bytes);
 }
 
 export function decodeValidatedDataUrl(dataUrl: string): {
@@ -193,6 +174,10 @@ export async function packageExportAssets(
   opts: {
     mediaAssets?: readonly MediaAsset[];
     assetBlobs?: Map<string, Blob>;
+    cloudAssetLoader?: (
+      assetId: string,
+      asset?: MediaAsset
+    ) => Promise<{ bytes: Uint8Array; mimeType?: string } | null>;
   } = {}
 ): Promise<PackagedAssetsResult> {
   const diagnostics: ExportDiagnostic[] = [];
@@ -342,32 +327,60 @@ export async function packageExportAssets(
   };
 
   // 1. Package referenced local cc-asset:// records & their fonts/variants
+  const missingSeverity = config.allowDegradedMissingAssets ? 'warning' : 'error';
   for (const assetId of deps.localAssetIds) {
     const asset = mediaById.get(assetId);
     const rawUri = `cc-asset://${assetId}`;
     if (!asset) {
+      if (opts.cloudAssetLoader) {
+        const cloudLoaded = await opts.cloudAssetLoader(assetId, undefined).catch(() => null);
+        if (cloudLoaded?.bytes) {
+          await registerBinary({
+            key: `asset:${assetId}`,
+            rawReference: rawUri,
+            sourceKind: 'local_asset',
+            name: assetId,
+            mimeType: cloudLoaded.mimeType || 'application/octet-stream',
+            bytes: cloudLoaded.bytes,
+            assetId,
+          });
+          continue;
+        }
+      }
       missingAssetIds.push(assetId);
       referenceToOutputPath.set(rawUri, '');
       diagnostics.push({
         code: 'ASSET_MISSING_LOCAL',
-        severity: 'warning',
-        message: `Local asset "${rawUri}" is referenced by the site but missing from Media Library storage.`,
+        severity: missingSeverity,
+        message: `Required asset "${rawUri}" is unavailable locally or from authorized cloud storage.`,
         affectedAssetId: assetId,
-        recommendedAction: 'Re-upload or replace the missing asset in Media Library before exporting.',
+        recommendedAction:
+          'Restore the missing asset, reconnect cloud storage, or enable "Allow degraded export when assets are missing".',
       });
       continue;
     }
 
-    const loaded = await loadAssetBytes(asset.blobRef, asset.dataUrl, asset.mimeType || 'application/octet-stream');
+    let loaded = await loadAssetBytes(asset.blobRef, asset.dataUrl, asset.mimeType || 'application/octet-stream');
+    if ((!loaded.ok || !loaded.bytes) && opts.cloudAssetLoader) {
+      const cloudLoaded = await opts.cloudAssetLoader(assetId, asset).catch(() => null);
+      if (cloudLoaded?.bytes) {
+        loaded = {
+          ok: true,
+          bytes: cloudLoaded.bytes,
+          mimeType: cloudLoaded.mimeType || asset.mimeType || 'application/octet-stream',
+        };
+      }
+    }
     if (!loaded.ok || !loaded.bytes) {
       missingAssetIds.push(assetId);
       referenceToOutputPath.set(rawUri, '');
       diagnostics.push({
         code: 'ASSET_BINARY_UNREADABLE',
-        severity: 'warning',
-        message: `Local asset "${asset.name}" (${rawUri}) could not be read: ${loaded.reason || 'missing binary data'}.`,
+        severity: missingSeverity,
+        message: `Asset "${asset.name}" (${rawUri}) binary could not be resolved: ${loaded.reason || 'missing binary data'}.`,
         affectedAssetId: assetId,
-        recommendedAction: 'Re-upload the asset in Media Library.',
+        recommendedAction:
+          'Re-upload the asset in Media Library, ensure cloud connectivity, or allow degraded export explicitly.',
       });
       continue;
     }

@@ -67,6 +67,7 @@ export interface ExportConfig {
   codeMode: ExportCodeMode;
   staticRouteStrategy: StaticRouteStrategy;
   nextjsStaticOutput: boolean;
+  allowDegradedMissingAssets?: boolean;
 }
 
 export interface ExportDiagnostic {
@@ -375,6 +376,10 @@ export interface ExportSourceLoaders {
   mediaAssets?: MediaAsset[];
   assetBlobs?: Map<string, Blob>;
   versions?: SiteVersion[];
+  cloudAssetLoader?: (
+    assetId: string,
+    asset?: MediaAsset
+  ) => Promise<{ bytes: Uint8Array; mimeType?: string } | null>;
 }
 
 export function createDefaultExportConfig(project?: SiteProject): ExportConfig {
@@ -398,6 +403,7 @@ export function createDefaultExportConfig(project?: SiteProject): ExportConfig {
     codeMode: 'readable',
     staticRouteStrategy: 'directory',
     nextjsStaticOutput: false,
+    allowDegradedMissingAssets: false,
   };
 }
 

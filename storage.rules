@@ -1,0 +1,17 @@
+/**
+ * CanvasCraft Cloud Storage Security Rules (Phase 08 - Private Server-Mediated Storage).
+ *
+ * All asset binaries (`workspaces/{workspaceId}/assets/...`) and large immutable
+ * project revisions (`workspaces/{workspaceId}/projects/{projectId}/revisions/...`)
+ * are private and accessed exclusively via authorized backend Route Handlers.
+ *
+ * Direct public or unvalidated client reads/writes to Cloud Storage are denied.
+ */
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
