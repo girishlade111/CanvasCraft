@@ -65,47 +65,50 @@ import {
   ProductGridRenderer,
 } from '@/editor/blocks/business-renderers';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyBlockRenderer = React.ComponentType<TypedBlockRenderProps<any>>;
+type AnyBlockRenderer = React.ComponentType<TypedBlockRenderProps<never>>;
+
+const adaptRenderer = <TProps,>(
+  Component: React.ComponentType<TypedBlockRenderProps<TProps>>
+): AnyBlockRenderer => Component as unknown as AnyBlockRenderer;
 
 export const BLOCK_RENDERERS: Record<BlockType, AnyBlockRenderer> = {
-  Navbar: NavbarRenderer,
-  Hero: HeroRenderer,
-  Container: ContainerRenderer,
-  Grid: GridRenderer,
-  Columns: ColumnsRenderer,
-  Footer: FooterRenderer,
-  Divider: DividerRenderer,
-  Spacer: SpacerRenderer,
-  Popup: PopupRenderer,
-  Heading: HeadingRenderer,
-  Text: TextRenderer,
-  RichText: RichTextRenderer,
-  Image: ImageRenderer,
-  Gallery: GalleryRenderer,
-  Carousel: CarouselRenderer,
-  Video: VideoRenderer,
-  Audio: AudioRenderer,
-  Tabs: TabsRenderer,
-  Accordion: AccordionRenderer,
-  Table: TableRenderer,
-  Map: MapRenderer,
-  SocialIcons: SocialIconsRenderer,
-  SearchBar: SearchBarRenderer,
-  Embed: EmbedRenderer,
-  Button: ButtonRenderer,
-  Features: FeaturesRenderer,
-  Pricing: PricingRenderer,
-  Testimonial: TestimonialRenderer,
-  StatsCounter: StatsCounterRenderer,
-  Countdown: CountdownRenderer,
-  FAQ: FaqRenderer,
-  Form: FormRenderer,
-  Newsletter: NewsletterRenderer,
-  Booking: BookingRenderer,
-  ProductGrid: ProductGridRenderer,
-  BlogFeed: BlogFeedRenderer,
-  MemberPortal: MemberPortalRenderer,
+  Navbar: adaptRenderer(NavbarRenderer),
+  Hero: adaptRenderer(HeroRenderer),
+  Container: adaptRenderer(ContainerRenderer),
+  Grid: adaptRenderer(GridRenderer),
+  Columns: adaptRenderer(ColumnsRenderer),
+  Footer: adaptRenderer(FooterRenderer),
+  Divider: adaptRenderer(DividerRenderer),
+  Spacer: adaptRenderer(SpacerRenderer),
+  Popup: adaptRenderer(PopupRenderer),
+  Heading: adaptRenderer(HeadingRenderer),
+  Text: adaptRenderer(TextRenderer),
+  RichText: adaptRenderer(RichTextRenderer),
+  Image: adaptRenderer(ImageRenderer),
+  Gallery: adaptRenderer(GalleryRenderer),
+  Carousel: adaptRenderer(CarouselRenderer),
+  Video: adaptRenderer(VideoRenderer),
+  Audio: adaptRenderer(AudioRenderer),
+  Tabs: adaptRenderer(TabsRenderer),
+  Accordion: adaptRenderer(AccordionRenderer),
+  Table: adaptRenderer(TableRenderer),
+  Map: adaptRenderer(MapRenderer),
+  SocialIcons: adaptRenderer(SocialIconsRenderer),
+  SearchBar: adaptRenderer(SearchBarRenderer),
+  Embed: adaptRenderer(EmbedRenderer),
+  Button: adaptRenderer(ButtonRenderer),
+  Features: adaptRenderer(FeaturesRenderer),
+  Pricing: adaptRenderer(PricingRenderer),
+  Testimonial: adaptRenderer(TestimonialRenderer),
+  StatsCounter: adaptRenderer(StatsCounterRenderer),
+  Countdown: adaptRenderer(CountdownRenderer),
+  FAQ: adaptRenderer(FaqRenderer),
+  Form: adaptRenderer(FormRenderer),
+  Newsletter: adaptRenderer(NewsletterRenderer),
+  Booking: adaptRenderer(BookingRenderer),
+  ProductGrid: adaptRenderer(ProductGridRenderer),
+  BlogFeed: adaptRenderer(BlogFeedRenderer),
+  MemberPortal: adaptRenderer(MemberPortalRenderer),
 };
 
 export function hasBlockRenderer(type: string): type is BlockType {
@@ -297,7 +300,7 @@ export function ModularBlockRenderer({
     <div ref={rootRef} className={normalizedMode !== 'editor' ? resolved.hoverClass : ''}>
       <BlockErrorBoundary blockId={block.id} blockType={String(block.type)}>
         {Renderer ? (
-          <Renderer block={block} props={block.props} resolved={resolved} ctx={ctx} />
+          <Renderer block={block} props={block.props as never} resolved={resolved} ctx={ctx} />
         ) : (
           <UnsupportedBlockFallback block={block} />
         )}

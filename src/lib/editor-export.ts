@@ -54,7 +54,7 @@ function linkAttrs(url: string): string {
 const collectResponsiveCss = resolveSharedResponsiveCss;
 
 function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProject): string {
-  const p = block.props;
+  const p = block.props as Record<string, any>;
   const w = wrapStyle(block, theme);
   const cls = blockClasses(block);
   const safeRadius = Number.isFinite(Number(theme.radius)) ? Math.max(0, Math.min(200, Number(theme.radius))) : 8;

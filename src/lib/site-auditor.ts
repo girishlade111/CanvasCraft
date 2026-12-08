@@ -198,8 +198,10 @@ export function runSiteAudit(project: SiteProject): AuditReport {
         }
       };
 
-      if (block.type === 'Button') checkUrl(block.props.url, block.props.label || 'Button');
-      if (block.type === 'Hero' && block.props.buttonLabel) checkUrl(block.props.buttonUrl, block.props.buttonLabel);
+      if (block.type === 'Button') checkUrl(String(block.props.url || ''), String(block.props.label || 'Button'));
+      if (block.type === 'Hero' && block.props.buttonLabel) {
+        checkUrl(String(block.props.buttonUrl || ''), String(block.props.buttonLabel || ''));
+      }
       if (block.type === 'Navbar') {
         ((block.props.links || []) as { label: string; url: string }[]).forEach((l) => checkUrl(l.url, l.label));
       }

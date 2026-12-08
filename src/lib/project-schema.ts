@@ -61,7 +61,7 @@ export const EditorComponentSchema: z.ZodType<EditorComponent> = z.lazy(() =>
       lockedBy: z.string().max(200).optional(),
     })
     .passthrough()
-) as z.ZodType<EditorComponent>;
+) as unknown as z.ZodType<EditorComponent>;
 
 export const SitePageSchema = z
   .object({

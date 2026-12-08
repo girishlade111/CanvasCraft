@@ -69,7 +69,11 @@ export interface ResponsiveStyles {
 export interface EditorComponent<T extends BlockType = BlockType> {
   id: string;
   type: T;
-  props: T extends keyof BlockPropsMap ? BlockPropsMap[T] & Record<string, unknown> : Record<string, unknown>;
+  props: [T] extends [keyof BlockPropsMap]
+    ? BlockType extends T
+      ? Record<string, unknown>
+      : Partial<BlockPropsMap[T]> & Record<string, unknown>
+    : Record<string, unknown>;
   styles: ComponentStyle;
   responsive?: ResponsiveStyles;
   animation?: BlockAnimation;
