@@ -12,7 +12,8 @@ export default function SiteTesterPanel() {
   const [subTab, setSubTab] = useState<'audit' | 'versions' | 'publish'>('audit');
   const [snapLabel, setSnapLabel] = useState('');
 
-  const report = useMemo(() => (context ? runSiteAudit(context.project) : null), [context?.project]);
+  const projectForAudit = context?.project ?? null;
+  const report = useMemo(() => (projectForAudit ? runSiteAudit(projectForAudit) : null), [projectForAudit]);
 
   if (!context || !report) return null;
   const { project, updateProject, versions, saveVersion, restoreVersion, publishSite, setActivePage, selectBlock } = context;

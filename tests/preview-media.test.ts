@@ -4,6 +4,7 @@ import { runWorkflowsForTrigger } from '@/lib/workflow-engine';
 import { starterProject } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
 import {
+  decodeImageDimensions,
   estimateDataUrlBytes,
   extractDataUrlMimeType,
   validateImageDimensions,
@@ -88,5 +89,42 @@ describe('media validation', () => {
     const sample = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
     expect(extractDataUrlMimeType(sample)).toBe('image/webp');
     expect(estimateDataUrlBytes(sample)).toBe(38);
+  });
+
+  it('decodes valid images, rejects decode errors, and always revokes temporary object URLs', async () => {
+    const revokeSpy = vi.fn();
+    vi.stubGlobal('URL', {
+      createObjectURL: () => 'blob:mock-url',
+      revokeObjectURL: revokeSpy,
+    });
+
+    class OkImage {
+      naturalWidth = 640;
+      naturalHeight = 480;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+      decode() {
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal('Image', OkImage);
+    const okRes = await decodeImageDimensions(new Blob(['img']), 'photo.png');
+    expect(okRes).toEqual({ ok: true, width: 640, height: 480 });
+    expect(revokeSpy).toHaveBeenCalledTimes(1);
+
+    class BadImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    vi.stubGlobal('Image', BadImage);
+    const badRes = await decodeImageDimensions(new Blob(['corrupt']), 'corrupt.png');
+    expect(badRes.ok).toBe(false);
+    expect(revokeSpy).toHaveBeenCalledTimes(2);
   });
 });

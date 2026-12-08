@@ -278,15 +278,15 @@ export function moveBlockResult(
     if (!targetParent) {
       return { status: 'INVALID_PARENT', blocks, reason: `Target parent "${targetParentId}" was not found.` };
     }
+    if (isDescendant(blocks, id, targetParentId)) {
+      return { status: 'CYCLE_DETECTED', blocks, reason: 'Cannot move a block into its own descendant.' };
+    }
     if (!isContainerBlock(targetParent.type)) {
       return {
         status: 'INVALID_CONTAINER',
         blocks,
         reason: `Block type "${targetParent.type}" cannot contain child blocks.`,
       };
-    }
-    if (isDescendant(blocks, id, targetParentId)) {
-      return { status: 'CYCLE_DETECTED', blocks, reason: 'Cannot move a block into its own descendant.' };
     }
     const parentDepth = getNodeDepth(blocks, targetParentId);
     if (parentDepth === null || parentDepth + 1 + movedSubtreeDepth > MAX_TREE_DEPTH) {
