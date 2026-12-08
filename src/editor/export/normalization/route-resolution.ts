@@ -307,10 +307,9 @@ export function resolveExportRoutes(
   for (const page of includedPages) {
     const isHome = page.id === homepageId;
     const normSegs = normalizeRouteSegments(page.slug, 'page');
-    const resolvedSegments =
-      opts.legacyFlatSlugAlias && (normSegs.hasUnsafeInput || config.staticRouteStrategy === 'flat')
-        ? [safeSlug(page.slug, 'page')]
-        : normSegs.segments;
+    const resolvedSegments = opts.legacyFlatSlugAlias
+      ? [safeSlug(page.slug, 'page')]
+      : normSegs.segments;
     if (normSegs.hasUnsafeInput) {
       diagnostics.push({
         code: 'ROUTE_UNSAFE_SLUG_SANITIZED',

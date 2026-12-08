@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeBlock, starterProject } from '@/lib/editor-data';
-import { storage } from '@/lib/storage/idb';
+import { resetStorageCacheForTests, storage } from '@/lib/storage/idb';
 import type { MediaAsset } from '@/lib/editor-types';
 import { blockRegistry } from '@/editor/registry';
 import { FULL_SITE_TEMPLATES } from '@/features/templates/template-catalog';
@@ -30,6 +30,8 @@ const VALID_WOFF2_BYTES = new Uint8Array([
 ]);
 
 afterEach(() => {
+  resetStorageCacheForTests();
+  vi.unstubAllGlobals();
   if (typeof window !== 'undefined' && window.localStorage) {
     window.localStorage.clear();
   }
@@ -76,6 +78,10 @@ describe('Phase 06 management compatibility fixes', () => {
 
   it('aborts oversized streaming decompression before memory exhaustion on bomb archives', async () => {
     const zip = new JSZip();
+    zip.file(
+      'manifest.json',
+      JSON.stringify({ formatVersion: 1, mode: 'backup', appVersion: '0.1.0' })
+    );
     // Repeating compressible payload exceeding 26MB text limit while tiny compressed size
     const hugeChunk = 'A'.repeat(27 * 1024 * 1024);
     zip.file('project.json', JSON.stringify({ hugeChunk }));
@@ -86,6 +92,15 @@ describe('Phase 06 management compatibility fixes', () => {
   });
 
   it('clears activeSiteId from localStorage when permanently deleting active site', async () => {
+    const lsMap = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => lsMap.get(k) ?? null,
+        setItem: (k: string, v: string) => lsMap.set(k, v),
+        removeItem: (k: string) => lsMap.delete(k),
+        clear: () => lsMap.clear(),
+      },
+    });
     const site = starterProject('Active Delete Check', 'site-del-check');
     await storage.saveSite(site);
     storage.setActiveSiteId('site-del-check');
@@ -336,7 +351,8 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
 
     const rootHtml = staticRes.files.get('index.html')?.textContent || '';
     expect(rootHtml).toContain('href="services/design/index.html"');
-    expect(rootHtml).toContain('<picture>');
+    expect(rootHtml).toContain('srcset="');
+    expect(rootHtml).toContain('sizes="(max-width: 640px) 100vw, 1120px"');
     expect(rootHtml).toContain('480w');
 
     // Deduplicated binary image asset + font packaged inside ZIP
@@ -398,8 +414,9 @@ describe('Phase 07 Export Architecture & Adapter Coverage', () => {
     expect(closureRes.ok).toBe(true);
     // Dependency closure automatically brought in Shop page
     expect(closureRes.files.has('src/app/shop/page.tsx')).toBe(true);
+    expect(closureRes.preflight.summary.missingAssetCount).toBe(1);
     expect(
-      closureRes.preflight.diagnostics.some((d) => d.code === 'EXPORT_MISSING_ASSET')
+      closureRes.preflight.diagnostics.some((d) => d.code === 'ASSET_MISSING_LOCAL')
     ).toBe(true);
 
     // Ensure private payment keys & workflow secrets never leak into exported source

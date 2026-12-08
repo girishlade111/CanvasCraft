@@ -695,10 +695,19 @@ function processPages(
     }
     seen.add(id);
 
+    const rawSlugInput = typeof raw.slug === 'string' ? raw.slug : raw.name || 'page';
+    const normalizedPageSlug = rawSlugInput.includes('/')
+      ? rawSlugInput
+          .split('/')
+          .filter((seg: string) => seg && seg !== '.' && seg !== '..')
+          .map((seg: string) => slugify(seg))
+          .filter(Boolean)
+          .join('/') || 'page'
+      : slugify(rawSlugInput);
     const page: SitePage = {
       id,
       name: typeof raw.name === 'string' ? raw.name : 'Page',
-      slug: slugify(typeof raw.slug === 'string' ? raw.slug : raw.name || 'page'),
+      slug: normalizedPageSlug,
       title: typeof raw.title === 'string' ? raw.title : typeof raw.name === 'string' ? raw.name : 'Page',
       description: typeof raw.description === 'string' ? raw.description : '',
       blocks: processBlocks(raw.blocks, repairs, new Set(), 0, allowDestructive, idRemaps),

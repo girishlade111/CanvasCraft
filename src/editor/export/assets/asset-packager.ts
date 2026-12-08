@@ -347,9 +347,10 @@ export async function packageExportAssets(
     const rawUri = `cc-asset://${assetId}`;
     if (!asset) {
       missingAssetIds.push(assetId);
+      referenceToOutputPath.set(rawUri, '');
       diagnostics.push({
         code: 'ASSET_MISSING_LOCAL',
-        severity: 'error',
+        severity: 'warning',
         message: `Local asset "${rawUri}" is referenced by the site but missing from Media Library storage.`,
         affectedAssetId: assetId,
         recommendedAction: 'Re-upload or replace the missing asset in Media Library before exporting.',
@@ -360,9 +361,10 @@ export async function packageExportAssets(
     const loaded = await loadAssetBytes(asset.blobRef, asset.dataUrl, asset.mimeType || 'application/octet-stream');
     if (!loaded.ok || !loaded.bytes) {
       missingAssetIds.push(assetId);
+      referenceToOutputPath.set(rawUri, '');
       diagnostics.push({
         code: 'ASSET_BINARY_UNREADABLE',
-        severity: 'error',
+        severity: 'warning',
         message: `Local asset "${asset.name}" (${rawUri}) could not be read: ${loaded.reason || 'missing binary data'}.`,
         affectedAssetId: assetId,
         recommendedAction: 'Re-upload the asset in Media Library.',
@@ -541,10 +543,13 @@ export function rewriteDocumentAssets(
           return `${url} ${v.width}w`;
         })
         .join(', ');
+      const narrowBp = doc.breakpoints
+        .filter((b) => b.enabled !== false)
+        .sort((a, b) => a.maxWidth - b.maxWidth)[0];
       nextProps = {
         ...nextProps,
         _packagedSrcset: srcsetStr,
-        _packagedSizes: '(max-width: 720px) 100vw, 1120px',
+        _packagedSizes: narrowBp ? `(max-width: ${narrowBp.maxWidth}px) 100vw, 1120px` : '100vw',
       };
     }
 
