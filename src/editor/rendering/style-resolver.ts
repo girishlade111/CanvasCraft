@@ -130,15 +130,20 @@ export function resolveResponsiveVisibility(
 
   for (const bpId of effectiveChain) {
     const rawExplicit = block.responsiveVisibility?.[bpId];
-    const legacyHidden =
-      (bpId === 'tablet' && Boolean(block.hiddenOnTablet)) ||
-      (bpId === 'mobile' && Boolean(block.hiddenOnMobile));
+    const legacyFlag =
+      bpId === 'tablet'
+        ? block.hiddenOnTablet
+        : bpId === 'mobile'
+          ? block.hiddenOnMobile
+          : undefined;
     const resolvedExplicit: 'inherit' | 'visible' | 'hidden' =
       rawExplicit === 'visible' || rawExplicit === 'hidden'
         ? rawExplicit
-        : legacyHidden
+        : legacyFlag === true
           ? 'hidden'
-          : 'inherit';
+          : legacyFlag === false
+            ? 'visible'
+            : 'inherit';
 
     if (bpId === breakpointId) {
       targetExplicit = resolvedExplicit;

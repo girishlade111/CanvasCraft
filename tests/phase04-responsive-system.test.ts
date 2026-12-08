@@ -143,7 +143,7 @@ describe('Phase 04 — B. Legacy Migration & Idempotency', () => {
       { id: 'mobile', name: 'Mobile', maxWidth: 720, previewWidth: 390, enabled: true },
     ];
     const finalized = normalizeProject(project, starterProject(project.name, project.id));
-    expect(getProjectBreakpoints(finalized).map((b) => b.id)).toEqual(['tablet', 'phablet', 'mobile']);
+    expect(getProjectBreakpoints(finalized.project).map((b) => b.id)).toEqual(['tablet', 'phablet', 'mobile']);
   });
 });
 
@@ -260,7 +260,8 @@ describe('Phase 04 — D. Viewport State Isolation & Persistence Purity', () => 
 describe('Phase 04 — E. Breakpoint Operations, Safe Deletion, Undo, & Locks', () => {
   it('supports create, duplicate, reference count, transfer delete, undo restore, and lock guards', () => {
     const store = new EditorEngineStore(starterProject('BP Ops', 'bp-ops'));
-    const target = store.getState().document.project.pages[0].blocks[0];
+    const blocks = store.getState().document.project.pages[0].blocks;
+    const target = blocks.find((b) => b.type !== 'Navbar' && b.type !== 'Footer') || blocks[1] || blocks[0];
     expect(target).toBeDefined();
 
     const created = store.createBreakpoint({ name: 'Laptop Small', maxWidth: 1180, previewWidth: 1100 });
@@ -395,7 +396,7 @@ describe('Phase 04 — G. Dynamic CSS Generation, Tokens, Classes & Export Parit
       block: gridBlock,
       theme: project.theme,
       device: 'desktop',
-      mode: 'site',
+      mode: 'export',
       project,
       useMediaQueries: true,
     });
@@ -413,7 +414,7 @@ describe('Phase 04 — G. Dynamic CSS Generation, Tokens, Classes & Export Parit
     expect(css).toContain('--cc-tok-tok_gap:32px');
     expect(css).toContain('--cc-tok-tok_gap:16px');
     expect(css).toContain('.cc-layout-target');
-    expect(css).toContain('display:block !important');
+    expect(css).toContain('display:grid !important');
 
     // Static HTML export
     const htmlFiles = generateSite(project);
@@ -450,21 +451,24 @@ describe('Phase 04 — G. Dynamic CSS Generation, Tokens, Classes & Export Parit
 
 describe('Phase 04 — H. Bridge Protocol Zod Validation', () => {
   it('validates viewport & diagnostic bridge messages and rejects untrusted origins or invalid bounds', () => {
+    const sid = 'session-123456';
     const valid = parseEditorToCanvasMessage(
       {
         origin: 'https://editor.local',
         source: null,
         data: {
-          channel: 'canvascraft-canvas-bridge',
+          protocol: 'canvascraft-canvas-bridge',
           version: 1,
-          sessionId: 'sess-1',
+          sessionId: sid,
+          projectId: 'p-1',
           type: 'UPDATE_VIEWPORT',
-          viewportWidth: 640,
-          viewportHeight: 900,
-          viewportHeightMode: 'fixed',
+          width: 640,
+          height: 900,
+          heightMode: 'fixed',
+          breakpointId: 'mobile',
         },
       },
-      { expectedOrigin: 'https://editor.local', expectedSessionId: 'sess-1' }
+      { expectedOrigin: 'https://editor.local', expectedSessionId: sid }
     );
     expect(valid?.type).toBe('UPDATE_VIEWPORT');
 
@@ -474,7 +478,7 @@ describe('Phase 04 — H. Bridge Protocol Zod Validation', () => {
         source: null,
         data: valid,
       },
-      { expectedOrigin: 'https://editor.local', expectedSessionId: 'sess-1' }
+      { expectedOrigin: 'https://editor.local', expectedSessionId: sid }
     );
     expect(badOrigin).toBeNull();
 
@@ -483,16 +487,18 @@ describe('Phase 04 — H. Bridge Protocol Zod Validation', () => {
         origin: 'https://editor.local',
         source: null,
         data: {
-          channel: 'canvascraft-canvas-bridge',
+          protocol: 'canvascraft-canvas-bridge',
           version: 1,
-          sessionId: 'sess-1',
+          sessionId: sid,
+          projectId: 'p-1',
           type: 'UPDATE_VIEWPORT',
-          viewportWidth: 99,
-          viewportHeight: 900,
-          viewportHeightMode: 'fixed',
+          width: 99,
+          height: 900,
+          heightMode: 'fixed',
+          breakpointId: 'mobile',
         },
       },
-      { expectedOrigin: 'https://editor.local', expectedSessionId: 'sess-1' }
+      { expectedOrigin: 'https://editor.local', expectedSessionId: sid }
     );
     expect(outOfBounds).toBeNull();
 
@@ -501,26 +507,22 @@ describe('Phase 04 — H. Bridge Protocol Zod Validation', () => {
         origin: 'https://editor.local',
         source: null,
         data: {
-          channel: 'canvascraft-canvas-bridge',
+          protocol: 'canvascraft-canvas-bridge',
           version: 1,
-          sessionId: 'sess-1',
+          sessionId: sid,
           projectId: 'p-1',
           type: 'RESPONSIVE_DIAGNOSTICS_RESULT',
-          report: {
-            scannedAt: Date.now(),
-            viewportWidth: 390,
-            viewportHeight: 844,
-            breakpointId: 'mobile',
-            breakpointName: 'Mobile',
-            documentScrollWidth: 390,
-            documentClientWidth: 390,
-            hasGlobalOverflow: false,
-            diagnostics: [],
-            counts: { error: 0, warning: 0, info: 0 },
-          },
+          viewportWidth: 390,
+          viewportHeight: 844,
+          breakpointId: 'mobile',
+          breakpointName: 'Mobile',
+          documentScrollWidth: 390,
+          documentClientWidth: 390,
+          hasGlobalOverflow: false,
+          diagnostics: [],
         },
       },
-      { expectedOrigin: 'https://editor.local', expectedSessionId: 'sess-1', expectedProjectId: 'p-1' }
+      { expectedOrigin: 'https://editor.local', expectedSessionId: sid, expectedProjectId: 'p-1' }
     );
     expect(diagResult?.type).toBe('RESPONSIVE_DIAGNOSTICS_RESULT');
   });

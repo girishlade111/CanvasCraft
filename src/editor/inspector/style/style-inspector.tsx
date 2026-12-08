@@ -651,18 +651,15 @@ export function StyleInspector() {
 
   const canPasteStyles = hasClipboardStyles();
   const clipboardMeta = getClipboardStylesMeta();
-  const breakpointOverrideCount = useMemo(() => {
-    if (editingClass) {
-      return isBaseBreakpointId(activeBreakpointId)
-        ? 0
-        : Object.keys(editingClass.responsive?.[activeBreakpointId] || {}).length;
-    }
-    const raw =
-      activeBreakpointId === BASE_BREAKPOINT_ID
-        ? block.styles
-        : block.responsive?.[activeBreakpointId];
-    return Object.keys((raw as Record<string, unknown>) || {}).length;
-  }, [activeBreakpointId, block.responsive, block.styles, editingClass]);
+  const breakpointOverrideCount = editingClass
+    ? isBaseBreakpointId(activeBreakpointId)
+      ? 0
+      : Object.keys(editingClass.responsive?.[activeBreakpointId] || {}).length
+    : Object.keys(
+        ((activeBreakpointId === BASE_BREAKPOINT_ID
+          ? block.styles
+          : block.responsive?.[activeBreakpointId]) as Record<string, unknown>) || {}
+      ).length;
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">

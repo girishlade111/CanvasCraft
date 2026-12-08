@@ -84,9 +84,13 @@ function migrateBlockResponsiveData(
   }
   if (block.hiddenOnTablet && !nextVis.tablet) {
     nextVis.tablet = 'hidden';
+  } else if (block.hiddenOnDesktop && block.hiddenOnTablet === false && !nextVis.tablet) {
+    nextVis.tablet = 'visible';
   }
   if (block.hiddenOnMobile && !nextVis.mobile) {
     nextVis.mobile = 'hidden';
+  } else if ((block.hiddenOnDesktop || block.hiddenOnTablet) && block.hiddenOnMobile === false && !nextVis.mobile) {
+    nextVis.mobile = 'visible';
   }
 
   // Keep valid breakpoint responsive entries without silently dropping legacy tablet/mobile
