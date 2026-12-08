@@ -7,6 +7,7 @@ import type {
   SiteTheme,
 } from './editor-types';
 import { blockRegistry } from '@/editor/registry';
+import { cloneDefaultBreakpoints } from '@/editor/responsive/breakpoints/breakpoint-engine';
 
 export const uid = (prefix = 'b') =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -199,6 +200,7 @@ export const starterProject = (name = 'North & Co.', id = uid('site')): SiteProj
     subdomain: slugify(name),
     activePageId: 'page-home',
     theme: { ...defaultTheme },
+    breakpoints: cloneDefaultBreakpoints(),
     globals: {
       syncHeader: true,
       syncFooter: true,

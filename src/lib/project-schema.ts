@@ -3,6 +3,8 @@ import type { BlockType, EditorComponent, SitePage, SiteProject } from '@/lib/ed
 import { MAX_TREE_DEPTH } from '@/lib/block-tree';
 import { migrateProjectStrict, uid, slugify } from '@/lib/editor-data';
 import { blockRegistry } from '@/editor/registry';
+import { getProjectBreakpoints } from '@/editor/responsive/breakpoints/breakpoint-engine';
+import { migrateResponsiveProjectData } from '@/editor/responsive/migration/responsive-migration';
 
 /**
  * Boundary validation, non-destructive normalization, and explicit recovery
@@ -48,6 +50,7 @@ const StateStylesSchema = z
     disabled: StyleRecord.optional(),
     tablet: z.record(z.string(), StyleRecord).optional(),
     mobile: z.record(z.string(), StyleRecord).optional(),
+    responsive: z.record(z.string(), z.record(z.string(), StyleRecord)).optional(),
   })
   .passthrough();
 
@@ -59,6 +62,18 @@ const DesignTokenSchema = z
     value: z.string().max(1000),
     cssVar: z.string().max(120),
     description: z.string().max(500).optional(),
+    responsiveValues: z.record(z.string(), z.string().max(1000)).optional(),
+  })
+  .passthrough();
+
+const ResponsiveBreakpointSchema = z
+  .object({
+    id: z.string().min(2).max(40).regex(/^[a-z0-9][a-z0-9_-]{1,39}$/),
+    name: z.string().min(1).max(60),
+    maxWidth: z.number().finite().min(240).max(3840),
+    previewWidth: z.number().finite().min(240).max(3840),
+    previewHeight: z.number().finite().min(240).max(2400).optional(),
+    enabled: z.boolean().optional(),
   })
   .passthrough();
 
@@ -67,13 +82,7 @@ const StyleClassSchema = z
     id: IdSchema,
     name: z.string().min(1).max(120),
     styles: StyleRecord,
-    responsive: z
-      .object({
-        tablet: StyleRecord.optional(),
-        mobile: StyleRecord.optional(),
-      })
-      .passthrough()
-      .optional(),
+    responsive: z.record(z.string(), StyleRecord).optional(),
     states: z.record(z.string(), StyleRecord).optional(),
     responsiveStates: z.record(z.string(), z.record(z.string(), StyleRecord)).optional(),
     description: z.string().max(500).optional(),
@@ -107,17 +116,35 @@ export const EditorComponentSchema: z.ZodType<EditorComponent> = z.lazy(() =>
       type: z.string().refine((value) => BLOCK_TYPE_SET.has(value), 'unknown block type'),
       props: z.record(z.string(), z.any()).catch({}),
       styles: StyleRecord,
-      responsive: z
-        .object({
-          tablet: StyleRecord.optional(),
-          mobile: StyleRecord.optional(),
-        })
-        .passthrough()
-        .catch({}),
+      responsive: z.record(z.string(), StyleRecord).catch({}),
       classNames: z.array(z.string().max(200)).max(50).optional(),
       stateStyles: StateStylesSchema.optional(),
       animation: AnimationSchema.optional(),
       cssAnimation: CssAnimationSpecSchema.optional(),
+      responsiveVisibility: z
+        .record(z.string(), z.enum(['inherit', 'visible', 'hidden']))
+        .optional(),
+      responsiveMedia: z
+        .record(
+          z.string(),
+          z.object({
+            src: z.string().max(2_000_000).optional(),
+            srcset: z.string().max(5000).optional(),
+            sizes: z.string().max(500).optional(),
+          })
+        )
+        .optional(),
+      responsiveAnimation: z
+        .record(
+          z.string(),
+          z.object({
+            enabled: z.boolean().optional(),
+            durationMs: z.number().finite().min(0).max(60_000).optional(),
+            delayMs: z.number().finite().min(0).max(60_000).optional(),
+            preset: z.string().max(60).optional(),
+          })
+        )
+        .optional(),
       children: z.array(EditorComponentSchema).optional(),
       hiddenOnDesktop: z.boolean().optional(),
       hiddenOnTablet: z.boolean().optional(),
@@ -185,6 +212,7 @@ export const SiteProjectSchema = z
     pages: z.array(SitePageSchema).min(1),
     activePageId: z.string().min(1),
     theme: SiteThemeSchema,
+    breakpoints: z.array(ResponsiveBreakpointSchema).max(16).optional(),
     styleClasses: z.array(StyleClassSchema).max(500).optional(),
     designTokens: z.array(DesignTokenSchema).max(500).optional(),
   })
@@ -625,6 +653,7 @@ function finalizeProject(
     pages,
     activePageId: activePageExists ? requestedActive : pages[0].id,
     theme: { ...fallback.theme, ...(themeParsed.success ? themeParsed.data : {}) },
+    breakpoints: getProjectBreakpoints(migrated as SiteProject),
     styleClasses: Array.isArray(migrated.styleClasses)
       ? migrated.styleClasses.filter((c: unknown) => Boolean(c && typeof c === 'object'))
       : fallback.styleClasses,
@@ -665,7 +694,9 @@ function finalizeProject(
 
   remapTranslationKeys(merged, idRemaps);
 
-  return { project: merged, originalRaw, repairs, issues, fatal: false, requiresRepair: false };
+  const responsiveMigrated = migrateResponsiveProjectData(merged);
+
+  return { project: responsiveMigrated, originalRaw, repairs, issues, fatal: false, requiresRepair: false };
 }
 
 /**
