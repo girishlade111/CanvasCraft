@@ -25,7 +25,7 @@ export default function LandingPage() {
     <main>
       <section className="relative">
         <div className="mx-auto max-w-[1600px] px-[var(--page-x)]">
-          <div className="md:ml-[27%]">
+          <div className="md:ml-[12%] lg:ml-[27%]">
             <Link href="/" aria-label="CanvasCraft home" className="rise inline-flex pt-14 text-brand">
               <Icons.logo className="h-7 w-7" />
             </Link>
@@ -46,7 +46,7 @@ export default function LandingPage() {
               </div>
             </div>
           </div>
-          <div className="rise mt-16 overflow-hidden pb-2 md:ml-[27%]" style={{ '--rise-delay': '320ms' } as React.CSSProperties}>
+          <div className="rise mt-16 overflow-hidden pb-2 md:ml-[12%] lg:ml-[27%]" style={{ '--rise-delay': '320ms' } as React.CSSProperties}>
             <HeroDemo />
           </div>
         </div>
@@ -80,7 +80,7 @@ export default function LandingPage() {
 
       <section id="how" className="mx-auto max-w-[1600px] px-[var(--page-x)] py-[120px]">
         <Reveal><SectionHeading>Three steps, one site.</SectionHeading></Reveal>
-        <div className="mt-14 space-y-[88px] md:ml-[27%] md:max-w-[560px]">
+        <div className="mt-14 space-y-[88px] md:ml-[10%] md:max-w-[560px] lg:ml-[27%]">
           <Reveal>
             <p className="text-[20px] font-medium text-ink">First, describe the page.</p>
             <div className="mt-4"><PromptCall>A calm portfolio for a ceramic studio</PromptCall></div>
@@ -94,7 +94,7 @@ export default function LandingPage() {
           <Reveal>
             <p className="text-[20px] font-medium text-ink">Finally, take the code with you.</p>
             <div className="mt-4"><PromptCall>Export as HTML and CSS</PromptCall></div>
-            <div className="mt-4 w-full md:ml-14 md:w-[560px] md:max-w-none lg:w-[760px]"><ExportResponse /></div>
+            <div className="mt-4 w-full md:ml-8 md:w-[420px] md:max-w-none lg:ml-14 lg:w-[760px]"><ExportResponse /></div>
           </Reveal>
         </div>
       </section>
