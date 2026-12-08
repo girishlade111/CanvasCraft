@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Monitor, Smartphone, Tablet, X } from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
-import { useContext } from 'react';
 import BlockRenderer from './block-renderer';
 import { findPage } from '@/lib/editor-data';
 import type { PreviewDevice } from '@/lib/editor-types';
