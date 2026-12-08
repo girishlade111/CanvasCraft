@@ -81,7 +81,21 @@ export interface EditorComponent<T extends BlockType = BlockType> {
   hiddenOnDesktop?: boolean;
   hiddenOnTablet?: boolean;
   hiddenOnMobile?: boolean;
+  locked?: boolean;
   lockedBy?: string;
+}
+
+export type CanvasTool = 'select' | 'hand';
+
+export interface CanvasViewportState {
+  zoom: number;
+  panX: number;
+  panY: number;
+  activeTool: CanvasTool;
+  showGrid: boolean;
+  showGuides: boolean;
+  showDimensions: boolean;
+  snappingEnabled: boolean;
 }
 
 export type TypedEditorComponent<T extends BlockType = BlockType> = {

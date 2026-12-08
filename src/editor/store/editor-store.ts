@@ -1,5 +1,7 @@
 import type {
   BlockType,
+  CanvasTool,
+  CanvasViewportState,
   ComponentStyle,
   EditorComponent,
   InspectorTab,
@@ -26,6 +28,20 @@ import {
 } from '@/lib/block-tree';
 import { validateBlockProps } from '@/editor/schemas/block-prop-schemas';
 import { normalizeProject, repairProject, type NormalizeResult } from '@/lib/project-schema';
+import {
+  clampPan,
+  clampZoom,
+  createDefaultViewportState,
+  loadCanvasPreferences,
+  saveCanvasPreferences,
+} from '@/editor/canvas/viewport/viewport-state';
+import {
+  isBlockOrAncestorLocked,
+  normalizeSelectionIds,
+  pruneSelectedDescendants,
+  selectRangeIds,
+  toggleSelectionId,
+} from '@/editor/canvas/selection/selection-engine';
 
 export const MAX_HISTORY_ENTRIES = 50;
 
@@ -37,6 +53,7 @@ export interface DocumentState {
 
 export interface EditorUiState {
   selectedId: string | null;
+  selectedIds: string[];
   hoveredId: string | null;
   device: PreviewDevice;
   preview: boolean;
@@ -45,6 +62,7 @@ export interface EditorUiState {
   activeLang: string;
   isAiGeneratorOpen: boolean;
   isMediaOpen: boolean;
+  viewport: CanvasViewportState;
 }
 
 export interface OperationalState {
@@ -191,6 +209,7 @@ export class EditorEngineStore {
       },
       ui: {
         selectedId: null,
+        selectedIds: [],
         hoveredId: null,
         device: 'desktop',
         preview: false,
@@ -199,6 +218,7 @@ export class EditorEngineStore {
         activeLang: project.languages?.defaultLang || 'en',
         isAiGeneratorOpen: false,
         isMediaOpen: false,
+        viewport: createDefaultViewportState(loadCanvasPreferences()),
       },
       operational: {
         saveState: 'saved',
@@ -278,6 +298,26 @@ export class EditorEngineStore {
     }));
   }
 
+  cancelTransaction(): boolean {
+    const baseline = this.activeTransactionBaseline;
+    this.activeTransactionBaseline = null;
+    if (!baseline || baseline === this.state.document.project) return false;
+    const nextIndex = buildBlockIndex(getActivePageBlocks(baseline, this.state.ui.activeVariant));
+    this.setState((prev) => {
+      const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
+      const nextSelectedId =
+        prev.ui.selectedId && nextIndex.has(prev.ui.selectedId)
+          ? prev.ui.selectedId
+          : (nextSelectedIds[nextSelectedIds.length - 1] ?? null);
+      return {
+        ...prev,
+        document: { project: baseline, blockIndex: nextIndex },
+        ui: { ...prev.ui, selectedId: nextSelectedId, selectedIds: nextSelectedIds },
+      };
+    });
+    return true;
+  }
+
   // -------------------------------------------------------------------------
   // Persistent Document Mutation Boundary
   // -------------------------------------------------------------------------
@@ -313,10 +353,17 @@ export class EditorEngineStore {
     const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
 
     this.setState((prev) => {
+      const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
       const nextSelectedId =
-        prev.ui.selectedId && nextIndex.has(prev.ui.selectedId) ? prev.ui.selectedId : null;
+        prev.ui.selectedId && nextIndex.has(prev.ui.selectedId)
+          ? prev.ui.selectedId
+          : (nextSelectedIds[nextSelectedIds.length - 1] ?? null);
       const nextHoveredId =
         prev.ui.hoveredId && nextIndex.has(prev.ui.hoveredId) ? prev.ui.hoveredId : null;
+      const selectionSame =
+        nextSelectedId === prev.ui.selectedId &&
+        nextSelectedIds.length === prev.ui.selectedIds.length &&
+        nextHoveredId === prev.ui.hoveredId;
 
       return {
         ...prev,
@@ -324,10 +371,9 @@ export class EditorEngineStore {
           project: stamped,
           blockIndex: nextIndex,
         },
-        ui:
-          nextSelectedId === prev.ui.selectedId && nextHoveredId === prev.ui.hoveredId
-            ? prev.ui
-            : { ...prev.ui, selectedId: nextSelectedId, hoveredId: nextHoveredId },
+        ui: selectionSame
+          ? prev.ui
+          : { ...prev.ui, selectedId: nextSelectedId, selectedIds: nextSelectedIds, hoveredId: nextHoveredId },
         history: this.activeTransactionBaseline
           ? prev.history
           : {
@@ -339,6 +385,21 @@ export class EditorEngineStore {
 
     this.hooks.onDocumentCommitted?.(stamped);
     return { ok: true };
+  }
+
+  private isTargetLocked(id: string): boolean {
+    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    return isBlockOrAncestorLocked(activeBlocks, id);
+  }
+
+  private notifyLocked(actionLabel: string): MutationFeedback {
+    const reason = `Block is locked and cannot be ${actionLabel}. Unlock it first.`;
+    this.hooks.onNotify?.({
+      variant: 'destructive',
+      title: 'Element is locked',
+      description: reason,
+    });
+    return { ok: false, reason };
   }
 
   // -------------------------------------------------------------------------
@@ -353,8 +414,26 @@ export class EditorEngineStore {
       });
       return { ok: false, reason: 'Current role cannot add blocks.' };
     }
+    if (parentId && this.isTargetLocked(parentId)) {
+      return this.notifyLocked('modified');
+    }
 
     const block = makeBlock(type);
+    return this.insertBlockTree(block, index, parentId);
+  };
+
+  insertBlockTree = (
+    block: EditorComponent,
+    index?: number,
+    parentId?: string
+  ): MutationFeedback & { blockId?: string } => {
+    if (!this.canEditStructure) {
+      return { ok: false, reason: 'Current role cannot add blocks.' };
+    }
+    if (parentId && this.isTargetLocked(parentId)) {
+      return this.notifyLocked('modified');
+    }
+
     let rejectionReason: string | undefined;
 
     const res = this.commitDocument(
@@ -384,7 +463,7 @@ export class EditorEngineStore {
 
     this.setState((prev) => ({
       ...prev,
-      ui: { ...prev.ui, selectedId: block.id, inspectorTab: 'block' },
+      ui: { ...prev.ui, selectedId: block.id, selectedIds: [block.id], inspectorTab: 'block' },
     }));
     return { ok: true, blockId: block.id };
   };
@@ -392,6 +471,13 @@ export class EditorEngineStore {
   updateBlock = (id: string, patch: Partial<EditorComponent>): MutationFeedback => {
     let validationError: string | undefined;
     const existing = this.state.document.blockIndex.get(id);
+    const isUnlockOnly =
+      patch.locked === false &&
+      Object.keys(patch).every((k) => k === 'locked');
+
+    if (existing && !isUnlockOnly && this.isTargetLocked(id)) {
+      return this.notifyLocked('edited');
+    }
 
     if (patch.props !== undefined && existing) {
       const mergedProps = { ...existing.props, ...patch.props };
@@ -437,19 +523,23 @@ export class EditorEngineStore {
 
   removeBlock = (id: string): MutationFeedback => {
     if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot delete blocks.' };
+    if (this.isTargetLocked(id)) return this.notifyLocked('deleted');
     const res = this.commitDocument((current) =>
       mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => removeBlockFromTree(blocks, id))
     );
     if (res.ok) {
-      this.setState((prev) =>
-        prev.ui.selectedId === id ? { ...prev, ui: { ...prev.ui, selectedId: null } } : prev
-      );
+      this.setState((prev) => {
+        const nextIds = prev.ui.selectedIds.filter((s) => s !== id && prev.document.blockIndex.has(s));
+        const nextPrimary = prev.ui.selectedId === id ? (nextIds[nextIds.length - 1] ?? null) : prev.ui.selectedId;
+        return { ...prev, ui: { ...prev.ui, selectedId: nextPrimary, selectedIds: nextIds } };
+      });
     }
     return res;
   };
 
   duplicateBlock = (id: string): MutationFeedback & { copyId?: string | null } => {
     if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot duplicate blocks.' };
+    if (this.isTargetLocked(id)) return { ...this.notifyLocked('duplicated'), copyId: null };
     let createdId: string | null = null;
     const res = this.commitDocument((current) =>
       mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
@@ -459,13 +549,18 @@ export class EditorEngineStore {
       })
     );
     if (res.ok && createdId) {
-      this.setState((prev) => ({ ...prev, ui: { ...prev.ui, selectedId: createdId } }));
+      this.setState((prev) => ({
+        ...prev,
+        ui: { ...prev.ui, selectedId: createdId, selectedIds: createdId ? [createdId] : [] },
+      }));
     }
     return { ...res, copyId: createdId };
   };
 
   moveBlock = (id: string, toIndex: number, targetParentId?: string): MutationFeedback => {
     if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot move blocks.' };
+    if (this.isTargetLocked(id)) return this.notifyLocked('moved');
+    if (targetParentId && this.isTargetLocked(targetParentId)) return this.notifyLocked('modified');
     let rejectionReason: string | undefined;
     const res = this.commitDocument(
       (current) =>
@@ -488,6 +583,118 @@ export class EditorEngineStore {
       return { ok: false, reason: rejectionReason };
     }
     return res;
+  };
+
+  // -------------------------------------------------------------------------
+  // Atomic Batch Multi-Selection Actions
+  // -------------------------------------------------------------------------
+  removeBlocks = (ids: string[]): MutationFeedback => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot delete blocks.' };
+    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const roots = pruneSelectedDescendants(
+      ids.filter((id) => this.state.document.blockIndex.has(id)),
+      activeBlocks
+    );
+    if (roots.length === 0) return { ok: false, reason: 'No valid blocks selected.' };
+    const unlocked = roots.filter((id) => !isBlockOrAncestorLocked(activeBlocks, id));
+    if (unlocked.length === 0) return this.notifyLocked('deleted');
+
+    const res = this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        let next = blocks;
+        for (const id of unlocked) {
+          next = removeBlockFromTree(next, id);
+        }
+        return next;
+      })
+    );
+    if (res.ok && unlocked.length < roots.length) {
+      this.hooks.onNotify?.({
+        title: 'Locked blocks preserved',
+        description: `${roots.length - unlocked.length} locked block(s) were skipped.`,
+      });
+    }
+    return res;
+  };
+
+  duplicateBlocks = (ids: string[]): MutationFeedback & { copyIds: string[] } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot duplicate blocks.', copyIds: [] };
+    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const roots = pruneSelectedDescendants(
+      ids.filter((id) => this.state.document.blockIndex.has(id)),
+      activeBlocks
+    );
+    if (roots.length === 0) return { ok: false, reason: 'No valid blocks selected.', copyIds: [] };
+    const unlocked = roots.filter((id) => !isBlockOrAncestorLocked(activeBlocks, id));
+    if (unlocked.length === 0) return { ...this.notifyLocked('duplicated'), copyIds: [] };
+
+    const copyIds: string[] = [];
+    const res = this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        let next = blocks;
+        for (const id of unlocked) {
+          const result = duplicateBlockInTree(next, id);
+          next = result.next;
+          if (result.copyId) copyIds.push(result.copyId);
+        }
+        return next;
+      })
+    );
+    if (res.ok && copyIds.length > 0) {
+      this.setState((prev) => ({
+        ...prev,
+        ui: {
+          ...prev.ui,
+          selectedIds: copyIds,
+          selectedId: copyIds[copyIds.length - 1] ?? null,
+        },
+      }));
+    }
+    return { ...res, copyIds };
+  };
+
+  setBlocksLocked = (ids: string[], locked: boolean): MutationFeedback => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role cannot lock or unlock blocks.' };
+    const validIds = Array.from(new Set(ids)).filter((id) => this.state.document.blockIndex.has(id));
+    if (validIds.length === 0) return { ok: false, reason: 'No valid blocks selected.' };
+
+    return this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        let next = blocks;
+        for (const id of validIds) {
+          next = updateBlockInTree(next, id, { locked });
+        }
+        return next;
+      })
+    );
+  };
+
+  setBlocksHiddenOnDevice = (ids: string[], device: PreviewDevice, hidden: boolean): MutationFeedback => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role cannot edit block visibility.' };
+    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const validIds = Array.from(new Set(ids)).filter(
+      (id) => this.state.document.blockIndex.has(id) && !isBlockOrAncestorLocked(activeBlocks, id)
+    );
+    if (validIds.length === 0) {
+      const anyValid = ids.some((id) => this.state.document.blockIndex.has(id));
+      return anyValid ? this.notifyLocked('edited') : { ok: false, reason: 'No valid blocks selected.' };
+    }
+    const patch: Partial<EditorComponent> =
+      device === 'mobile'
+        ? { hiddenOnMobile: hidden }
+        : device === 'tablet'
+          ? { hiddenOnTablet: hidden }
+          : { hiddenOnDesktop: hidden };
+
+    return this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        let next = blocks;
+        for (const id of validIds) {
+          next = updateBlockInTree(next, id, patch);
+        }
+        return next;
+      })
+    );
   };
 
   // -------------------------------------------------------------------------

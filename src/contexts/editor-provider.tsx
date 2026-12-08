@@ -34,7 +34,7 @@ export function EditorProvider({
 
   const storeRef = useRef<EditorEngineStore | null>(null);
   if (!storeRef.current) {
-    storeRef.current = new EditorEngineStore();
+    storeRef.current = new EditorEngineStore(starterProject('North & Co.', 'site-initial'));
   }
   const store = storeRef.current;
 

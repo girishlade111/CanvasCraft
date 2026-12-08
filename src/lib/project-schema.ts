@@ -58,6 +58,7 @@ export const EditorComponentSchema: z.ZodType<EditorComponent> = z.lazy(() =>
       hiddenOnDesktop: z.boolean().optional(),
       hiddenOnTablet: z.boolean().optional(),
       hiddenOnMobile: z.boolean().optional(),
+      locked: z.boolean().optional(),
       lockedBy: z.string().max(200).optional(),
     })
     .passthrough()
@@ -434,6 +435,7 @@ function processBlocks(
     if (typeof raw.hiddenOnDesktop === 'boolean') block.hiddenOnDesktop = raw.hiddenOnDesktop;
     if (typeof raw.hiddenOnTablet === 'boolean') block.hiddenOnTablet = raw.hiddenOnTablet;
     if (typeof raw.hiddenOnMobile === 'boolean') block.hiddenOnMobile = raw.hiddenOnMobile;
+    if (typeof raw.locked === 'boolean') block.locked = raw.locked;
     if (typeof raw.lockedBy === 'string') block.lockedBy = raw.lockedBy;
 
     // Unknown props are preserved deliberately (forward compatibility).

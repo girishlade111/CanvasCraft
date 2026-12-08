@@ -29,11 +29,15 @@ export function CanvasFrameHost() {
   const activeLang = useEditorSelector((s) => s.ui.activeLang);
   const actions = useEditorActions();
 
-  const [sessionId, setSessionId] = useState(() => createBridgeSessionToken());
+  const [sessionId, setSessionId] = useState<string>('');
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [compatibilityFallback, setCompatibilityFallback] = useState(false);
   const [frameHeight, setFrameHeight] = useState(640);
+
+  useEffect(() => {
+    setSessionId(createBridgeSessionToken());
+  }, []);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const revisionRef = useRef(0);
@@ -45,6 +49,7 @@ export function CanvasFrameHost() {
 
   const postToCanvas = useCallback(
     (payload: Record<string, unknown>) => {
+      if (!sessionId) return;
       const win = iframeRef.current?.contentWindow;
       if (!win || typeof window === 'undefined') return;
       win.postMessage(makeBridgeEnvelope(sessionId, payload), window.location.origin);
@@ -54,16 +59,16 @@ export function CanvasFrameHost() {
 
   // Handshake timeout safety: if isolated iframe fails to reply, allow instant recovery
   useEffect(() => {
-    if (compatibilityFallback || runtimeReady) return;
+    if (!sessionId || compatibilityFallback || runtimeReady) return;
     const timer = window.setTimeout(() => {
       setRuntimeError('Isolated canvas runtime timed out waiting for handshake.');
-    }, 6000);
+    }, 12000);
     return () => window.clearTimeout(timer);
   }, [compatibilityFallback, runtimeReady, sessionId]);
 
   // Listen for Canvas -> Editor messages via strict source/origin/session validation
   useEffect(() => {
-    if (compatibilityFallback || typeof window === 'undefined') return;
+    if (!sessionId || compatibilityFallback || typeof window === 'undefined') return;
 
     const onMessage = (event: MessageEvent) => {
       const iframeWindow = iframeRef.current?.contentWindow;
@@ -169,7 +174,7 @@ export function CanvasFrameHost() {
 
   const width = device === 'desktop' ? undefined : device === 'tablet' ? 768 : 390;
   const frameSrc = useMemo(
-    () => `/editor/canvas-frame?session=${encodeURIComponent(sessionId)}`,
+    () => (sessionId ? `/editor/canvas-frame?session=${encodeURIComponent(sessionId)}` : ''),
     [sessionId]
   );
 
@@ -258,6 +263,10 @@ export function CanvasFrameHost() {
               onDuplicateBlock={actions.duplicateBlock}
               onRemoveBlock={actions.removeBlock}
             />
+          </div>
+        ) : !frameSrc ? (
+          <div className="flex min-h-[540px] items-center justify-center rounded-xl border border-line/70 bg-surface text-[13px] text-subtle">
+            Initializing isolated canvas viewport...
           </div>
         ) : (
           <iframe
