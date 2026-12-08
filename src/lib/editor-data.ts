@@ -1,10 +1,12 @@
 import type {
   BlockType,
+  ComponentStyle,
   EditorComponent,
   SitePage,
   SiteProject,
   SiteTheme,
 } from './editor-types';
+import { blockRegistry } from '@/editor/registry';
 
 export const uid = (prefix = 'b') =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -147,313 +149,35 @@ export const defaultTheme: SiteTheme = {
 
 const pic = (seed: string) => `https://picsum.photos/seed/${seed}/800/600`;
 
-export const defaultProps: Record<BlockType, Record<string, any>> = {
-  Navbar: {
-    brand: 'North & Co.',
-    showCart: true,
-    showSearch: false,
-    links: [
-      { label: 'Work', url: '#work' },
-      { label: 'Shop', url: '/shop.html' },
-      { label: 'Blog', url: '/blog.html' },
-      { label: 'About', url: '/about.html' },
-      { label: 'Contact', url: '/contact.html' },
-    ],
-  },
-  Hero: {
-    title: 'Objects for daily use',
-    subtitle: 'Small-batch ceramics made slowly, meant to be used every day.',
-    buttonLabel: 'See the collection',
-    buttonUrl: '/shop.html',
-    secondaryLabel: 'Read our story',
-    secondaryUrl: '/about.html',
-    image: pic('hero-clay'),
-  },
-  Container: {
-    maxWidth: '1120px',
-    direction: 'column',
-    gap: '16px',
-    align: 'stretch',
-    justify: 'flex-start',
-  },
-  Grid: {
-    columns: 3,
-    gap: '20px',
-    minColWidth: '240px',
-  },
-  Columns: {
-    ratio: '1:1',
-    gap: '24px',
-    stackOnMobile: true,
-  },
-  Heading: { text: 'A heading that says what this is', level: 'h2', align: 'left' },
-  Text: { text: 'Write the copy for this section here. Keep it plain, specific and useful.', align: 'left' },
-  RichText: {
-    html: '<h3>Editorial story</h3><p>Use <strong>Rich Text</strong> for formatted articles, bullet lists, and inline links.</p><ul><li>Structured layout control</li><li>Clean typography scale</li></ul>',
-  },
-  Button: { label: 'Get in touch', url: '/contact.html', variant: 'solid' },
-  Image: { src: pic('studio'), alt: 'The studio', caption: '' },
-  Gallery: {
-    columns: 3,
-    images: [
-      { src: pic('gallery-1'), alt: 'Stoneware mug' },
-      { src: pic('gallery-2'), alt: 'Ash glaze vase' },
-      { src: pic('gallery-3'), alt: 'Salt fired plate' },
-      { src: pic('gallery-4'), alt: 'Wheel thrown bowl' },
-      { src: pic('gallery-5'), alt: 'Serving dish' },
-      { src: pic('gallery-6'), alt: 'Tea set' },
-    ],
-  },
-  Carousel: {
-    autoplay: false,
-    slides: [
-      { src: pic('slide-1'), title: 'Morning ritual', caption: 'Hand-thrown stoneware mugs' },
-      { src: pic('slide-2'), title: 'Kiln firing', caption: 'Fired at 1280C in small batches' },
-      { src: pic('slide-3'), title: 'Tableware', caption: 'Designed for daily meals' },
-    ],
-  },
-  Tabs: {
-    tabs: [
-      { title: 'Materials', content: 'Local stoneware clay mixed with wood ash glaze for durability.' },
-      { title: 'Care', content: 'Dishwasher safe and microwave safe for everyday kitchen use.' },
-      { title: 'Shipping', content: 'Packed in recycled pulp and shipped within 3 business days.' },
-    ],
-  },
-  Accordion: {
-    items: [
-      { question: 'Wholesale orders', answer: 'We partner with cafes and restaurants for custom table sets.' },
-      { question: 'Studio visits', answer: 'Open Saturdays from 10 AM to 4 PM by appointment.' },
-    ],
-  },
-  Table: {
-    headers: ['Specification', 'Standard', 'Studio Pro'],
-    rows: [
-      ['Clay Body', 'White Stoneware', 'Black Basalt'],
-      ['Firing Temp', '1260 C', '1300 C'],
-      ['Lead Time', '5 days', '10 days'],
-    ],
-  },
-  Map: {
-    address: 'Pune, Maharashtra, India',
-    zoom: 13,
-    height: 320,
-  },
-  SocialIcons: {
-    align: 'left',
-    links: [
-      { platform: 'Instagram', url: 'https://instagram.com' },
-      { platform: 'YouTube', url: 'https://youtube.com' },
-      { platform: 'X', url: 'https://x.com' },
-      { platform: 'LinkedIn', url: 'https://linkedin.com' },
-    ],
-  },
-  SearchBar: {
-    placeholder: 'Search pages, blog posts, or products...',
-    scope: 'all',
-  },
-  Audio: {
-    title: 'Studio Podcast Episode 01',
-    artist: 'North & Co.',
-    src: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-  },
-  Features: {
-    items: [
-      { title: 'Made by hand', text: 'Thrown and finished in small batches.' },
-      { title: 'Honest materials', text: 'Stoneware and ash glazes, no shortcuts.' },
-      { title: 'Built to last', text: 'Made for daily use, not a shelf.' },
-    ],
-  },
-  Pricing: {
-    plans: [
-      { name: 'Single piece', price: '$48', features: 'One piece\nGift wrapping', cta: 'Choose a piece', url: '/shop.html', highlighted: false },
-      { name: 'Studio set', price: '$180', features: 'Four pieces\nFree shipping\nCare card', cta: 'Order the set', url: '/shop.html', highlighted: true },
-    ],
-  },
-  Testimonial: {
-    quote: 'The mug has become the first thing I reach for every morning.',
-    author: 'Mira L.',
-    role: 'Returning customer',
-  },
-  StatsCounter: {
-    items: [
-      { value: '4,200+', label: 'Pieces shipped' },
-      { value: '18', label: 'Partner cafes' },
-      { value: '99.4%', label: 'Zero-breakage delivery' },
-    ],
-  },
-  Countdown: {
-    title: 'Spring Kiln Drop Launches In',
-    targetDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
-    expiredText: 'Drop is now live!',
-  },
-  FAQ: {
-    items: [
-      { question: 'How long does an order take?', answer: 'Pieces ship within five working days.' },
-      { question: 'Can I commission a piece?', answer: 'Yes. Send us a note with the size and glaze you have in mind.' },
-      { question: 'Are pieces dishwasher safe?', answer: 'Yes, though hand washing keeps the glaze brighter.' },
-    ],
-  },
-  Form: {
-    title: 'Get in touch',
-    recipient: 'owner@northandco.local',
-    buttonLabel: 'Send message',
-    multiStep: false,
-    successMessage: 'Thank you. Your submission is saved in the site inbox.',
-    fields: [
-      { id: 'f1', name: 'name', label: 'Full Name', type: 'text', required: true, placeholder: 'Your name', step: 1 },
-      { id: 'f2', name: 'email', label: 'Email Address', type: 'email', required: true, placeholder: 'you@example.com', step: 1 },
-      { id: 'f3', name: 'topic', label: 'Inquiry Type', type: 'select', required: false, options: ['General', 'Custom Order', 'Wholesale'], step: 1 },
-      { id: 'f4', name: 'message', label: 'Message', type: 'textarea', required: true, placeholder: 'Tell us what you need...', step: 2 },
-    ],
-  },
-  Newsletter: {
-    title: 'Join the studio dispatch',
-    subtitle: 'Monthly kiln dates and new collection notes. No spam.',
-    buttonLabel: 'Subscribe',
-    placeholder: 'you@example.com',
-  },
-  Booking: {
-    title: 'Book a Studio Session',
-    subtitle: 'Pick a service, choose a date, and reserve your slot.',
-  },
-  ProductGrid: {
-    title: 'Featured Collection',
-    columns: 3,
-    showFilter: true,
-  },
-  BlogFeed: {
-    title: 'Journal & Stories',
-    collectionId: 'col-blog',
-    columns: 3,
-    showSearch: true,
-    showComments: true,
-  },
-  MemberPortal: {
-    title: 'Member Access',
-    subtitle: 'Sign in or register to unlock member-only workshops and guides.',
-    protectedContent: 'Welcome to the Inner Circle! Here is your exclusive wheel-throwing guide and studio discount code: MEMBER20.',
-  },
-  Popup: {
-    triggerLabel: 'Claim 10% Welcome Offer',
-    title: 'Get 10% off your first order',
-    body: 'Use code SAVE10 at checkout or join our newsletter for early kiln access.',
-    ctaLabel: 'Shop Now',
-    ctaUrl: '/shop.html',
-    autoTrigger: 'none', // none | delay | exit
-    delaySeconds: 5,
-  },
-  Divider: { spacing: 32 },
-  Spacer: { height: 48 },
-  Video: { url: '' },
-  Embed: { html: '<div class="cc-note">Your custom HTML goes here.</div>' },
-  Footer: {
-    text: 'Copyright 2026 North & Co. All rights reserved.',
-    links: [
-      { label: 'Instagram', url: 'https://instagram.com' },
-      { label: 'Privacy', url: '/about.html' },
-    ],
-  },
-};
+/** Backwards-compatible derived lookup tables backed by canonical blockRegistry. */
+export const defaultProps: Record<BlockType, Record<string, unknown>> = Object.fromEntries(
+  blockRegistry.list().map((def) => [def.type, def.defaultProps as unknown as Record<string, unknown>])
+) as Record<BlockType, Record<string, unknown>>;
 
-export const defaultStyles: Record<BlockType, Record<string, string>> = {
-  Navbar: { padding: '16px 24px', background: 'var(--surface)' },
-  Hero: { padding: '80px 24px', background: 'var(--surface)' },
-  Container: { padding: '32px 24px', background: 'transparent' },
-  Grid: { padding: '32px 24px', background: 'transparent' },
-  Columns: { padding: '32px 24px', background: 'transparent' },
-  Heading: { padding: '24px', background: 'transparent' },
-  Text: { padding: '16px 24px', background: 'transparent' },
-  RichText: { padding: '24px', background: 'transparent' },
-  Button: { padding: '16px 24px', background: 'transparent' },
-  Image: { padding: '24px', background: 'transparent' },
-  Gallery: { padding: '48px 24px', background: 'var(--surface)' },
-  Carousel: { padding: '48px 24px', background: 'var(--surface)' },
-  Tabs: { padding: '40px 24px', background: 'var(--surface)' },
-  Accordion: { padding: '40px 24px', background: 'var(--surface)' },
-  Table: { padding: '32px 24px', background: 'var(--surface)' },
-  Map: { padding: '32px 24px', background: 'var(--surface)' },
-  SocialIcons: { padding: '20px 24px', background: 'transparent' },
-  SearchBar: { padding: '24px', background: 'transparent' },
-  Audio: { padding: '24px', background: 'var(--surface)' },
-  Features: { padding: '64px 24px', background: 'var(--surface)' },
-  Pricing: { padding: '64px 24px', background: 'var(--surface)' },
-  Testimonial: { padding: '64px 24px', background: 'var(--surface)' },
-  StatsCounter: { padding: '48px 24px', background: 'var(--surface)' },
-  Countdown: { padding: '48px 24px', background: 'var(--surface)' },
-  FAQ: { padding: '64px 24px', background: 'var(--surface)' },
-  Form: { padding: '64px 24px', background: 'var(--surface)' },
-  Newsletter: { padding: '56px 24px', background: 'var(--surface)' },
-  Booking: { padding: '64px 24px', background: 'var(--surface)' },
-  ProductGrid: { padding: '64px 24px', background: 'var(--surface)' },
-  BlogFeed: { padding: '64px 24px', background: 'var(--surface)' },
-  MemberPortal: { padding: '64px 24px', background: 'var(--surface)' },
-  Popup: { padding: '24px', background: 'transparent' },
-  Divider: { padding: '0 24px', background: 'transparent' },
-  Spacer: { padding: '0', background: 'transparent' },
-  Video: { padding: '48px 24px', background: 'var(--surface)' },
-  Embed: { padding: '24px', background: 'transparent' },
-  Footer: { padding: '32px 24px', background: 'var(--surface)' },
-};
+export const defaultStyles: Record<BlockType, ComponentStyle> = Object.fromEntries(
+  blockRegistry.list().map((def) => [def.type, def.defaultStyles])
+) as Record<BlockType, ComponentStyle>;
 
-export const blockDefs: { type: BlockType; label: string; tile: string; group: string; note: string; isContainer?: boolean }[] = [
-  { type: 'Navbar', label: 'Navigation', tile: 'Nv', group: 'Structure', note: 'Brand, menu links, and cart' },
-  { type: 'Hero', label: 'Hero', tile: 'Hr', group: 'Structure', note: 'Headline and call to action' },
-  { type: 'Container', label: 'Container', tile: 'Cn', group: 'Structure', note: 'Nestable flex/stack box', isContainer: true },
-  { type: 'Grid', label: 'Grid Layout', tile: 'Gr', group: 'Structure', note: 'Multi-column nestable grid', isContainer: true },
-  { type: 'Columns', label: 'Split Columns', tile: 'Cl', group: 'Structure', note: 'Two-column responsive split', isContainer: true },
-  { type: 'Footer', label: 'Footer', tile: 'Ft', group: 'Structure', note: 'Closing note and links' },
-  { type: 'Divider', label: 'Divider', tile: '--', group: 'Structure', note: 'Horizontal rule' },
-  { type: 'Spacer', label: 'Spacer', tile: 'Sp', group: 'Structure', note: 'Vertical breathing room' },
-  { type: 'Popup', label: 'Popup Modal', tile: 'Pp', group: 'Structure', note: 'Timed or exit-intent modal' },
+export const blockDefs: {
+  type: BlockType;
+  label: string;
+  tile: string;
+  group: string;
+  note: string;
+  isContainer?: boolean;
+}[] = blockRegistry.list().map((def) => ({
+  type: def.type,
+  label: def.displayName,
+  tile: def.tile,
+  group: def.category,
+  note: def.description,
+  ...(def.capabilities.isContainer ? { isContainer: true } : {}),
+}));
 
-  { type: 'Heading', label: 'Heading', tile: 'H1', group: 'Content', note: 'Section title' },
-  { type: 'Text', label: 'Paragraph', tile: 'Tx', group: 'Content', note: 'Body copy' },
-  { type: 'RichText', label: 'Rich Text', tile: 'RT', group: 'Content', note: 'Formatted HTML copy' },
-  { type: 'Image', label: 'Image', tile: 'Im', group: 'Content', note: 'Picture with caption' },
-  { type: 'Gallery', label: 'Gallery', tile: 'Gl', group: 'Content', note: 'Image grid' },
-  { type: 'Carousel', label: 'Carousel', tile: 'Cr', group: 'Content', note: 'Interactive slide deck' },
-  { type: 'Video', label: 'Video', tile: 'Vd', group: 'Content', note: 'YouTube or Vimeo embed' },
-  { type: 'Audio', label: 'Audio Player', tile: 'Au', group: 'Content', note: 'Podcast or music player' },
-  { type: 'Tabs', label: 'Tabs', tile: 'Tb', group: 'Content', note: 'Tabbed information panels' },
-  { type: 'Accordion', label: 'Accordion', tile: 'Ac', group: 'Content', note: 'Collapsible items' },
-  { type: 'Table', label: 'Data Table', tile: 'Tl', group: 'Content', note: 'Comparison or specs table' },
-  { type: 'Map', label: 'Location Map', tile: 'Mp', group: 'Content', note: 'Interactive map embed' },
-  { type: 'SocialIcons', label: 'Social Icons', tile: 'So', group: 'Content', note: 'Social profile links' },
-  { type: 'SearchBar', label: 'Search Bar', tile: 'Sr', group: 'Content', note: 'Search site, blog, and shop' },
-  { type: 'Embed', label: 'Custom HTML', tile: '<>', group: 'Content', note: 'Custom HTML snippet' },
+export const makeBlock = (type: BlockType): EditorComponent => blockRegistry.createBlock(type, uid(type.toLowerCase()));
 
-  { type: 'Button', label: 'Button', tile: 'Bt', group: 'Conversion', note: 'Link or call to action' },
-  { type: 'Features', label: 'Feature List', tile: 'Fe', group: 'Conversion', note: 'Value propositions' },
-  { type: 'Pricing', label: 'Pricing Table', tile: '$', group: 'Conversion', note: 'Plans and prices' },
-  { type: 'Testimonial', label: 'Testimonial', tile: 'Qt', group: 'Conversion', note: 'Customer quote' },
-  { type: 'StatsCounter', label: 'Stats Counter', tile: '12', group: 'Conversion', note: 'Key metrics strip' },
-  { type: 'Countdown', label: 'Countdown', tile: 'Cd', group: 'Conversion', note: 'Live launch timer' },
-  { type: 'FAQ', label: 'FAQ', tile: '?', group: 'Conversion', note: 'Question accordion' },
-  { type: 'Form', label: 'Form Builder', tile: 'Fm', group: 'Business', note: 'Multi-step custom fields' },
-  { type: 'Newsletter', label: 'Newsletter', tile: 'Nl', group: 'Business', note: 'Email capture bar' },
-  { type: 'Booking', label: 'Booking Calendar', tile: 'Bk', group: 'Business', note: 'Appointment scheduler' },
-  { type: 'ProductGrid', label: 'Store Products', tile: 'Sh', group: 'Business', note: 'Catalog with cart & checkout' },
-  { type: 'BlogFeed', label: 'CMS Blog Feed', tile: 'Bl', group: 'Business', note: 'Dynamic posts & comments' },
-  { type: 'MemberPortal', label: 'Member Portal', tile: 'Mb', group: 'Business', note: 'Login & gated content' },
-];
-
-export const makeBlock = (type: BlockType): EditorComponent => ({
-  id: uid(type.toLowerCase()),
-  type,
-  props: structuredClone(defaultProps[type]),
-  styles: { ...defaultStyles[type] },
-  animation: { type: 'none', durationMs: 450, delayMs: 0, hover: 'none' },
-  children: type === 'Container' || type === 'Grid' || type === 'Columns' ? [] : undefined,
-});
-
-const seedBlock = (id: string, type: BlockType, props: Record<string, any> = {}): EditorComponent => ({
-  id,
-  type,
-  props: { ...structuredClone(defaultProps[type]), ...props },
-  styles: { ...defaultStyles[type] },
-  animation: { type: 'none', durationMs: 450, delayMs: 0, hover: 'none' },
-  children: type === 'Container' || type === 'Grid' || type === 'Columns' ? [] : undefined,
-});
+const seedBlock = (id: string, type: BlockType, props: Record<string, unknown> = {}): EditorComponent =>
+  blockRegistry.createBlock(type, id, props);
 
 const makePage = (
   id: string,

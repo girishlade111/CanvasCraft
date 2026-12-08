@@ -1,16 +1,16 @@
 "use client";
 
-import { useContext, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import { EditorContext } from '@/contexts/editor-context';
-import { blockDefs } from '@/lib/editor-data';
+import { blockRegistry, type BlockCategory } from '@/editor/registry';
+import { useEditorActions } from '@/editor/selectors/use-editor-selectors';
 
-const groups = ['Structure', 'Content', 'Conversion', 'Business'];
+const groups: BlockCategory[] = ['Structure', 'Content', 'Conversion', 'Business'];
 
 export default function ComponentLibrary() {
-  const context = useContext(EditorContext);
+  const { addBlock } = useEditorActions();
   const [query, setQuery] = useState('');
-  if (!context) return null;
+  const allDefinitions = useMemo(() => blockRegistry.list(), []);
 
   const q = query.trim().toLowerCase();
 
@@ -23,7 +23,7 @@ export default function ComponentLibrary() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search 36+ blocks..."
+            placeholder={`Search ${allDefinitions.length} blocks...`}
             aria-label="Search blocks"
             className="h-8 w-full rounded-md border border-line bg-raised pl-8 pr-2 text-[12px] text-ink outline-none focus:border-brand"
           />
@@ -32,10 +32,10 @@ export default function ComponentLibrary() {
 
       <div className="flex-1 overflow-auto px-3 pb-4">
         {groups.map((group) => {
-          const items = blockDefs.filter(
+          const items = allDefinitions.filter(
             (def) =>
-              def.group === group &&
-              (!q || def.label.toLowerCase().includes(q) || def.note.toLowerCase().includes(q))
+              def.category === group &&
+              (!q || def.displayName.toLowerCase().includes(q) || def.description.toLowerCase().includes(q))
           );
           if (!items.length) return null;
           return (
@@ -51,14 +51,14 @@ export default function ComponentLibrary() {
                       event.dataTransfer.setData('application/x-canvascraft-type', definition.type);
                       event.dataTransfer.effectAllowed = 'copy';
                     }}
-                    onClick={() => context.addBlock(definition.type)}
-                    title={definition.note}
+                    onClick={() => addBlock(definition.type)}
+                    title={definition.description}
                     className="flex h-9 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-raised active:bg-active"
                   >
                     <span className="ui-mono flex h-5 w-5 shrink-0 items-center justify-center rounded bg-raised text-[10px] text-subtle">
                       {definition.tile}
                     </span>
-                    <span className="truncate text-[13px] text-ink">{definition.label}</span>
+                    <span className="truncate text-[13px] text-ink">{definition.displayName}</span>
                   </button>
                 ))}
               </div>

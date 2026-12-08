@@ -66,10 +66,10 @@ export interface ResponsiveStyles {
   mobile?: ComponentStyle;
 }
 
-export interface EditorComponent {
+export interface EditorComponent<T extends BlockType = BlockType> {
   id: string;
-  type: BlockType;
-  props: Record<string, any>;
+  type: T;
+  props: T extends keyof BlockPropsMap ? BlockPropsMap[T] & Record<string, unknown> : Record<string, unknown>;
   styles: ComponentStyle;
   responsive?: ResponsiveStyles;
   animation?: BlockAnimation;
@@ -79,6 +79,12 @@ export interface EditorComponent {
   hiddenOnMobile?: boolean;
   lockedBy?: string;
 }
+
+export type TypedEditorComponent<T extends BlockType = BlockType> = {
+  [K in T]: EditorComponent<K>;
+}[T];
+
+export type RenderMode = 'editor' | 'preview' | 'staging' | 'local-live' | 'export';
 
 export interface SitePage {
   id: string;
@@ -443,8 +449,225 @@ export type InspectorTab = 'block' | 'layers' | 'ai' | 'page' | 'site' | 'tester
 
 export interface LinkItem { label: string; url: string }
 export interface ImageItem { src: string; alt: string }
+export interface SlideItem { src: string; title: string; caption: string }
+export interface SocialLinkItem { platform: string; url: string }
 export interface FeatureItem { title: string; text: string }
 export interface PlanItem { name: string; price: string; features: string; cta: string; url: string; highlighted?: boolean }
 export interface FaqItem { question: string; answer: string }
 export interface TabItem { title: string; content: string }
 export interface StatItem { value: string; label: string }
+
+export interface NavbarProps {
+  brand: string;
+  showCart: boolean;
+  showSearch: boolean;
+  links: LinkItem[];
+}
+export interface HeroProps {
+  title: string;
+  subtitle: string;
+  buttonLabel: string;
+  buttonUrl: string;
+  secondaryLabel: string;
+  secondaryUrl: string;
+  image: string;
+}
+export interface ContainerProps {
+  maxWidth: string;
+  direction: 'column' | 'row';
+  gap: string;
+  align: string;
+  justify: string;
+}
+export interface GridProps {
+  columns: number;
+  gap: string;
+  minColWidth: string;
+}
+export interface ColumnsProps {
+  ratio: '1:1' | '2:1' | '1:2';
+  gap: string;
+  stackOnMobile: boolean;
+}
+export interface FooterProps {
+  text: string;
+  links: LinkItem[];
+}
+export interface DividerProps {
+  spacing: number;
+}
+export interface SpacerProps {
+  height: number;
+}
+export interface PopupProps {
+  triggerLabel: string;
+  title: string;
+  body: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  autoTrigger: 'none' | 'delay' | 'exit';
+  delaySeconds: number;
+}
+export interface HeadingProps {
+  text: string;
+  level: 'h1' | 'h2' | 'h3';
+  align: 'left' | 'center' | 'right';
+}
+export interface TextProps {
+  text: string;
+  align: 'left' | 'center' | 'right';
+}
+export interface RichTextProps {
+  html: string;
+}
+export interface ImageProps {
+  src: string;
+  alt: string;
+  caption: string;
+}
+export interface GalleryProps {
+  columns: number;
+  images: ImageItem[];
+}
+export interface CarouselProps {
+  autoplay: boolean;
+  slides: SlideItem[];
+}
+export interface VideoProps {
+  url: string;
+}
+export interface AudioProps {
+  title: string;
+  artist: string;
+  src: string;
+}
+export interface TabsProps {
+  tabs: TabItem[];
+}
+export interface AccordionProps {
+  items: FaqItem[];
+}
+export interface TableProps {
+  headers: string[];
+  rows: string[][];
+}
+export interface MapProps {
+  address: string;
+  zoom: number;
+  height: number;
+}
+export interface SocialIconsProps {
+  align: 'left' | 'center';
+  links: SocialLinkItem[];
+}
+export interface SearchBarProps {
+  placeholder: string;
+  scope: 'all' | 'pages' | 'blog' | 'shop';
+}
+export interface EmbedProps {
+  html: string;
+}
+export interface ButtonProps {
+  label: string;
+  url: string;
+  variant: 'solid' | 'outline';
+}
+export interface FeaturesProps {
+  items: FeatureItem[];
+}
+export interface PricingProps {
+  plans: PlanItem[];
+}
+export interface TestimonialProps {
+  quote: string;
+  author: string;
+  role: string;
+}
+export interface StatsCounterProps {
+  items: StatItem[];
+}
+export interface CountdownProps {
+  title: string;
+  targetDate: string;
+  expiredText: string;
+}
+export interface FaqProps {
+  items: FaqItem[];
+}
+export interface FormProps {
+  title: string;
+  recipient: string;
+  buttonLabel: string;
+  multiStep: boolean;
+  successMessage: string;
+  fields: FormFieldDef[];
+}
+export interface NewsletterProps {
+  title: string;
+  subtitle: string;
+  buttonLabel: string;
+  placeholder: string;
+}
+export interface BookingProps {
+  title: string;
+  subtitle: string;
+}
+export interface ProductGridProps {
+  title: string;
+  columns: number;
+  showFilter: boolean;
+}
+export interface BlogFeedProps {
+  title: string;
+  collectionId: string;
+  columns: number;
+  showSearch: boolean;
+  showComments: boolean;
+}
+export interface MemberPortalProps {
+  title: string;
+  subtitle: string;
+  protectedContent: string;
+}
+
+export interface BlockPropsMap {
+  Navbar: NavbarProps;
+  Hero: HeroProps;
+  Container: ContainerProps;
+  Grid: GridProps;
+  Columns: ColumnsProps;
+  Footer: FooterProps;
+  Divider: DividerProps;
+  Spacer: SpacerProps;
+  Popup: PopupProps;
+  Heading: HeadingProps;
+  Text: TextProps;
+  RichText: RichTextProps;
+  Image: ImageProps;
+  Gallery: GalleryProps;
+  Carousel: CarouselProps;
+  Video: VideoProps;
+  Audio: AudioProps;
+  Tabs: TabsProps;
+  Accordion: AccordionProps;
+  Table: TableProps;
+  Map: MapProps;
+  SocialIcons: SocialIconsProps;
+  SearchBar: SearchBarProps;
+  Embed: EmbedProps;
+  Button: ButtonProps;
+  Features: FeaturesProps;
+  Pricing: PricingProps;
+  Testimonial: TestimonialProps;
+  StatsCounter: StatsCounterProps;
+  Countdown: CountdownProps;
+  FAQ: FaqProps;
+  Form: FormProps;
+  Newsletter: NewsletterProps;
+  Booking: BookingProps;
+  ProductGrid: ProductGridProps;
+  BlogFeed: BlogFeedProps;
+  MemberPortal: MemberPortalProps;
+}
+
+export type AnyBlockProps = BlockPropsMap[BlockType];

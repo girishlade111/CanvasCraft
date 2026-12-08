@@ -1,5 +1,6 @@
 import type { BlockType, EditorComponent } from '@/lib/editor-types';
 import { uid } from '@/lib/editor-data';
+import { blockRegistry } from '@/editor/registry';
 
 /**
  * Pure, atomic element-tree operations. Kept out of the React provider so the
@@ -9,10 +10,15 @@ import { uid } from '@/lib/editor-data';
 
 export const MAX_TREE_DEPTH = 100;
 
-export const CONTAINER_BLOCK_TYPES = new Set<BlockType>(['Container', 'Grid', 'Columns']);
+export const CONTAINER_BLOCK_TYPES = new Set<BlockType>(
+  blockRegistry
+    .list()
+    .filter((def) => def.capabilities.isContainer)
+    .map((def) => def.type)
+);
 
 export function isContainerBlock(type: BlockType | string): boolean {
-  return CONTAINER_BLOCK_TYPES.has(type as BlockType);
+  return blockRegistry.isContainer(type);
 }
 
 export type TreeMutationStatus =

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { BlockType, EditorComponent, SitePage, SiteProject } from '@/lib/editor-types';
 import { MAX_TREE_DEPTH } from '@/lib/block-tree';
 import { migrateProjectStrict, uid, slugify } from '@/lib/editor-data';
+import { blockRegistry } from '@/editor/registry';
 
 /**
  * Boundary validation, non-destructive normalization, and explicit recovery
@@ -18,14 +19,7 @@ import { migrateProjectStrict, uid, slugify } from '@/lib/editor-data';
  *    and reports every affected path.
  */
 
-export const BLOCK_TYPES: BlockType[] = [
-  'Navbar', 'Hero', 'Container', 'Grid', 'Columns', 'Heading', 'Text',
-  'RichText', 'Button', 'Image', 'Gallery', 'Carousel', 'Tabs', 'Accordion',
-  'Table', 'Map', 'SocialIcons', 'SearchBar', 'Audio', 'Features', 'Pricing',
-  'Testimonial', 'StatsCounter', 'Countdown', 'FAQ', 'Form', 'Newsletter',
-  'Booking', 'ProductGrid', 'BlogFeed', 'MemberPortal', 'Popup', 'Divider',
-  'Spacer', 'Video', 'Embed', 'Footer',
-];
+export const BLOCK_TYPES: BlockType[] = blockRegistry.listTypes();
 
 const BLOCK_TYPE_SET = new Set<string>(BLOCK_TYPES);
 
