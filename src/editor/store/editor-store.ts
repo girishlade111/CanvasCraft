@@ -4,16 +4,24 @@ import type {
   BreakpointEditingMode,
   CanvasTool,
   CanvasViewportState,
+  ComponentDefinition,
+  ComponentNodeOverride,
+  ComponentPropertyDef,
+  ComponentPropertyType,
   ComponentStyle,
+  ComponentVariantDef,
   CssAnimationSpec,
   DesignToken,
   EditorComponent,
+  GlobalComponentAssignment,
+  GlobalComponentRole,
   InspectorTab,
   PreviewDevice,
   ResponsiveAnimationOverride,
   ResponsiveBreakpoint,
   ResponsiveMediaEntry,
   ResponsiveVisibilityState,
+  ReusableSectionTemplate,
   SitePage,
   SiteProject,
   SiteTheme,
@@ -49,7 +57,30 @@ import {
   isPresetApplicableToBlock,
   previewResponsiveLayoutPreset,
 } from '@/editor/responsive/presets/layout-presets';
-import { sanitizeImageUrl } from '@/lib/sanitize';
+import {
+  sanitizeImageUrl,
+} from '@/lib/sanitize';
+import {
+  cloneBlocksForSection,
+  createComponentDefinitionFromBlocks,
+  duplicateComponentDefinitionPure,
+  extractSlotsFromTree,
+  findBlockIncludingSlots,
+  isBlockOrAncestorLockedIncludingSlots,
+  removeBlockIncludingSlots,
+  updateBlockIncludingSlots,
+} from '@/editor/components/component-store-helpers';
+import {
+  detachComponentInstanceToBlocks,
+} from '@/editor/components/component-resolver';
+import {
+  getComponentUsageSummary,
+  wouldCreateComponentCycle,
+} from '@/editor/components/dependency-graph';
+import {
+  isValidComponentId,
+  validatePropertyDef,
+} from '@/editor/components/component-security';
 import type {
   DesignTokenCategory,
   InteractivePseudoState,
@@ -132,6 +163,7 @@ export interface EditorUiState {
   liveStylePreview: LiveStylePreview | null;
   selectedBlockRect: { width: number; height: number } | null;
   responsiveDiagnostics: ResponsiveDiagnosticsReport | null;
+  editingComponentId: string | null;
 }
 
 export interface OperationalState {
@@ -173,6 +205,11 @@ export function buildBlockIndex(blocks: EditorComponent[]): Map<string, EditorCo
   const walk = (list: EditorComponent[]) => {
     for (const item of list) {
       index.set(item.id, item);
+      if (item.componentInstance?.slotContent) {
+        for (const slotBlocks of Object.values(item.componentInstance.slotContent)) {
+          if (Array.isArray(slotBlocks)) walk(slotBlocks);
+        }
+      }
       if (item.children?.length) walk(item.children);
     }
   };
@@ -186,6 +223,17 @@ export function getActivePageBlocks(project: SiteProject, variant: 'A' | 'B'): E
     return page.abTest.blocksB;
   }
   return page.blocks;
+}
+
+export function getActiveEditorBlocks(
+  project: SiteProject,
+  ui: Pick<EditorUiState, 'activeVariant' | 'editingComponentId'>
+): EditorComponent[] {
+  if (ui.editingComponentId) {
+    const def = (project.componentDefinitions || []).find((d) => d.id === ui.editingComponentId);
+    if (def) return def.rootTree;
+  }
+  return getActivePageBlocks(project, ui.activeVariant);
 }
 
 export function normalizeIncomingProject(raw: unknown): NormalizeResult {
@@ -257,6 +305,32 @@ function mapActivePageBlocks(
   return nextProject;
 }
 
+function mapActiveEditorBlocks(
+  projectToEdit: SiteProject,
+  ui: Pick<EditorUiState, 'activeVariant' | 'editingComponentId'>,
+  transform: (blocks: EditorComponent[]) => EditorComponent[]
+): SiteProject {
+  if (ui.editingComponentId) {
+    const defs = projectToEdit.componentDefinitions || [];
+    const targetIdx = defs.findIndex((d) => d.id === ui.editingComponentId);
+    if (targetIdx !== -1) {
+      const targetDef = defs[targetIdx];
+      const nextTree = transform(targetDef.rootTree);
+      if (nextTree === targetDef.rootTree) return projectToEdit;
+      const nextDef: ComponentDefinition = {
+        ...targetDef,
+        rootTree: nextTree,
+        slots: extractSlotsFromTree(nextTree),
+        updatedAt: Date.now(),
+      };
+      const nextDefs = [...defs];
+      nextDefs[targetIdx] = nextDef;
+      return { ...projectToEdit, componentDefinitions: nextDefs };
+    }
+  }
+  return mapActivePageBlocks(projectToEdit, ui.activeVariant, transform);
+}
+
 /**
  * Pure, testable external editor store supporting selective `useSyncExternalStore`
  * subscriptions, partitioned Document / UI / Operational / History slices, and
@@ -293,6 +367,7 @@ export class EditorEngineStore {
         liveStylePreview: null,
         selectedBlockRect: null,
         responsiveDiagnostics: null,
+        editingComponentId: null,
       },
       operational: {
         saveState: 'saved',
@@ -376,7 +451,7 @@ export class EditorEngineStore {
     const baseline = this.activeTransactionBaseline;
     this.activeTransactionBaseline = null;
     if (!baseline || baseline === this.state.document.project) return false;
-    const nextIndex = buildBlockIndex(getActivePageBlocks(baseline, this.state.ui.activeVariant));
+    const nextIndex = buildBlockIndex(getActiveEditorBlocks(baseline, this.state.ui));
     this.setState((prev) => {
       const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
       const nextSelectedId =
@@ -424,7 +499,7 @@ export class EditorEngineStore {
     }
 
     const stamped: SiteProject = { ...next, updatedAt: Date.now() };
-    const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+    const nextIndex = buildBlockIndex(getActiveEditorBlocks(stamped, this.state.ui));
 
     this.setState((prev) => {
       const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
@@ -462,8 +537,8 @@ export class EditorEngineStore {
   }
 
   private isTargetLocked(id: string): boolean {
-    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
-    return isBlockOrAncestorLocked(activeBlocks, id);
+    const activeBlocks = getActiveEditorBlocks(this.state.document.project, this.state.ui);
+    return isBlockOrAncestorLockedIncludingSlots(activeBlocks, id);
   }
 
   private notifyLocked(actionLabel: string): MutationFeedback {
@@ -507,12 +582,24 @@ export class EditorEngineStore {
     if (parentId && this.isTargetLocked(parentId)) {
       return this.notifyLocked('modified');
     }
+    if (
+      this.state.ui.editingComponentId &&
+      block.type === 'ComponentInstance' &&
+      block.componentInstance?.definitionId
+    ) {
+      const defs = this.state.document.project.componentDefinitions || [];
+      if (wouldCreateComponentCycle(defs, this.state.ui.editingComponentId, block.componentInstance.definitionId)) {
+        const reason = 'Circular component reference is not allowed.';
+        this.hooks.onNotify?.({ variant: 'destructive', title: 'Circular reference rejected', description: reason });
+        return { ok: false, reason };
+      }
+    }
 
     let rejectionReason: string | undefined;
 
     const res = this.commitDocument(
       (current) =>
-        mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        mapActiveEditorBlocks(current, this.state.ui, (blocks) => {
           const result = insertBlockResult(blocks, block, index, parentId);
           if (result.status !== 'SUCCESS') {
             rejectionReason = result.reason;
@@ -569,7 +656,7 @@ export class EditorEngineStore {
     }
 
     return this.commitDocument((current) =>
-      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => updateBlockInTree(blocks, id, patch))
+      mapActiveEditorBlocks(current, this.state.ui, (blocks) => updateBlockIncludingSlots(blocks, id, patch))
     );
   };
 
@@ -698,12 +785,12 @@ export class EditorEngineStore {
         skippedLocked: 0,
       };
     }
-    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const activeBlocks = getActiveEditorBlocks(this.state.document.project, this.state.ui);
     const uniqueIds = Array.from(new Set(ids)).filter((id) => this.state.document.blockIndex.has(id));
     if (uniqueIds.length === 0) {
       return { ok: false, reason: 'No valid blocks selected.', updatedCount: 0, skippedLocked: 0 };
     }
-    const unlockedIds = uniqueIds.filter((id) => !isBlockOrAncestorLocked(activeBlocks, id));
+    const unlockedIds = uniqueIds.filter((id) => !isBlockOrAncestorLockedIncludingSlots(activeBlocks, id));
     const skippedLocked = uniqueIds.length - unlockedIds.length;
     if (unlockedIds.length === 0) {
       return { ...this.notifyLocked('edited'), updatedCount: 0, skippedLocked };
@@ -712,13 +799,13 @@ export class EditorEngineStore {
     const targetDevice = deviceOverride ?? this.state.ui.viewport.activeBreakpointId ?? this.state.ui.device;
     const targetState = stateOverride ?? 'normal';
     const res = this.commitDocument((current) =>
-      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+      mapActiveEditorBlocks(current, this.state.ui, (blocks) => {
         let next = blocks;
         for (const id of unlockedIds) {
-          const blk = findBlock(next, id);
+          const blk = findBlockIncludingSlots(next, id);
           if (!blk) continue;
           const patch = this.buildPatchedBlockStyleFields(blk, clean, clearedKeys, targetDevice, targetState);
-          next = updateBlockInTree(next, id, patch);
+          next = updateBlockIncludingSlots(next, id, patch);
         }
         return next;
       })
@@ -954,7 +1041,7 @@ export class EditorEngineStore {
     if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot delete blocks.' };
     if (this.isTargetLocked(id)) return this.notifyLocked('deleted');
     const res = this.commitDocument((current) =>
-      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => removeBlockFromTree(blocks, id))
+      mapActiveEditorBlocks(current, this.state.ui, (blocks) => removeBlockIncludingSlots(blocks, id))
     );
     if (res.ok) {
       this.setState((prev) => {
@@ -971,7 +1058,7 @@ export class EditorEngineStore {
     if (this.isTargetLocked(id)) return { ...this.notifyLocked('duplicated'), copyId: null };
     let createdId: string | null = null;
     const res = this.commitDocument((current) =>
-      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+      mapActiveEditorBlocks(current, this.state.ui, (blocks) => {
         const result = duplicateBlockInTree(blocks, id);
         createdId = result.copyId;
         return result.next;
@@ -993,7 +1080,7 @@ export class EditorEngineStore {
     let rejectionReason: string | undefined;
     const res = this.commitDocument(
       (current) =>
-        mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        mapActiveEditorBlocks(current, this.state.ui, (blocks) => {
           const result = moveBlockResult(blocks, id, toIndex, targetParentId);
           if (result.status !== 'SUCCESS') {
             rejectionReason = result.reason;
@@ -1692,6 +1779,7 @@ export class EditorEngineStore {
       ...prev,
       ui: {
         ...prev.ui,
+        editingComponentId: null,
         activeVariant: 'A',
         selectedId: null,
         selectedIds: [],
@@ -1731,7 +1819,7 @@ export class EditorEngineStore {
     const previous = past[past.length - 1];
     const current = this.state.document.project;
     const stamped: SiteProject = { ...previous, updatedAt: Date.now() };
-    const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+    const nextIndex = buildBlockIndex(getActiveEditorBlocks(stamped, this.state.ui));
     const nextBps = getProjectBreakpoints(stamped);
 
     this.setState((prev) => {
@@ -1772,7 +1860,7 @@ export class EditorEngineStore {
     const next = future[0];
     const current = this.state.document.project;
     const stamped: SiteProject = { ...next, updatedAt: Date.now() };
-    const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+    const nextIndex = buildBlockIndex(getActiveEditorBlocks(stamped, this.state.ui));
     const nextBps = getProjectBreakpoints(stamped);
 
     this.setState((prev) => {
@@ -1828,6 +1916,7 @@ export class EditorEngineStore {
       document: { project, blockIndex: nextIndex },
       ui: {
         ...prev.ui,
+        editingComponentId: null,
         selectedId: null,
         selectedIds: [],
         hoveredId: null,
@@ -1903,7 +1992,7 @@ export class EditorEngineStore {
   // -------------------------------------------------------------------------
   selectBlock = (id: string | null): void => {
     if (id !== null && !this.state.document.blockIndex.has(id)) {
-      const found = findBlock(getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant), id);
+      const found = findBlockIncludingSlots(getActiveEditorBlocks(this.state.document.project, this.state.ui), id);
       if (!found) id = null;
     }
     this.setState((prev) => {
@@ -2306,6 +2395,1035 @@ export class EditorEngineStore {
     this.setState((prev) => ({
       ...prev,
       operational: { ...prev.operational, ...patch },
+    }));
+  };
+
+  // -------------------------------------------------------------------------
+  // Phase 05: Section Templates & User-Created Reusable Sections
+  // -------------------------------------------------------------------------
+  insertSectionBlocks = (
+    rawBlocks: EditorComponent[],
+    index?: number,
+    parentId?: string
+  ): MutationFeedback & { insertedIds: string[] } => {
+    if (!this.canEditStructure) {
+      return { ok: false, reason: 'Current role cannot insert sections.', insertedIds: [] };
+    }
+    if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) {
+      return { ok: false, reason: 'Section contains no blocks.', insertedIds: [] };
+    }
+    if (parentId && this.isTargetLocked(parentId)) {
+      return { ...this.notifyLocked('modified'), insertedIds: [] };
+    }
+
+    const existingIds = new Set(Array.from(this.state.document.blockIndex.keys()));
+    const freshBlocks: EditorComponent[] = [];
+    for (const raw of rawBlocks) {
+      const cloned = cloneBlocksForSection([raw])[0];
+      const ensureUnique = (b: EditorComponent) => {
+        while (existingIds.has(b.id)) b.id = uid(b.type.toLowerCase());
+        existingIds.add(b.id);
+        if (b.children?.length) b.children.forEach(ensureUnique);
+      };
+      ensureUnique(cloned);
+      freshBlocks.push(cloned);
+    }
+
+    let rejectionReason: string | undefined;
+    const res = this.commitDocument(
+      (current) =>
+        mapActiveEditorBlocks(current, this.state.ui, (blocks) => {
+          let next = blocks;
+          const baseIdx = index !== undefined ? index : next.length;
+          for (let i = 0; i < freshBlocks.length; i += 1) {
+            const ins = insertBlockResult(next, freshBlocks[i], parentId ? undefined : baseIdx + i, parentId);
+            if (ins.status !== 'SUCCESS') {
+              rejectionReason = ins.reason;
+              return blocks;
+            }
+            next = ins.blocks;
+          }
+          return next;
+        }),
+      { notifyOnReject: false }
+    );
+
+    if (!res.ok) {
+      return { ok: false, reason: rejectionReason || res.reason, insertedIds: [] };
+    }
+    const insertedIds = freshBlocks.map((b) => b.id);
+    this.setState((prev) => ({
+      ...prev,
+      ui: {
+        ...prev.ui,
+        selectedId: insertedIds[0] ?? null,
+        selectedIds: insertedIds,
+        inspectorTab: 'block',
+      },
+    }));
+    return { ok: true, insertedIds };
+  };
+
+  saveReusableSection = (
+    name: string,
+    category = 'Custom',
+    blockIds?: string[]
+  ): MutationFeedback & { sectionId?: string } => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role is read-only.' };
+    const cleanName = name.trim().slice(0, 80);
+    if (!cleanName) return { ok: false, reason: 'Section name cannot be empty.' };
+    const targetIds = blockIds?.length ? blockIds : this.state.ui.selectedIds;
+    if (!targetIds.length) return { ok: false, reason: 'Select at least one block to save.' };
+
+    const activeBlocks = getActiveEditorBlocks(this.state.document.project, this.state.ui);
+    const chosen = targetIds
+      .map((id) => findBlock(activeBlocks, id))
+      .filter((b): b is EditorComponent => Boolean(b));
+    if (chosen.length === 0) return { ok: false, reason: 'Selected blocks could not be found.' };
+
+    const now = Date.now();
+    const template: ReusableSectionTemplate = {
+      id: uid('rsec'),
+      name: cleanName,
+      category: category.trim().slice(0, 60) || 'Custom',
+      blocks: cloneBlocksForSection(chosen),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const res = this.commitDocument((current) => ({
+      ...current,
+      reusableSections: [...(current.reusableSections || []), template],
+    }));
+    return { ...res, sectionId: res.ok ? template.id : undefined };
+  };
+
+  renameReusableSection = (sectionId: string, name: string): MutationFeedback => {
+    const clean = name.trim().slice(0, 80);
+    if (!clean) return { ok: false, reason: 'Section name cannot be empty.' };
+    return this.commitDocument((current) => ({
+      ...current,
+      reusableSections: (current.reusableSections || []).map((s) =>
+        s.id === sectionId ? { ...s, name: clean, updatedAt: Date.now() } : s
+      ),
+    }));
+  };
+
+  duplicateReusableSection = (sectionId: string): MutationFeedback & { sectionId?: string } => {
+    const existing = (this.state.document.project.reusableSections || []).find((s) => s.id === sectionId);
+    if (!existing) return { ok: false, reason: 'Saved section not found.' };
+    const now = Date.now();
+    const copy: ReusableSectionTemplate = {
+      ...structuredClone(existing),
+      id: uid('rsec'),
+      name: `${existing.name} Copy`,
+      blocks: cloneBlocksForSection(existing.blocks),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const res = this.commitDocument((current) => ({
+      ...current,
+      reusableSections: [...(current.reusableSections || []), copy],
+    }));
+    return { ...res, sectionId: res.ok ? copy.id : undefined };
+  };
+
+  deleteReusableSection = (sectionId: string): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      reusableSections: (current.reusableSections || []).filter((s) => s.id !== sectionId),
+    }));
+  };
+
+  // -------------------------------------------------------------------------
+  // Phase 05: Reusable Component Definitions, Main Editing & Linked Instances
+  // -------------------------------------------------------------------------
+  createComponentFromSelection = (
+    name: string,
+    category = 'Custom',
+    blockIds?: string[]
+  ): MutationFeedback & { definitionId?: string; instanceId?: string } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot create components.' };
+    const cleanName = name.trim().slice(0, 80);
+    if (!cleanName) return { ok: false, reason: 'Component name is required.' };
+
+    const targetIds = blockIds?.length ? blockIds : this.state.ui.selectedIds;
+    if (!targetIds.length) return { ok: false, reason: 'Select a block or group of sibling blocks first.' };
+
+    const activeBlocks = getActiveEditorBlocks(this.state.document.project, this.state.ui);
+    for (const tid of targetIds) {
+      if (isBlockOrAncestorLockedIncludingSlots(activeBlocks, tid)) {
+        return this.notifyLocked('converted into a component');
+      }
+    }
+
+    // Verify contiguous or single-parent sibling context
+    const findParentAndIndex = (
+      list: EditorComponent[],
+      id: string,
+      parentId: string | null = null
+    ): { parentId: string | null; index: number; block: EditorComponent } | null => {
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i].id === id) return { parentId, index: i, block: list[i] };
+        if (list[i].children?.length) {
+          const found = findParentAndIndex(list[i].children!, id, list[i].id);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+
+    const locs = targetIds
+      .map((id) => findParentAndIndex(activeBlocks, id))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    if (locs.length !== targetIds.length) {
+      return { ok: false, reason: 'Selected blocks must be inside the active tree (not inside nested read-only nodes).' };
+    }
+    const parentId = locs[0].parentId;
+    if (locs.some((l) => l.parentId !== parentId)) {
+      return { ok: false, reason: 'Multi-selected blocks must share the same parent container to create a component.' };
+    }
+
+    locs.sort((a, b) => a.index - b.index);
+    for (let i = 1; i < locs.length; i += 1) {
+      if (locs[i].index !== locs[i - 1].index + 1) {
+        return { ok: false, reason: 'Multi-selected sibling blocks must be contiguous.' };
+      }
+    }
+
+    const sourceBlocks = locs.map((l) => l.block);
+    const definition = createComponentDefinitionFromBlocks(cleanName, category, sourceBlocks);
+    if (this.state.ui.editingComponentId) {
+      const defs = this.state.document.project.componentDefinitions || [];
+      if (wouldCreateComponentCycle([...defs, definition], this.state.ui.editingComponentId, definition.id)) {
+        return { ok: false, reason: 'Circular component reference is not allowed.' };
+      }
+    }
+
+    const instanceBlock: EditorComponent = {
+      id: uid('inst'),
+      type: 'ComponentInstance',
+      props: { label: definition.name },
+      styles: {},
+      componentInstance: {
+        definitionId: definition.id,
+      },
+    };
+
+    const selectedSet = new Set(targetIds);
+    const firstIdx = locs[0].index;
+
+    const res = this.commitDocument((current) => {
+      const withDef: SiteProject = {
+        ...current,
+        componentDefinitions: [...(current.componentDefinitions || []), definition],
+      };
+      return mapActiveEditorBlocks(withDef, this.state.ui, (blocks) => {
+        const replaceInList = (list: EditorComponent[]): EditorComponent[] => {
+          if (parentId === null) {
+            const before = list.slice(0, firstIdx).filter((b) => !selectedSet.has(b.id));
+            const after = list.slice(firstIdx).filter((b) => !selectedSet.has(b.id));
+            return [...before, instanceBlock, ...after];
+          }
+          return list.map((b) => {
+            if (b.id === parentId && b.children) {
+              const before = b.children.slice(0, firstIdx).filter((c) => !selectedSet.has(c.id));
+              const after = b.children.slice(firstIdx).filter((c) => !selectedSet.has(c.id));
+              return { ...b, children: [...before, instanceBlock, ...after] };
+            }
+            if (b.children?.length) {
+              return { ...b, children: replaceInList(b.children) };
+            }
+            return b;
+          });
+        };
+        return replaceInList(blocks);
+      });
+    });
+
+    if (res.ok) {
+      this.setState((prev) => ({
+        ...prev,
+        ui: {
+          ...prev.ui,
+          selectedId: instanceBlock.id,
+          selectedIds: [instanceBlock.id],
+          inspectorTab: 'block',
+        },
+      }));
+    }
+    return {
+      ...res,
+      definitionId: res.ok ? definition.id : undefined,
+      instanceId: res.ok ? instanceBlock.id : undefined,
+    };
+  };
+
+  enterComponentEditMode = (definitionId: string): boolean => {
+    const def = (this.state.document.project.componentDefinitions || []).find((d) => d.id === definitionId);
+    if (!def) return false;
+    this.activeTransactionBaseline = null;
+    const nextIndex = buildBlockIndex(def.rootTree);
+    this.setState((prev) => ({
+      ...prev,
+      document: { ...prev.document, blockIndex: nextIndex },
+      ui: {
+        ...prev.ui,
+        editingComponentId: def.id,
+        selectedId: def.rootTree[0]?.id ?? null,
+        selectedIds: def.rootTree[0] ? [def.rootTree[0].id] : [],
+        hoveredId: null,
+        activeStyleClassId: null,
+        liveStylePreview: null,
+      },
+    }));
+    return true;
+  };
+
+  exitComponentEditMode = (): void => {
+    this.activeTransactionBaseline = null;
+    const pageBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const nextIndex = buildBlockIndex(pageBlocks);
+    this.setState((prev) => ({
+      ...prev,
+      document: { ...prev.document, blockIndex: nextIndex },
+      ui: {
+        ...prev.ui,
+        editingComponentId: null,
+        selectedId: null,
+        selectedIds: [],
+        hoveredId: null,
+        activeStyleClassId: null,
+        liveStylePreview: null,
+      },
+    }));
+  };
+
+  insertComponentInstance = (
+    definitionId: string,
+    index?: number,
+    parentId?: string
+  ): MutationFeedback & { instanceId?: string } => {
+    const defs = this.state.document.project.componentDefinitions || [];
+    const def = defs.find((d) => d.id === definitionId);
+    if (!def) return { ok: false, reason: 'Component definition not found.' };
+
+    if (this.state.ui.editingComponentId) {
+      if (wouldCreateComponentCycle(defs, this.state.ui.editingComponentId, definitionId)) {
+        const reason = `Cannot nest "${def.name}" inside itself or create a circular dependency.`;
+        this.hooks.onNotify?.({ variant: 'destructive', title: 'Circular component reference', description: reason });
+        return { ok: false, reason };
+      }
+    }
+
+    const instanceBlock: EditorComponent = {
+      id: uid('inst'),
+      type: 'ComponentInstance',
+      props: { label: def.name },
+      styles: {},
+      componentInstance: {
+        definitionId: def.id,
+        ...(def.defaultVariantId ? { selectedVariantId: def.defaultVariantId } : {}),
+      },
+    };
+    const res = this.insertBlockTree(instanceBlock, index, parentId);
+    return { ...res, instanceId: res.ok ? instanceBlock.id : undefined };
+  };
+
+  renameComponentDefinition = (definitionId: string, name: string): MutationFeedback => {
+    const clean = name.trim().slice(0, 80);
+    if (!clean) return { ok: false, reason: 'Component name cannot be empty.' };
+    return this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) =>
+        d.id === definitionId ? { ...d, name: clean, updatedAt: Date.now() } : d
+      ),
+    }));
+  };
+
+  duplicateComponentDefinition = (definitionId: string): MutationFeedback & { definitionId?: string } => {
+    const existing = (this.state.document.project.componentDefinitions || []).find((d) => d.id === definitionId);
+    if (!existing) return { ok: false, reason: 'Component definition not found.' };
+    const copy = duplicateComponentDefinitionPure(existing);
+    const res = this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: [...(current.componentDefinitions || []), copy],
+    }));
+    return { ...res, definitionId: res.ok ? copy.id : undefined };
+  };
+
+  deleteComponentDefinition = (
+    definitionId: string,
+    mode: 'cancel' | 'detach' | 'remove' = 'cancel'
+  ): MutationFeedback => {
+    if (mode === 'cancel') return { ok: false, reason: 'Cancelled.' };
+    const project = this.state.document.project;
+    const def = (project.componentDefinitions || []).find((d) => d.id === definitionId);
+    if (!def) return { ok: false, reason: 'Component definition not found.' };
+
+    const usage = getComponentUsageSummary(project, definitionId);
+    if (mode === 'detach' && usage.referencingDefinitionIds.length > 0) {
+      // Detach nested instances inside referencing definitions as well
+    }
+
+    const res = this.commitDocument((current) => {
+      const transformBlocks = (blocks: EditorComponent[], usedIds: Set<string>): EditorComponent[] => {
+        const out: EditorComponent[] = [];
+        for (const b of blocks) {
+          if (b.type === 'ComponentInstance' && b.componentInstance?.definitionId === definitionId) {
+            if (mode === 'detach') {
+              out.push(...detachComponentInstanceToBlocks(current, b, usedIds));
+            }
+            continue;
+          }
+          let nextB = b;
+          if (b.componentInstance?.slotContent) {
+            const nextSlots: Record<string, EditorComponent[]> = {};
+            for (const [sid, sBlocks] of Object.entries(b.componentInstance.slotContent)) {
+              nextSlots[sid] = Array.isArray(sBlocks) ? transformBlocks(sBlocks, usedIds) : sBlocks;
+            }
+            nextB = { ...nextB, componentInstance: { ...b.componentInstance, slotContent: nextSlots } };
+          }
+          if (nextB.children?.length) {
+            nextB = { ...nextB, children: transformBlocks(nextB.children, usedIds) };
+          }
+          out.push(nextB);
+        }
+        return out;
+      };
+
+      const nextPages = current.pages.map((p) => ({
+        ...p,
+        blocks: transformBlocks(p.blocks, new Set()),
+        abTest: p.abTest
+          ? { ...p.abTest, blocksB: transformBlocks(p.abTest.blocksB, new Set()) }
+          : p.abTest,
+      }));
+
+      const nextDefs = (current.componentDefinitions || [])
+        .filter((d) => d.id !== definitionId)
+        .map((d) => ({
+          ...d,
+          rootTree: transformBlocks(d.rootTree, new Set()),
+        }));
+
+      const nextGlobals = current.globals?.globalAssignments
+        ? {
+            ...current.globals,
+            globalAssignments: current.globals.globalAssignments.filter((a) => a.componentId !== definitionId),
+          }
+        : current.globals;
+
+      return {
+        ...current,
+        componentDefinitions: nextDefs,
+        pages: nextPages,
+        globals: nextGlobals,
+      };
+    });
+
+    if (res.ok && this.state.ui.editingComponentId === definitionId) {
+      this.exitComponentEditMode();
+    }
+    return res;
+  };
+
+  exposeComponentProperty = (
+    definitionId: string,
+    input: {
+      name: string;
+      type: ComponentPropertyType;
+      targetNodeId: string;
+      targetField: string;
+      defaultValue?: string | number | boolean;
+      description?: string;
+      options?: Array<{ label: string; value: string }>;
+    }
+  ): MutationFeedback & { propertyId?: string } => {
+    const def = (this.state.document.project.componentDefinitions || []).find((d) => d.id === definitionId);
+    if (!def) return { ok: false, reason: 'Component definition not found.' };
+    if (!findBlock(def.rootTree, input.targetNodeId)) {
+      return { ok: false, reason: 'Target node was not found inside this component.' };
+    }
+
+    const propDef: ComponentPropertyDef = {
+      id: uid('prop'),
+      name: input.name.trim().slice(0, 120),
+      description: input.description,
+      type: input.type,
+      defaultValue: input.defaultValue ?? '',
+      options: input.options,
+      targetNodeId: input.targetNodeId,
+      targetField: input.targetField,
+    };
+
+    const check = validatePropertyDef(propDef);
+    if (!check.ok) {
+      return { ok: false, reason: check.error };
+    }
+
+    const res = this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) =>
+        d.id === definitionId
+          ? { ...d, properties: [...(d.properties || []), propDef], updatedAt: Date.now() }
+          : d
+      ),
+    }));
+    return { ...res, propertyId: res.ok ? propDef.id : undefined };
+  };
+
+  updateComponentPropertyDef = (
+    definitionId: string,
+    propertyId: string,
+    patch: Partial<Pick<ComponentPropertyDef, 'name' | 'description' | 'defaultValue' | 'options'>>
+  ): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) => {
+        if (d.id !== definitionId) return d;
+        return {
+          ...d,
+          properties: (d.properties || []).map((p) => (p.id === propertyId ? { ...p, ...patch } : p)),
+          updatedAt: Date.now(),
+        };
+      }),
+    }));
+  };
+
+  removeComponentProperty = (definitionId: string, propertyId: string): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) =>
+        d.id === definitionId
+          ? {
+              ...d,
+              properties: (d.properties || []).filter((p) => p.id !== propertyId),
+              updatedAt: Date.now(),
+            }
+          : d
+      ),
+    }));
+  };
+
+  createComponentVariant = (
+    definitionId: string,
+    name: string,
+    seedFromVariantId?: string
+  ): MutationFeedback & { variantId?: string } => {
+    const def = (this.state.document.project.componentDefinitions || []).find((d) => d.id === definitionId);
+    if (!def) return { ok: false, reason: 'Component definition not found.' };
+    const clean = name.trim().slice(0, 60);
+    if (!clean) return { ok: false, reason: 'Variant name cannot be empty.' };
+
+    const seed = seedFromVariantId ? def.variants.find((v) => v.id === seedFromVariantId) : undefined;
+    const variant: ComponentVariantDef = {
+      id: uid('var'),
+      name: clean,
+      propertyValues: seed?.propertyValues ? structuredClone(seed.propertyValues) : undefined,
+      nodeOverrides: seed?.nodeOverrides ? structuredClone(seed.nodeOverrides) : undefined,
+    };
+
+    const res = this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) =>
+        d.id === definitionId
+          ? {
+              ...d,
+              variants: [...(d.variants || []), variant],
+              defaultVariantId: d.defaultVariantId || variant.id,
+              updatedAt: Date.now(),
+            }
+          : d
+      ),
+    }));
+    return { ...res, variantId: res.ok ? variant.id : undefined };
+  };
+
+  renameComponentVariant = (definitionId: string, variantId: string, name: string): MutationFeedback => {
+    const clean = name.trim().slice(0, 60);
+    if (!clean) return { ok: false, reason: 'Variant name cannot be empty.' };
+    return this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) =>
+        d.id === definitionId
+          ? {
+              ...d,
+              variants: (d.variants || []).map((v) => (v.id === variantId ? { ...v, name: clean } : v)),
+              updatedAt: Date.now(),
+            }
+          : d
+      ),
+    }));
+  };
+
+  updateComponentVariantNodeOverride = (
+    definitionId: string,
+    variantId: string,
+    defNodeId: string,
+    overridePatch: Partial<ComponentNodeOverride>
+  ): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) => {
+        if (d.id !== definitionId) return d;
+        return {
+          ...d,
+          variants: (d.variants || []).map((v) => {
+            if (v.id !== variantId) return v;
+            const prev = v.nodeOverrides?.[defNodeId] || {};
+            return {
+              ...v,
+              nodeOverrides: {
+                ...(v.nodeOverrides || {}),
+                [defNodeId]: {
+                  ...prev,
+                  ...(overridePatch.props ? { props: { ...(prev.props || {}), ...overridePatch.props } } : {}),
+                  ...(overridePatch.styles ? { styles: { ...(prev.styles || {}), ...overridePatch.styles } } : {}),
+                  ...(overridePatch.responsive ? { responsive: { ...(prev.responsive || {}), ...overridePatch.responsive } } : {}),
+                  ...(overridePatch.hidden !== undefined ? { hidden: overridePatch.hidden } : {}),
+                },
+              },
+            };
+          }),
+          updatedAt: Date.now(),
+        };
+      }),
+    }));
+  };
+
+  setDefaultComponentVariant = (definitionId: string, variantId: string): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      componentDefinitions: (current.componentDefinitions || []).map((d) =>
+        d.id === definitionId && d.variants.some((v) => v.id === variantId)
+          ? { ...d, defaultVariantId: variantId, updatedAt: Date.now() }
+          : d
+      ),
+    }));
+  };
+
+  deleteComponentVariant = (
+    definitionId: string,
+    variantId: string,
+    reassignToVariantId?: string
+  ): MutationFeedback => {
+    return this.commitDocument((current) => {
+      const def = (current.componentDefinitions || []).find((d) => d.id === definitionId);
+      if (!def) return current;
+      const remaining = (def.variants || []).filter((v) => v.id !== variantId);
+      const fallbackVarId =
+        reassignToVariantId && remaining.some((v) => v.id === reassignToVariantId)
+          ? reassignToVariantId
+          : remaining[0]?.id;
+
+      const remapInstances = (blocks: EditorComponent[]): EditorComponent[] =>
+        blocks.map((b) => {
+          let next = b;
+          if (
+            b.type === 'ComponentInstance' &&
+            b.componentInstance?.definitionId === definitionId &&
+            b.componentInstance.selectedVariantId === variantId
+          ) {
+            next = {
+              ...b,
+              componentInstance: {
+                ...b.componentInstance,
+                selectedVariantId: fallbackVarId,
+              },
+            };
+          }
+          if (next.children?.length) {
+            next = { ...next, children: remapInstances(next.children) };
+          }
+          return next;
+        });
+
+      return {
+        ...current,
+        componentDefinitions: (current.componentDefinitions || []).map((d) =>
+          d.id === definitionId
+            ? {
+                ...d,
+                variants: remaining,
+                defaultVariantId: d.defaultVariantId === variantId ? fallbackVarId : d.defaultVariantId,
+                updatedAt: Date.now(),
+              }
+            : d
+        ),
+        pages: current.pages.map((p) => ({
+          ...p,
+          blocks: remapInstances(p.blocks),
+          abTest: p.abTest ? { ...p.abTest, blocksB: remapInstances(p.abTest.blocksB) } : p.abTest,
+        })),
+      };
+    });
+  };
+
+  updateInstanceVariant = (instanceId: string, variantId: string | undefined): MutationFeedback => {
+    const instance = this.state.document.blockIndex.get(instanceId);
+    if (!instance || instance.type !== 'ComponentInstance' || !instance.componentInstance) {
+      return { ok: false, reason: 'Component instance not found.' };
+    }
+    if (this.isTargetLocked(instanceId)) return this.notifyLocked('edited');
+    const def = (this.state.document.project.componentDefinitions || []).find(
+      (d) => d.id === instance.componentInstance!.definitionId
+    );
+    if (variantId && def && !def.variants.some((v) => v.id === variantId)) {
+      return { ok: false, reason: 'Selected variant does not exist on component definition.' };
+    }
+    return this.updateBlock(instanceId, {
+      componentInstance: {
+        ...instance.componentInstance,
+        selectedVariantId: variantId,
+      },
+    });
+  };
+
+  updateInstancePropertyValue = (
+    instanceId: string,
+    propertyId: string,
+    value: string | number | boolean
+  ): MutationFeedback => {
+    const instance = this.state.document.blockIndex.get(instanceId);
+    if (!instance || instance.type !== 'ComponentInstance' || !instance.componentInstance) {
+      return { ok: false, reason: 'Component instance not found.' };
+    }
+    if (this.isTargetLocked(instanceId)) return this.notifyLocked('edited');
+    if (!isValidComponentId(propertyId)) return { ok: false, reason: 'Invalid property id.' };
+
+    return this.updateBlock(instanceId, {
+      componentInstance: {
+        ...instance.componentInstance,
+        propertyValues: {
+          ...(instance.componentInstance.propertyValues || {}),
+          [propertyId]: value,
+        },
+      },
+    });
+  };
+
+  updateInstanceNodeOverride = (
+    instanceId: string,
+    defNodeId: string,
+    patch: Partial<ComponentNodeOverride>,
+    breakpointId?: string
+  ): MutationFeedback => {
+    const instance = this.state.document.blockIndex.get(instanceId);
+    if (!instance || instance.type !== 'ComponentInstance' || !instance.componentInstance) {
+      return { ok: false, reason: 'Component instance not found.' };
+    }
+    if (this.isTargetLocked(instanceId)) return this.notifyLocked('edited');
+    if (!isValidComponentId(defNodeId)) return { ok: false, reason: 'Invalid definition node id.' };
+
+    const prevNodeOv = instance.componentInstance.nodeOverrides?.[defNodeId] || {};
+    const nextNodeOv: ComponentNodeOverride = { ...prevNodeOv };
+
+    if (patch.props) {
+      nextNodeOv.props = { ...(prevNodeOv.props || {}), ...patch.props };
+    }
+    if (patch.styles) {
+      const { clean, clearedKeys } = validateStylePatch(patch.styles as Record<string, unknown>);
+      if (breakpointId && !isBaseBreakpointId(breakpointId)) {
+        const resp = { ...(prevNodeOv.responsive || {}) };
+        const bucket = this.applyCleanStylePatch(resp[breakpointId] as StyleRecord, clean, clearedKeys);
+        if (Object.keys(bucket).length > 0) resp[breakpointId] = bucket as ComponentStyle;
+        else delete resp[breakpointId];
+        nextNodeOv.responsive = resp;
+      } else {
+        nextNodeOv.styles = this.applyCleanStylePatch(prevNodeOv.styles as StyleRecord, clean, clearedKeys) as ComponentStyle;
+      }
+    }
+    if (patch.hidden !== undefined) {
+      nextNodeOv.hidden = patch.hidden;
+    }
+
+    return this.updateBlock(instanceId, {
+      componentInstance: {
+        ...instance.componentInstance,
+        nodeOverrides: {
+          ...(instance.componentInstance.nodeOverrides || {}),
+          [defNodeId]: nextNodeOv,
+        },
+      },
+    });
+  };
+
+  resetInstanceOverrides = (
+    instanceId: string,
+    scope: {
+      kind: 'all' | 'property' | 'node' | 'breakpoint' | 'variant' | 'slot';
+      key?: string;
+      breakpointId?: string;
+    }
+  ): MutationFeedback => {
+    const instance = this.state.document.blockIndex.get(instanceId);
+    if (!instance || instance.type !== 'ComponentInstance' || !instance.componentInstance) {
+      return { ok: false, reason: 'Component instance not found.' };
+    }
+    if (this.isTargetLocked(instanceId)) return this.notifyLocked('reset');
+
+    const ref = structuredClone(instance.componentInstance);
+    const patch: Partial<EditorComponent> = {};
+
+    switch (scope.kind) {
+      case 'all':
+        delete ref.propertyValues;
+        delete ref.nodeOverrides;
+        delete ref.slotContent;
+        delete ref.selectedVariantId;
+        patch.styles = {};
+        patch.responsive = undefined;
+        break;
+      case 'property':
+        if (scope.key && ref.propertyValues) {
+          delete ref.propertyValues[scope.key];
+          if (Object.keys(ref.propertyValues).length === 0) delete ref.propertyValues;
+        }
+        break;
+      case 'node':
+        if (scope.key && ref.nodeOverrides) {
+          delete ref.nodeOverrides[scope.key];
+          if (Object.keys(ref.nodeOverrides).length === 0) delete ref.nodeOverrides;
+        }
+        break;
+      case 'variant':
+        delete ref.selectedVariantId;
+        break;
+      case 'slot':
+        if (scope.key && ref.slotContent) {
+          delete ref.slotContent[scope.key];
+          if (Object.keys(ref.slotContent).length === 0) delete ref.slotContent;
+        }
+        break;
+      case 'breakpoint':
+        if (scope.breakpointId) {
+          if (instance.responsive?.[scope.breakpointId]) {
+            const nextResp = { ...(instance.responsive || {}) };
+            delete nextResp[scope.breakpointId];
+            patch.responsive = Object.keys(nextResp).length ? nextResp : undefined;
+          }
+          if (ref.nodeOverrides) {
+            for (const ov of Object.values(ref.nodeOverrides)) {
+              if (ov.responsive) delete ov.responsive[scope.breakpointId];
+            }
+          }
+        }
+        break;
+    }
+
+    patch.componentInstance = ref;
+    return this.updateBlock(instanceId, patch);
+  };
+
+  insertBlockIntoSlot = (
+    instanceId: string,
+    slotId: string,
+    blockOrType: BlockType | EditorComponent,
+    index?: number
+  ): MutationFeedback & { blockId?: string } => {
+    const instance = this.state.document.blockIndex.get(instanceId);
+    if (!instance || instance.type !== 'ComponentInstance' || !instance.componentInstance) {
+      return { ok: false, reason: 'Component instance not found.' };
+    }
+    if (this.isTargetLocked(instanceId)) return this.notifyLocked('modified');
+
+    const def = (this.state.document.project.componentDefinitions || []).find(
+      (d) => d.id === instance.componentInstance!.definitionId
+    );
+    const slotDef = def?.slots.find((s) => s.id === slotId);
+    if (def && !slotDef) {
+      return { ok: false, reason: `Slot "${slotId}" does not exist on this component.` };
+    }
+
+    const newBlock = typeof blockOrType === 'string' ? makeBlock(blockOrType) : structuredClone(blockOrType);
+    if (
+      slotDef?.allowedChildTypes?.length &&
+      !slotDef.allowedChildTypes.includes(newBlock.type)
+    ) {
+      return {
+        ok: false,
+        reason: `Block type "${newBlock.type}" is not allowed in slot "${slotDef.name}".`,
+      };
+    }
+
+    if (
+      this.state.ui.editingComponentId &&
+      newBlock.type === 'ComponentInstance' &&
+      newBlock.componentInstance?.definitionId
+    ) {
+      const defs = this.state.document.project.componentDefinitions || [];
+      if (wouldCreateComponentCycle(defs, this.state.ui.editingComponentId, newBlock.componentInstance.definitionId)) {
+        return { ok: false, reason: 'Circular component reference is not allowed.' };
+      }
+    }
+
+    const currentSlotBlocks = instance.componentInstance.slotContent?.[slotId] || [];
+    const at = index === undefined ? currentSlotBlocks.length : Math.max(0, Math.min(index, currentSlotBlocks.length));
+    const nextSlotBlocks = [...currentSlotBlocks.slice(0, at), newBlock, ...currentSlotBlocks.slice(at)];
+
+    const res = this.updateBlock(instanceId, {
+      componentInstance: {
+        ...instance.componentInstance,
+        slotContent: {
+          ...(instance.componentInstance.slotContent || {}),
+          [slotId]: nextSlotBlocks,
+        },
+      },
+    });
+    return { ...res, blockId: res.ok ? newBlock.id : undefined };
+  };
+
+  removeSlotBlock = (instanceId: string, slotId: string, blockId: string): MutationFeedback => {
+    const instance = this.state.document.blockIndex.get(instanceId);
+    if (!instance || instance.type !== 'ComponentInstance' || !instance.componentInstance) {
+      return { ok: false, reason: 'Component instance not found.' };
+    }
+    if (this.isTargetLocked(instanceId)) return this.notifyLocked('modified');
+    const prev = instance.componentInstance.slotContent?.[slotId];
+    if (!Array.isArray(prev)) return { ok: false, reason: 'Slot has no instance override.' };
+
+    return this.updateBlock(instanceId, {
+      componentInstance: {
+        ...instance.componentInstance,
+        slotContent: {
+          ...(instance.componentInstance.slotContent || {}),
+          [slotId]: prev.filter((b) => b.id !== blockId),
+        },
+      },
+    });
+  };
+
+  resetSlotContent = (instanceId: string, slotId: string): MutationFeedback => {
+    return this.resetInstanceOverrides(instanceId, { kind: 'slot', key: slotId });
+  };
+
+  detachComponentInstance = (instanceId: string): MutationFeedback & { detachedIds: string[] } => {
+    if (!this.canEditStructure) {
+      return { ok: false, reason: 'Current role cannot detach components.', detachedIds: [] };
+    }
+    const instance = this.state.document.blockIndex.get(instanceId);
+    if (!instance || instance.type !== 'ComponentInstance' || !instance.componentInstance) {
+      return { ok: false, reason: 'Selected block is not a component instance.', detachedIds: [] };
+    }
+    if (this.isTargetLocked(instanceId)) {
+      return { ...this.notifyLocked('detached'), detachedIds: [] };
+    }
+
+    const existingIds = new Set(Array.from(this.state.document.blockIndex.keys()));
+    const detached = detachComponentInstanceToBlocks(this.state.document.project, instance, existingIds);
+    if (detached.length === 0) {
+      return { ok: false, reason: 'Cannot detach instance because its component definition is missing.', detachedIds: [] };
+    }
+
+    const res = this.commitDocument((current) =>
+      mapActiveEditorBlocks(current, this.state.ui, (blocks) => {
+        const replace = (list: EditorComponent[]): EditorComponent[] => {
+          const out: EditorComponent[] = [];
+          for (const b of list) {
+            if (b.id === instanceId) {
+              out.push(...detached);
+            } else if (b.children?.length) {
+              out.push({ ...b, children: replace(b.children) });
+            } else {
+              out.push(b);
+            }
+          }
+          return out;
+        };
+        return replace(blocks);
+      })
+    );
+
+    const detachedIds = detached.map((b) => b.id);
+    if (res.ok) {
+      this.setState((prev) => ({
+        ...prev,
+        ui: {
+          ...prev.ui,
+          selectedId: detachedIds[0] ?? null,
+          selectedIds: detachedIds,
+        },
+      }));
+    }
+    return { ...res, detachedIds };
+  };
+
+  // -------------------------------------------------------------------------
+  // Phase 05: Global Component Assignments
+  // -------------------------------------------------------------------------
+  assignGlobalComponent = (
+    role: GlobalComponentRole,
+    componentId: string,
+    opts?: { excludedPageIds?: string[]; order?: number }
+  ): MutationFeedback & { assignmentId?: string } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot assign global components.' };
+    const def = (this.state.document.project.componentDefinitions || []).find((d) => d.id === componentId);
+    if (!def) return { ok: false, reason: 'Component definition not found.' };
+
+    const assignment: GlobalComponentAssignment = {
+      id: uid('gcomp'),
+      role,
+      componentId,
+      enabled: true,
+      excludedPageIds: opts?.excludedPageIds,
+      order: opts?.order ?? 0,
+    };
+
+    const res = this.commitDocument((current) => {
+      const prevAssigns = current.globals?.globalAssignments || [];
+      // For header/footer/announcement singleton roles, replace existing assignment of same role
+      const filtered =
+        role === 'section'
+          ? prevAssigns
+          : prevAssigns.filter((a) => a.role !== role);
+      return {
+        ...current,
+        globals: {
+          ...current.globals,
+          globalAssignments: [...filtered, assignment],
+        },
+      };
+    });
+    return { ...res, assignmentId: res.ok ? assignment.id : undefined };
+  };
+
+  toggleGlobalAssignment = (assignmentId: string, enabled: boolean): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      globals: {
+        ...current.globals,
+        globalAssignments: (current.globals?.globalAssignments || []).map((a) =>
+          a.id === assignmentId ? { ...a, enabled } : a
+        ),
+      },
+    }));
+  };
+
+  toggleGlobalPageExclusion = (assignmentId: string, pageId: string): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      globals: {
+        ...current.globals,
+        globalAssignments: (current.globals?.globalAssignments || []).map((a) => {
+          if (a.id !== assignmentId) return a;
+          const prevEx = a.excludedPageIds || [];
+          const nextEx = prevEx.includes(pageId)
+            ? prevEx.filter((id) => id !== pageId)
+            : [...prevEx, pageId];
+          return { ...a, excludedPageIds: nextEx };
+        }),
+      },
+    }));
+  };
+
+  removeGlobalAssignment = (assignmentId: string): MutationFeedback => {
+    return this.commitDocument((current) => ({
+      ...current,
+      globals: {
+        ...current.globals,
+        globalAssignments: (current.globals?.globalAssignments || []).filter((a) => a.id !== assignmentId),
+      },
     }));
   };
 }

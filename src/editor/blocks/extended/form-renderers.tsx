@@ -34,7 +34,7 @@ export function FormContainerRenderer({ block, props, resolved, ctx }: TypedBloc
         style={{ maxWidth: 640, margin: '0 auto', display: 'grid', gap: 12, ...innerLayout }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!ctx.allowInteractions) return;
+          if (!(ctx.mode !== 'editor')) return;
           const formEl = e.currentTarget;
           if (!formEl.checkValidity()) {
             formEl.reportValidity();
@@ -79,7 +79,7 @@ export function TextFieldRenderer({ block, props, resolved, ctx }: TypedBlockRen
           type={inputType}
           required={Boolean(props.required)}
           placeholder={props.placeholder || ''}
-          readOnly={!ctx.allowInteractions}
+          readOnly={!(ctx.mode !== 'editor')}
           autoComplete="off"
           style={{
             height: 40,
@@ -111,7 +111,7 @@ export function TextareaFieldRenderer({ block, props, resolved, ctx }: TypedBloc
           rows={Math.max(2, Math.min(12, Number(props.rows) || 4))}
           required={Boolean(props.required)}
           placeholder={props.placeholder || ''}
-          readOnly={!ctx.allowInteractions}
+          readOnly={!(ctx.mode !== 'editor')}
           style={{
             padding: '10px 12px',
             borderRadius: resolved.radius,
@@ -146,9 +146,9 @@ export function SelectFieldRenderer({ block, props, resolved, ctx }: TypedBlockR
           aria-labelledby={labelId}
           aria-haspopup="listbox"
           aria-expanded={open}
-          onClick={() => { if (ctx.allowInteractions) setOpen((v) => !v); }}
+          onClick={() => { if ((ctx.mode !== 'editor')) setOpen((v) => !v); }}
           onKeyDown={(e) => {
-            if (!ctx.allowInteractions) return;
+            if (!(ctx.mode !== 'editor')) return;
             if (e.key === 'Escape') setOpen(false);
             else if (e.key === 'ArrowDown') {
               e.preventDefault();
@@ -244,7 +244,7 @@ export function CheckboxFieldRenderer({ block, props, resolved, ctx }: TypedBloc
           type="checkbox"
           checked={checked}
           required={Boolean(props.required)}
-          onChange={(e) => { if (ctx.allowInteractions) setChecked(e.target.checked); }}
+          onChange={(e) => { if ((ctx.mode !== 'editor')) setChecked(e.target.checked); }}
           style={{ width: 16, height: 16, accentColor: ctx.theme.primary }}
         />
         <span>{props.label}</span>
@@ -269,7 +269,7 @@ export function RadioGroupFieldRenderer({ block, props, resolved, ctx }: TypedBl
               value={opt}
               checked={value === opt}
               required={Boolean(props.required)}
-              onChange={() => { if (ctx.allowInteractions) setValue(opt); }}
+              onChange={() => { if ((ctx.mode !== 'editor')) setValue(opt); }}
               style={{ accentColor: ctx.theme.primary }}
             />
             <span>{opt}</span>
@@ -301,7 +301,7 @@ export function RangeFieldRenderer({ block, props, resolved, ctx }: TypedBlockRe
           max={max}
           step={step}
           value={val}
-          onChange={(e) => { if (ctx.allowInteractions) setVal(Number(e.target.value)); }}
+          onChange={(e) => { if ((ctx.mode !== 'editor')) setVal(Number(e.target.value)); }}
           style={{ width: '100%', accentColor: ctx.theme.primary }}
         />
       </label>
@@ -324,7 +324,7 @@ export function DateFieldRenderer({ block, props, resolved, ctx }: TypedBlockRen
           min={props.min || undefined}
           max={props.max || undefined}
           required={Boolean(props.required)}
-          readOnly={!ctx.allowInteractions}
+          readOnly={!(ctx.mode !== 'editor')}
           style={{
             height: 40,
             padding: '0 12px',
@@ -352,7 +352,7 @@ export function FileFieldRenderer({ block, props, resolved, ctx }: TypedBlockRen
           name={props.name || 'file'}
           type="file"
           accept={props.accept || undefined}
-          disabled={!ctx.allowInteractions}
+          disabled={!(ctx.mode !== 'editor')}
           onChange={(e) => {
             const f = e.target.files?.[0];
             setSelectedName(f ? `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)` : '');
@@ -374,7 +374,7 @@ export function FormButtonRenderer({ props, resolved, ctx }: TypedBlockRenderPro
       <button
         type={isReset ? 'reset' : 'submit'}
         className="cc-btn-target"
-        onClick={(e) => { if (!ctx.allowInteractions) e.preventDefault(); }}
+        onClick={(e) => { if (!(ctx.mode !== 'editor')) e.preventDefault(); }}
         style={{
           height: 40,
           padding: '0 20px',

@@ -10,6 +10,7 @@ import {
   Globe,
   Heart,
   Layers,
+  type LucideIcon,
   Mail,
   Phone,
   Shield,
@@ -36,7 +37,7 @@ import type { TypedBlockRenderProps } from '@/editor/rendering/render-contract';
 import { EditableText } from '@/editor/blocks/shared';
 import { sanitizeCssColor, sanitizeImageUrl, sanitizeLinkUrl } from '@/lib/sanitize';
 
-const ICON_MAP: Record<string, React.ComponentType<{ size?: number; strokeWidth?: number; color?: string; 'aria-hidden'?: boolean }>> = {
+const ICON_MAP: Record<string, LucideIcon> = {
   sparkles: Sparkles,
   check: Check,
   star: Star,
@@ -95,8 +96,8 @@ export function BadgeRenderer({ block, props, resolved, ctx }: TypedBlockRenderP
         >
           <EditableText
             value={props.text || 'Badge'}
-            editable={ctx.canInlineEdit}
-            onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, text: next } })}
+            editable={ctx.editable}
+            onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, text: next } })}
           />
         </span>
       </div>
@@ -185,8 +186,8 @@ export function BlockquoteRenderer({ block, props, resolved, ctx }: TypedBlockRe
           &ldquo;
           <EditableText
             value={props.quote || ''}
-            editable={ctx.canInlineEdit}
-            onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, quote: next } })}
+            editable={ctx.editable}
+            onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, quote: next } })}
           />
           &rdquo;
         </blockquote>
@@ -196,8 +197,8 @@ export function BlockquoteRenderer({ block, props, resolved, ctx }: TypedBlockRe
               <EditableText
                 tag="strong"
                 value={props.author}
-                editable={ctx.canInlineEdit}
-                onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, author: next } })}
+                editable={ctx.editable}
+                onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, author: next } })}
               />
             )}
             {props.citation && (
@@ -238,7 +239,7 @@ export function CodeBlockRenderer({ props, resolved, ctx }: TypedBlockRenderProp
   const [copied, setCopied] = useState(false);
   const lines = String(props.code ?? '').split('\n');
   const handleCopy = async () => {
-    if (!ctx.allowInteractions) return;
+    if (!(ctx.mode !== 'editor')) return;
     try {
       await navigator.clipboard?.writeText(String(props.code ?? ''));
       setCopied(true);
@@ -350,7 +351,7 @@ export function TextLinkRenderer({ block, props, resolved, ctx }: TypedBlockRend
           target={props.openInNewTab ? '_blank' : undefined}
           rel={isExt ? 'noopener noreferrer' : undefined}
           onClick={(e) => {
-            if (!ctx.allowInteractions || safeHref === '#') {
+            if (!(ctx.mode !== 'editor') || safeHref === '#') {
               e.preventDefault();
             } else if (ctx.onNavigate && !safeHref.startsWith('http') && !safeHref.startsWith('mailto:') && !safeHref.startsWith('tel:')) {
               e.preventDefault();
@@ -367,8 +368,8 @@ export function TextLinkRenderer({ block, props, resolved, ctx }: TypedBlockRend
         >
           <EditableText
             value={props.label || 'Link'}
-            editable={ctx.canInlineEdit}
-            onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, label: next } })}
+            editable={ctx.editable}
+            onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, label: next } })}
           />
         </a>
       </div>

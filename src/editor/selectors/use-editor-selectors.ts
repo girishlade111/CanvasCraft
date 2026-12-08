@@ -6,16 +6,23 @@ import type {
   BreakpointEditingMode,
   CanvasTool,
   CanvasViewportState,
+  ComponentDefinition,
+  ComponentNodeOverride,
+  ComponentPropertyDef,
+  ComponentPropertyType,
   ComponentStyle,
   CssAnimationSpec,
   DesignToken,
   EditorComponent,
+  GlobalComponentAssignment,
+  GlobalComponentRole,
   InspectorTab,
   PreviewDevice,
   ResponsiveAnimationOverride,
   ResponsiveBreakpoint,
   ResponsiveMediaEntry,
   ResponsiveVisibilityState,
+  ReusableSectionTemplate,
   SitePage,
   SiteProject,
   SiteTheme,
@@ -33,7 +40,7 @@ import type {
   LiveStylePreview,
   MutationFeedback,
 } from '@/editor/store/editor-store';
-import { getActivePageBlocks } from '@/editor/store/editor-store';
+import { getActiveEditorBlocks } from '@/editor/store/editor-store';
 import { findPage } from '@/lib/editor-data';
 
 export interface EditorActions {
@@ -192,6 +199,103 @@ export interface EditorActions {
   saveNow: () => Promise<boolean>;
   retrySave: () => Promise<boolean>;
   openMediaLibrary: (onSelect?: (url: string) => void) => void;
+  insertSectionBlocks: (
+    rawBlocks: EditorComponent[],
+    index?: number,
+    parentId?: string
+  ) => MutationFeedback & { insertedIds: string[] };
+  saveReusableSection: (
+    name: string,
+    category?: string,
+    blockIds?: string[]
+  ) => MutationFeedback & { sectionId?: string };
+  renameReusableSection: (sectionId: string, name: string) => MutationFeedback;
+  duplicateReusableSection: (sectionId: string) => MutationFeedback & { sectionId?: string };
+  deleteReusableSection: (sectionId: string) => MutationFeedback;
+  createComponentFromSelection: (
+    name: string,
+    category?: string,
+    blockIds?: string[]
+  ) => MutationFeedback & { definitionId?: string; instanceId?: string };
+  enterComponentEditMode: (definitionId: string) => boolean;
+  exitComponentEditMode: () => void;
+  insertComponentInstance: (
+    definitionId: string,
+    index?: number,
+    parentId?: string
+  ) => MutationFeedback & { instanceId?: string };
+  renameComponentDefinition: (definitionId: string, name: string) => MutationFeedback;
+  duplicateComponentDefinition: (definitionId: string) => MutationFeedback & { definitionId?: string };
+  deleteComponentDefinition: (definitionId: string, mode?: 'cancel' | 'detach' | 'remove') => MutationFeedback;
+  exposeComponentProperty: (
+    definitionId: string,
+    input: {
+      name: string;
+      type: ComponentPropertyType;
+      targetNodeId: string;
+      targetField: string;
+      defaultValue?: string | number | boolean;
+      description?: string;
+      options?: Array<{ label: string; value: string }>;
+    }
+  ) => MutationFeedback & { propertyId?: string };
+  updateComponentPropertyDef: (
+    definitionId: string,
+    propertyId: string,
+    patch: Partial<Pick<ComponentPropertyDef, 'name' | 'description' | 'defaultValue' | 'options'>>
+  ) => MutationFeedback;
+  removeComponentProperty: (definitionId: string, propertyId: string) => MutationFeedback;
+  createComponentVariant: (
+    definitionId: string,
+    name: string,
+    seedFromVariantId?: string
+  ) => MutationFeedback & { variantId?: string };
+  renameComponentVariant: (definitionId: string, variantId: string, name: string) => MutationFeedback;
+  updateComponentVariantNodeOverride: (
+    definitionId: string,
+    variantId: string,
+    defNodeId: string,
+    overridePatch: Partial<ComponentNodeOverride>
+  ) => MutationFeedback;
+  setDefaultComponentVariant: (definitionId: string, variantId: string) => MutationFeedback;
+  deleteComponentVariant: (definitionId: string, variantId: string, reassignToVariantId?: string) => MutationFeedback;
+  updateInstanceVariant: (instanceId: string, variantId: string | undefined) => MutationFeedback;
+  updateInstancePropertyValue: (
+    instanceId: string,
+    propertyId: string,
+    value: string | number | boolean
+  ) => MutationFeedback;
+  updateInstanceNodeOverride: (
+    instanceId: string,
+    defNodeId: string,
+    patch: Partial<ComponentNodeOverride>,
+    breakpointId?: string
+  ) => MutationFeedback;
+  resetInstanceOverrides: (
+    instanceId: string,
+    scope: {
+      kind: 'all' | 'property' | 'node' | 'breakpoint' | 'variant' | 'slot';
+      key?: string;
+      breakpointId?: string;
+    }
+  ) => MutationFeedback;
+  insertBlockIntoSlot: (
+    instanceId: string,
+    slotId: string,
+    blockOrType: BlockType | EditorComponent,
+    index?: number
+  ) => MutationFeedback & { blockId?: string };
+  removeSlotBlock: (instanceId: string, slotId: string, blockId: string) => MutationFeedback;
+  resetSlotContent: (instanceId: string, slotId: string) => MutationFeedback;
+  detachComponentInstance: (instanceId: string) => MutationFeedback & { detachedIds: string[] };
+  assignGlobalComponent: (
+    role: GlobalComponentRole,
+    componentId: string,
+    opts?: { excludedPageIds?: string[]; order?: number }
+  ) => MutationFeedback & { assignmentId?: string };
+  toggleGlobalAssignment: (assignmentId: string, enabled: boolean) => MutationFeedback;
+  toggleGlobalPageExclusion: (assignmentId: string, pageId: string) => MutationFeedback;
+  removeGlobalAssignment: (assignmentId: string) => MutationFeedback;
 }
 
 export interface EditorStoreProviderValue {
@@ -267,7 +371,23 @@ export function useActivePage(): SitePage {
 }
 
 export function useActiveBlocks(): EditorComponent[] {
-  return useEditorSelector((s) => getActivePageBlocks(s.document.project, s.ui.activeVariant));
+  return useEditorSelector((s) => getActiveEditorBlocks(s.document.project, s.ui));
+}
+
+export function useEditingComponentId(): string | null {
+  return useEditorSelector((s) => s.ui.editingComponentId);
+}
+
+export function useComponentDefinitions(): ComponentDefinition[] {
+  return useEditorSelector((s) => s.document.project.componentDefinitions || []);
+}
+
+export function useReusableSections(): ReusableSectionTemplate[] {
+  return useEditorSelector((s) => s.document.project.reusableSections || []);
+}
+
+export function useGlobalAssignments(): GlobalComponentAssignment[] {
+  return useEditorSelector((s) => s.document.project.globals?.globalAssignments || []);
 }
 
 export function useEditorTheme(): SiteTheme {
@@ -402,6 +522,38 @@ export function buildStableEditorActions(
     saveNow: extra.saveNow,
     retrySave: extra.retrySave,
     openMediaLibrary: extra.openMediaLibrary,
+    insertSectionBlocks: store.insertSectionBlocks,
+    saveReusableSection: store.saveReusableSection,
+    renameReusableSection: store.renameReusableSection,
+    duplicateReusableSection: store.duplicateReusableSection,
+    deleteReusableSection: store.deleteReusableSection,
+    createComponentFromSelection: store.createComponentFromSelection,
+    enterComponentEditMode: store.enterComponentEditMode,
+    exitComponentEditMode: store.exitComponentEditMode,
+    insertComponentInstance: store.insertComponentInstance,
+    renameComponentDefinition: store.renameComponentDefinition,
+    duplicateComponentDefinition: store.duplicateComponentDefinition,
+    deleteComponentDefinition: store.deleteComponentDefinition,
+    exposeComponentProperty: store.exposeComponentProperty,
+    updateComponentPropertyDef: store.updateComponentPropertyDef,
+    removeComponentProperty: store.removeComponentProperty,
+    createComponentVariant: store.createComponentVariant,
+    renameComponentVariant: store.renameComponentVariant,
+    updateComponentVariantNodeOverride: store.updateComponentVariantNodeOverride,
+    setDefaultComponentVariant: store.setDefaultComponentVariant,
+    deleteComponentVariant: store.deleteComponentVariant,
+    updateInstanceVariant: store.updateInstanceVariant,
+    updateInstancePropertyValue: store.updateInstancePropertyValue,
+    updateInstanceNodeOverride: store.updateInstanceNodeOverride,
+    resetInstanceOverrides: store.resetInstanceOverrides,
+    insertBlockIntoSlot: store.insertBlockIntoSlot,
+    removeSlotBlock: store.removeSlotBlock,
+    resetSlotContent: store.resetSlotContent,
+    detachComponentInstance: store.detachComponentInstance,
+    assignGlobalComponent: store.assignGlobalComponent,
+    toggleGlobalAssignment: store.toggleGlobalAssignment,
+    toggleGlobalPageExclusion: store.toggleGlobalPageExclusion,
+    removeGlobalAssignment: store.removeGlobalAssignment,
   };
 }
 

@@ -31,9 +31,9 @@ export function TooltipRenderer({ props, resolved, ctx }: TypedBlockRenderProps<
       <div style={{ maxWidth: ctx.theme.maxWidth, margin: '0 auto', position: 'relative', display: 'inline-block' }}>
         <button
           type="button"
-          onMouseEnter={() => { if (ctx.allowInteractions) setOpen(true); }}
+          onMouseEnter={() => { if ((ctx.mode !== 'editor')) setOpen(true); }}
           onMouseLeave={() => setOpen(false)}
-          onFocus={() => { if (ctx.allowInteractions) setOpen(true); }}
+          onFocus={() => { if ((ctx.mode !== 'editor')) setOpen(true); }}
           onBlur={() => setOpen(false)}
           onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
           style={{
@@ -81,7 +81,7 @@ export function PopoverRenderer({ props, resolved, ctx }: TypedBlockRenderProps<
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => { if (ctx.allowInteractions) setOpen((v) => !v); }}
+          onClick={() => { if ((ctx.mode !== 'editor')) setOpen((v) => !v); }}
           onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
           style={{
             height: 36,
@@ -135,7 +135,7 @@ export function DialogRenderer({ props, resolved, ctx }: TypedBlockRenderProps<D
         <button
           type="button"
           className="cc-btn-target"
-          onClick={() => { if (ctx.allowInteractions) setOpen(true); }}
+          onClick={() => { if ((ctx.mode !== 'editor')) setOpen(true); }}
           style={{
             height: 40,
             padding: '0 18px',
@@ -190,7 +190,7 @@ export function DrawerRenderer({ props, resolved, ctx }: TypedBlockRenderProps<D
         <button
           type="button"
           className="cc-btn-target"
-          onClick={() => { if (ctx.allowInteractions) setOpen(true); }}
+          onClick={() => { if ((ctx.mode !== 'editor')) setOpen(true); }}
           style={{
             height: 38,
             padding: '0 16px',
@@ -237,7 +237,7 @@ export function CollapsibleRenderer({ props, resolved, ctx }: TypedBlockRenderPr
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => { if (ctx.allowInteractions) setOpen((v) => !v); }}
+          onClick={() => { if ((ctx.mode !== 'editor')) setOpen((v) => !v); }}
           style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: 'transparent', border: 0, color: 'inherit', fontSize: 14, fontWeight: 500, cursor: 'pointer', textAlign: 'left' }}
         >
           <span>{props.summary}</span>
@@ -267,7 +267,7 @@ export function ToggleSwitchRenderer({ props, resolved, ctx }: TypedBlockRenderP
           role="switch"
           aria-checked={checked}
           aria-label={props.label || 'Toggle'}
-          onClick={() => { if (ctx.allowInteractions) setChecked((v) => !v); }}
+          onClick={() => { if ((ctx.mode !== 'editor')) setChecked((v) => !v); }}
           style={{
             width: 44,
             height: 24,
@@ -304,7 +304,7 @@ export function SegmentedControlRenderer({ props, resolved, ctx }: TypedBlockRen
                 type="button"
                 role="tab"
                 aria-selected={isAct}
-                onClick={() => { if (ctx.allowInteractions) setSelected(opt.value); }}
+                onClick={() => { if ((ctx.mode !== 'editor')) setSelected(opt.value); }}
                 style={{
                   padding: '6px 14px',
                   borderRadius: Math.max(4, resolved.radius - 2),
@@ -369,7 +369,7 @@ export function AlertBannerRenderer({ props, resolved, ctx }: TypedBlockRenderPr
           <button
             type="button"
             aria-label="Dismiss alert"
-            onClick={() => { if (ctx.allowInteractions) setDismissed(true); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setDismissed(true); }}
             style={{ background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer', padding: 2 }}
           >
             <X size={15} />
@@ -392,7 +392,7 @@ export function StepperRenderer({ props, resolved, ctx }: TypedBlockRenderProps<
             <button
               key={idx}
               type="button"
-              onClick={() => { if (ctx.allowInteractions) setStep(idx); }}
+              onClick={() => { if ((ctx.mode !== 'editor')) setStep(idx); }}
               style={{
                 padding: '5px 11px',
                 borderRadius: 999,
@@ -412,7 +412,7 @@ export function StepperRenderer({ props, resolved, ctx }: TypedBlockRenderProps<
           <button
             type="button"
             disabled={step <= 0}
-            onClick={() => { if (ctx.allowInteractions) setStep((s) => Math.max(0, s - 1)); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setStep((s) => Math.max(0, s - 1)); }}
             style={{ height: 32, padding: '0 12px', borderRadius: 6, border: `1px solid ${ctx.theme.muted}44`, background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer', opacity: step <= 0 ? 0.4 : 1 }}
           >
             Back
@@ -420,7 +420,7 @@ export function StepperRenderer({ props, resolved, ctx }: TypedBlockRenderProps<
           <button
             type="button"
             disabled={step >= steps.length - 1}
-            onClick={() => { if (ctx.allowInteractions) setStep((s) => Math.min(steps.length - 1, s + 1)); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setStep((s) => Math.min(steps.length - 1, s + 1)); }}
             style={{ height: 32, padding: '0 12px', borderRadius: 6, border: 0, background: ctx.theme.primary, color: '#ffffff', fontSize: 12, cursor: 'pointer', opacity: step >= steps.length - 1 ? 0.4 : 1 }}
           >
             Next step

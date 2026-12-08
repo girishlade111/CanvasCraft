@@ -31,7 +31,7 @@ export function BreadcrumbsRenderer({ props, resolved, ctx }: TypedBlockRenderPr
                 {isLast ? (
                   <span aria-current="page" style={{ fontWeight: 600 }}>{item.label}</span>
                 ) : (
-                  <SmartLink item={item} onNavigate={ctx.allowInteractions ? ctx.onNavigate : undefined} style={{ opacity: 0.78, textDecoration: 'none' }} />
+                  <SmartLink item={item} onNavigate={(ctx.mode !== 'editor') ? ctx.onNavigate : undefined} style={{ opacity: 0.78, textDecoration: 'none' }} />
                 )}
                 {!isLast && <span aria-hidden style={{ opacity: 0.45 }}>{sep}</span>}
               </li>
@@ -55,7 +55,7 @@ export function VerticalNavRenderer({ props, resolved, ctx }: TypedBlockRenderPr
               <a
                 href={sanitizeLinkUrl(link.url || '#')}
                 onClick={(e) => {
-                  if (!ctx.allowInteractions) {
+                  if (!(ctx.mode !== 'editor')) {
                     e.preventDefault();
                     return;
                   }
@@ -100,7 +100,7 @@ export function DropdownMenuRenderer({ props, resolved, ctx }: TypedBlockRenderP
           type="button"
           aria-expanded={open}
           aria-haspopup="menu"
-          onClick={() => { if (ctx.allowInteractions) setOpen((v) => !v); }}
+          onClick={() => { if ((ctx.mode !== 'editor')) setOpen((v) => !v); }}
           onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
           style={{
             display: 'inline-flex',
@@ -143,7 +143,7 @@ export function DropdownMenuRenderer({ props, resolved, ctx }: TypedBlockRenderP
                 onClick={(e) => {
                   setOpen(false);
                   const safe = sanitizeLinkUrl(item.url || '#');
-                  if (!ctx.allowInteractions || safe === '#') e.preventDefault();
+                  if (!(ctx.mode !== 'editor') || safe === '#') e.preventDefault();
                   else if (ctx.onNavigate && !safe.startsWith('http')) {
                     e.preventDefault();
                     ctx.onNavigate(safe);
@@ -173,7 +173,7 @@ export function MegaMenuRenderer({ props, resolved, ctx }: TypedBlockRenderProps
           <button
             type="button"
             aria-expanded={open}
-            onClick={() => { if (ctx.allowInteractions) setOpen((v) => !v); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setOpen((v) => !v); }}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -198,7 +198,7 @@ export function MegaMenuRenderer({ props, resolved, ctx }: TypedBlockRenderProps
                 <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.7, marginBottom: 8 }}>{grp.title}</div>
                 <div style={{ display: 'grid', gap: 6 }}>
                   {(grp.links || []).map((link, j) => (
-                    <SmartLink key={j} item={link} onNavigate={ctx.allowInteractions ? ctx.onNavigate : undefined} style={{ fontSize: 13.5, textDecoration: 'none' }} />
+                    <SmartLink key={j} item={link} onNavigate={(ctx.mode !== 'editor') ? ctx.onNavigate : undefined} style={{ fontSize: 13.5, textDecoration: 'none' }} />
                   ))}
                 </div>
               </div>
@@ -220,7 +220,7 @@ export function PaginationRenderer({ props, resolved, ctx }: TypedBlockRenderPro
           <button
             type="button"
             disabled={page <= 1}
-            onClick={() => { if (ctx.allowInteractions) setPage((p) => Math.max(1, p - 1)); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setPage((p) => Math.max(1, p - 1)); }}
             style={{ height: 34, padding: '0 12px', borderRadius: 6, border: `1px solid ${ctx.theme.muted}44`, background: 'transparent', color: 'inherit', fontSize: 12.5, cursor: 'pointer', opacity: page <= 1 ? 0.4 : 1 }}
           >
             Previous
@@ -231,7 +231,7 @@ export function PaginationRenderer({ props, resolved, ctx }: TypedBlockRenderPro
             key={n}
             type="button"
             aria-current={page === n ? 'page' : undefined}
-            onClick={() => { if (ctx.allowInteractions) setPage(n); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setPage(n); }}
             style={{
               height: 34,
               minWidth: 34,
@@ -251,7 +251,7 @@ export function PaginationRenderer({ props, resolved, ctx }: TypedBlockRenderPro
           <button
             type="button"
             disabled={page >= total}
-            onClick={() => { if (ctx.allowInteractions) setPage((p) => Math.min(total, p + 1)); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setPage((p) => Math.min(total, p + 1)); }}
             style={{ height: 34, padding: '0 12px', borderRadius: 6, border: `1px solid ${ctx.theme.muted}44`, background: 'transparent', color: 'inherit', fontSize: 12.5, cursor: 'pointer', opacity: page >= total ? 0.4 : 1 }}
           >
             Next
@@ -301,7 +301,7 @@ export function TableOfContentsRenderer({ props, resolved, ctx }: TypedBlockRend
               <a
                 href={`#${String(item.anchorId || '').replace(/[^a-zA-Z0-9_-]/g, '')}`}
                 onClick={(e) => {
-                  if (!ctx.allowInteractions) {
+                  if (!(ctx.mode !== 'editor')) {
                     e.preventDefault();
                     return;
                   }
@@ -333,7 +333,7 @@ export function BackToTopRenderer({ props, resolved, ctx }: TypedBlockRenderProp
           type="button"
           className="cc-btn-target"
           onClick={() => {
-            if (ctx.allowInteractions && typeof window !== 'undefined') {
+            if ((ctx.mode !== 'editor') && typeof window !== 'undefined') {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }
           }}
@@ -367,7 +367,7 @@ export function SkipLinkRenderer({ props, resolved, ctx }: TypedBlockRenderProps
         <a
           href={`#${targetId}`}
           onClick={(e) => {
-            if (!ctx.allowInteractions) {
+            if (!(ctx.mode !== 'editor')) {
               e.preventDefault();
             } else if (ctx.onNavigate) {
               e.preventDefault();

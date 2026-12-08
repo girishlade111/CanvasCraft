@@ -156,6 +156,11 @@ export function countTokenReferences(project: SiteProject, tokenId: string): num
           }
         }
       }
+      if (b.componentInstance?.slotContent) {
+        for (const slotBlocks of Object.values(b.componentInstance.slotContent)) {
+          if (Array.isArray(slotBlocks)) walkBlocks(slotBlocks);
+        }
+      }
       if (b.children?.length) walkBlocks(b.children);
     }
   };
@@ -163,6 +168,12 @@ export function countTokenReferences(project: SiteProject, tokenId: string): num
   for (const page of project.pages) {
     walkBlocks(page.blocks);
     if (page.abTest?.blocksB?.length) walkBlocks(page.abTest.blocksB);
+  }
+  for (const def of project.componentDefinitions || []) {
+    walkBlocks(def.rootTree || []);
+  }
+  for (const sec of project.reusableSections || []) {
+    walkBlocks(sec.blocks || []);
   }
   for (const cls of project.styleClasses || []) {
     scanStyle(cls.styles);
@@ -255,6 +266,17 @@ export function removeDesignTokenFromProject(
           }
         : b.stateStyles,
       children: b.children?.length ? mapBlocks(b.children) : b.children,
+      componentInstance: b.componentInstance?.slotContent
+        ? {
+            ...b.componentInstance,
+            slotContent: Object.fromEntries(
+              Object.entries(b.componentInstance.slotContent).map(([sid, sBlocks]) => [
+                sid,
+                Array.isArray(sBlocks) ? mapBlocks(sBlocks) : sBlocks,
+              ])
+            ),
+          }
+        : b.componentInstance,
     }));
 
   return {
@@ -271,6 +293,14 @@ export function removeDesignTokenFromProject(
       abTest: p.abTest
         ? { ...p.abTest, blocksB: mapBlocks(p.abTest.blocksB) }
         : p.abTest,
+    })),
+    componentDefinitions: project.componentDefinitions?.map((def) => ({
+      ...def,
+      rootTree: mapBlocks(def.rootTree),
+    })),
+    reusableSections: project.reusableSections?.map((sec) => ({
+      ...sec,
+      blocks: mapBlocks(sec.blocks),
     })),
   };
 }

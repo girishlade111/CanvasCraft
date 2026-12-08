@@ -37,16 +37,16 @@ export function CallToActionRenderer({ block, props, resolved, ctx }: TypedBlock
         <h2 style={{ margin: '0 auto', maxWidth: '24ch', fontSize: 32, lineHeight: 1.15, fontWeight: 600 }}>
           <EditableText
             value={props.title || ''}
-            editable={ctx.canInlineEdit}
-            onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, title: next } })}
+            editable={ctx.editable}
+            onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, title: next } })}
           />
         </h2>
         {props.description && (
           <p style={{ margin: center ? '14px auto 24px' : '14px 0 24px', maxWidth: '54ch', fontSize: 15.5, lineHeight: 1.6, opacity: 0.8 }}>
             <EditableText
               value={props.description}
-              editable={ctx.canInlineEdit}
-              onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, description: next } })}
+              editable={ctx.editable}
+              onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, description: next } })}
             />
           </p>
         )}
@@ -54,7 +54,7 @@ export function CallToActionRenderer({ block, props, resolved, ctx }: TypedBlock
           {props.primaryLabel && (
             <a
               href={primaryHref}
-              onClick={(e) => { if (!ctx.allowInteractions || primaryHref === '#') e.preventDefault(); else if (ctx.onNavigate && !primaryHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(primaryHref); } }}
+              onClick={(e) => { if (!(ctx.mode !== 'editor') || primaryHref === '#') e.preventDefault(); else if (ctx.onNavigate && !primaryHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(primaryHref); } }}
               style={{ display: 'inline-flex', alignItems: 'center', height: 42, padding: '0 20px', borderRadius: resolved.btnRadius, background: ctx.theme.primary, color: '#ffffff', fontSize: 14, fontWeight: 500, textDecoration: 'none' }}
             >
               {props.primaryLabel}
@@ -63,7 +63,7 @@ export function CallToActionRenderer({ block, props, resolved, ctx }: TypedBlock
           {props.secondaryLabel && (
             <a
               href={secondaryHref}
-              onClick={(e) => { if (!ctx.allowInteractions || secondaryHref === '#') e.preventDefault(); else if (ctx.onNavigate && !secondaryHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(secondaryHref); } }}
+              onClick={(e) => { if (!(ctx.mode !== 'editor') || secondaryHref === '#') e.preventDefault(); else if (ctx.onNavigate && !secondaryHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(secondaryHref); } }}
               style={{ display: 'inline-flex', alignItems: 'center', height: 42, padding: '0 20px', borderRadius: resolved.btnRadius, border: `1px solid ${ctx.theme.muted}44`, fontSize: 14, fontWeight: 500, textDecoration: 'none' }}
             >
               {props.secondaryLabel}
@@ -85,21 +85,21 @@ export function FeatureCardRenderer({ block, props, resolved, ctx }: TypedBlockR
       <h3 style={{ margin: '0 0 8px', fontSize: 17, fontWeight: 600 }}>
         <EditableText
           value={props.title || ''}
-          editable={ctx.canInlineEdit}
-          onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, title: next } })}
+          editable={ctx.editable}
+          onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, title: next } })}
         />
       </h3>
       <p style={{ margin: '0 0 12px', fontSize: 14, lineHeight: 1.55, opacity: 0.8 }}>
         <EditableText
           value={props.description || ''}
-          editable={ctx.canInlineEdit}
-          onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, description: next } })}
+          editable={ctx.editable}
+          onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, description: next } })}
         />
       </p>
       {props.linkLabel && (
         <a
           href={safeHref}
-          onClick={(e) => { if (!ctx.allowInteractions || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
+          onClick={(e) => { if (!(ctx.mode !== 'editor') || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
           style={{ fontSize: 13, fontWeight: 600, color: ctx.theme.primary, textDecoration: 'none' }}
         >
           {props.linkLabel} -&gt;
@@ -157,8 +157,8 @@ export function PricingCardRenderer({ block, props, resolved, ctx }: TypedBlockR
         <strong style={{ fontSize: 17 }}>
           <EditableText
             value={props.name || ''}
-            editable={ctx.canInlineEdit}
-            onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, name: next } })}
+            editable={ctx.editable}
+            onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, name: next } })}
           />
         </strong>
         {props.badge && <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: `${ctx.theme.primary}18`, color: ctx.theme.primary }}>{props.badge}</span>}
@@ -167,8 +167,8 @@ export function PricingCardRenderer({ block, props, resolved, ctx }: TypedBlockR
         <span style={{ fontSize: 30, fontWeight: 700 }}>
           <EditableText
             value={props.price || ''}
-            editable={ctx.canInlineEdit}
-            onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, price: next } })}
+            editable={ctx.editable}
+            onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, price: next } })}
           />
         </span>
         {props.period && <span style={{ fontSize: 13, opacity: 0.7 }}>{props.period}</span>}
@@ -185,7 +185,7 @@ export function PricingCardRenderer({ block, props, resolved, ctx }: TypedBlockR
       {props.ctaLabel && (
         <a
           href={safeHref}
-          onClick={(e) => { if (!ctx.allowInteractions || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
+          onClick={(e) => { if (!(ctx.mode !== 'editor') || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -249,14 +249,14 @@ export function AnnouncementBarRenderer({ block, props, resolved, ctx }: TypedBl
         <span>
           <EditableText
             value={props.message || ''}
-            editable={ctx.canInlineEdit}
-            onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, message: next } })}
+            editable={ctx.editable}
+            onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, message: next } })}
           />
         </span>
         {props.linkLabel && (
           <a
             href={safeHref}
-            onClick={(e) => { if (!ctx.allowInteractions || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
+            onClick={(e) => { if (!(ctx.mode !== 'editor') || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
             style={{ fontWeight: 600, textDecoration: 'underline', textUnderlineOffset: 3 }}
           >
             {props.linkLabel}
@@ -266,7 +266,7 @@ export function AnnouncementBarRenderer({ block, props, resolved, ctx }: TypedBl
           <button
             type="button"
             aria-label="Dismiss announcement"
-            onClick={() => { if (ctx.allowInteractions) setDismissed(true); }}
+            onClick={() => { if ((ctx.mode !== 'editor')) setDismissed(true); }}
             style={{ background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer', padding: 2 }}
           >
             <X size={14} />
@@ -284,14 +284,14 @@ export function TeamMemberCardRenderer({ block, props, resolved, ctx }: TypedBlo
     <div className={resolved.surfaceClassName} style={{ border: `1px solid ${ctx.theme.muted}33`, ...resolved.domWrap }}>
       {safeAvatar && <img src={safeAvatar} alt={props.name || ''} style={{ width: 64, height: 64, borderRadius: '999px', objectFit: 'cover', marginBottom: 12 }} />}
       <div style={{ fontWeight: 600, fontSize: 16 }}>
-        <EditableText value={props.name || ''} editable={ctx.canInlineEdit} onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, name: next } })} />
+        <EditableText value={props.name || ''} editable={ctx.editable} onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, name: next } })} />
       </div>
       <div style={{ fontSize: 12.5, color: ctx.theme.primary, marginBottom: 8 }}>
-        <EditableText value={props.role || ''} editable={ctx.canInlineEdit} onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, role: next } })} />
+        <EditableText value={props.role || ''} editable={ctx.editable} onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, role: next } })} />
       </div>
       <p style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.5, opacity: 0.8 }}>{props.bio}</p>
       {props.linkUrl && safeUrl !== '#' && (
-        <a href={safeUrl} onClick={(e) => { if (!ctx.allowInteractions) e.preventDefault(); else if (ctx.onNavigate && !safeUrl.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeUrl); } }} style={{ fontSize: 12.5, fontWeight: 500, color: ctx.theme.primary, textDecoration: 'none' }}>
+        <a href={safeUrl} onClick={(e) => { if (!(ctx.mode !== 'editor')) e.preventDefault(); else if (ctx.onNavigate && !safeUrl.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeUrl); } }} style={{ fontSize: 12.5, fontWeight: 500, color: ctx.theme.primary, textDecoration: 'none' }}>
           Profile -&gt;
         </a>
       )}
@@ -329,16 +329,16 @@ export function CaseStudyCardRenderer({ block, props, resolved, ctx }: TypedBloc
       {safeImg && <img src={safeImg} alt={props.title || ''} style={{ width: '100%', height: 190, objectFit: 'cover', borderRadius: Math.max(4, resolved.radius - 2), marginBottom: 14 }} />}
       {props.category && <div style={{ fontSize: 11.5, fontWeight: 600, color: ctx.theme.primary, marginBottom: 4 }}>{props.category}</div>}
       <h3 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 600 }}>
-        <EditableText value={props.title || ''} editable={ctx.canInlineEdit} onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, title: next } })} />
+        <EditableText value={props.title || ''} editable={ctx.editable} onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, title: next } })} />
       </h3>
       {props.metric && (
         <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
-          <EditableText value={props.metric} editable={ctx.canInlineEdit} onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, metric: next } })} />
+          <EditableText value={props.metric} editable={ctx.editable} onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, metric: next } })} />
         </div>
       )}
       <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.55, opacity: 0.8 }}>{props.summary}</p>
       {safeUrl !== '#' && (
-        <a href={safeUrl} onClick={(e) => { if (!ctx.allowInteractions) e.preventDefault(); else if (ctx.onNavigate && !safeUrl.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeUrl); } }} style={{ fontSize: 13, fontWeight: 600, color: ctx.theme.primary, textDecoration: 'none' }}>
+        <a href={safeUrl} onClick={(e) => { if (!(ctx.mode !== 'editor')) e.preventDefault(); else if (ctx.onNavigate && !safeUrl.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeUrl); } }} style={{ fontSize: 13, fontWeight: 600, color: ctx.theme.primary, textDecoration: 'none' }}>
           Read case study -&gt;
         </a>
       )}
@@ -361,7 +361,7 @@ export function SocialShareRenderer({ props, resolved, ctx }: TypedBlockRenderPr
             key={plat}
             type="button"
             onClick={async () => {
-              if (!ctx.allowInteractions) return;
+              if (!(ctx.mode !== 'editor')) return;
               if (plat === 'copy') {
                 try {
                   await navigator.clipboard?.writeText(shareUrl);
@@ -406,7 +406,7 @@ export function AuthorCardRenderer({ props, resolved, ctx }: TypedBlockRenderPro
       </div>
       {props.bio && <p style={{ margin: '10px 0 0', fontSize: 13.5, lineHeight: 1.55, opacity: 0.84 }}>{props.bio}</p>}
       {safeUrl !== '#' && (
-        <a href={safeUrl} onClick={(e) => { if (!ctx.allowInteractions) e.preventDefault(); else if (ctx.onNavigate && !safeUrl.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeUrl); } }} style={{ display: 'inline-block', marginTop: 10, fontSize: 12.5, fontWeight: 500, color: ctx.theme.primary, textDecoration: 'none' }}>
+        <a href={safeUrl} onClick={(e) => { if (!(ctx.mode !== 'editor')) e.preventDefault(); else if (ctx.onNavigate && !safeUrl.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeUrl); } }} style={{ display: 'inline-block', marginTop: 10, fontSize: 12.5, fontWeight: 500, color: ctx.theme.primary, textDecoration: 'none' }}>
           All articles -&gt;
         </a>
       )}
@@ -447,7 +447,7 @@ export function LocationCardRenderer({ props, resolved, ctx }: TypedBlockRenderP
         {props.email && <div style={{ display: 'flex', gap: 8 }}><Mail size={15} style={{ flexShrink: 0, marginTop: 2 }} /> <span>{props.email}</span></div>}
       </div>
       {safeDir !== '#' && (
-        <a href={safeDir} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (!ctx.allowInteractions) e.preventDefault(); }} style={{ display: 'inline-block', marginTop: 12, fontSize: 13, fontWeight: 600, color: ctx.theme.primary, textDecoration: 'none' }}>
+        <a href={safeDir} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (!(ctx.mode !== 'editor')) e.preventDefault(); }} style={{ display: 'inline-block', marginTop: 12, fontSize: 13, fontWeight: 600, color: ctx.theme.primary, textDecoration: 'none' }}>
           Get directions -&gt;
         </a>
       )}
@@ -466,7 +466,7 @@ export function EventCardRenderer({ props, resolved, ctx }: TypedBlockRenderProp
       {props.ctaLabel && (
         <a
           href={safeHref}
-          onClick={(e) => { if (!ctx.allowInteractions || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
+          onClick={(e) => { if (!(ctx.mode !== 'editor') || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
           style={{ display: 'inline-flex', alignItems: 'center', height: 36, padding: '0 14px', borderRadius: resolved.btnRadius, background: ctx.theme.primary, color: '#ffffff', fontSize: 13, fontWeight: 500, textDecoration: 'none' }}
         >
           {props.ctaLabel}
@@ -486,16 +486,16 @@ export function CookieNoticeRenderer({ props, resolved, ctx }: TypedBlockRenderP
         <p style={{ margin: 0, fontSize: 13, flex: 1, minWidth: 220 }}>
           {props.message}{' '}
           {safePolicy !== '#' && (
-            <a href={safePolicy} onClick={(e) => { if (!ctx.allowInteractions) e.preventDefault(); }} style={{ color: ctx.theme.primary, textDecoration: 'underline' }}>
+            <a href={safePolicy} onClick={(e) => { if (!(ctx.mode !== 'editor')) e.preventDefault(); }} style={{ color: ctx.theme.primary, textDecoration: 'underline' }}>
               Privacy Policy
             </a>
           )}
         </p>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" onClick={() => { if (ctx.allowInteractions) setChoice('declined'); }} style={{ height: 34, padding: '0 12px', borderRadius: resolved.btnRadius, border: `1px solid ${ctx.theme.muted}44`, background: 'transparent', color: 'inherit', fontSize: 12.5, cursor: 'pointer' }}>
+          <button type="button" onClick={() => { if ((ctx.mode !== 'editor')) setChoice('declined'); }} style={{ height: 34, padding: '0 12px', borderRadius: resolved.btnRadius, border: `1px solid ${ctx.theme.muted}44`, background: 'transparent', color: 'inherit', fontSize: 12.5, cursor: 'pointer' }}>
             {props.declineLabel || 'Essential only'}
           </button>
-          <button type="button" onClick={() => { if (ctx.allowInteractions) setChoice('accepted'); }} style={{ height: 34, padding: '0 14px', borderRadius: resolved.btnRadius, border: 0, background: ctx.theme.primary, color: '#ffffff', fontSize: 12.5, cursor: 'pointer' }}>
+          <button type="button" onClick={() => { if ((ctx.mode !== 'editor')) setChoice('accepted'); }} style={{ height: 34, padding: '0 14px', borderRadius: resolved.btnRadius, border: 0, background: ctx.theme.primary, color: '#ffffff', fontSize: 12.5, cursor: 'pointer' }}>
             {props.acceptLabel || 'Accept'}
           </button>
         </div>
@@ -514,7 +514,7 @@ export function EmptyStateRenderer({ props, resolved, ctx }: TypedBlockRenderPro
         {props.ctaLabel && (
           <a
             href={safeHref}
-            onClick={(e) => { if (!ctx.allowInteractions || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
+            onClick={(e) => { if (!(ctx.mode !== 'editor') || safeHref === '#') e.preventDefault(); else if (ctx.onNavigate && !safeHref.startsWith('http')) { e.preventDefault(); ctx.onNavigate(safeHref); } }}
             style={{ display: 'inline-flex', alignItems: 'center', height: 36, padding: '0 16px', borderRadius: resolved.btnRadius, background: ctx.theme.primary, color: '#ffffff', fontSize: 13, fontWeight: 500, textDecoration: 'none' }}
           >
             {props.ctaLabel}

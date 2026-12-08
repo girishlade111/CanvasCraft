@@ -51,16 +51,16 @@ export function ImageCardRenderer({ block, props, resolved, ctx }: TypedBlockRen
           <h3 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 600 }}>
             <EditableText
               value={props.title || ''}
-              editable={ctx.canInlineEdit}
-              onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, title: next } })}
+              editable={ctx.editable}
+              onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, title: next } })}
             />
           </h3>
           {props.description && (
             <p style={{ margin: '0 0 14px', fontSize: 14, lineHeight: 1.55, opacity: 0.8 }}>
               <EditableText
                 value={props.description}
-                editable={ctx.canInlineEdit}
-                onCommit={(next) => ctx.onUpdateBlock(block.id, { props: { ...block.props, description: next } })}
+                editable={ctx.editable}
+                onCommit={(next) => ctx.onUpdateBlock?.(block.id, { props: { ...block.props, description: next } })}
               />
             </p>
           )}
@@ -68,7 +68,7 @@ export function ImageCardRenderer({ block, props, resolved, ctx }: TypedBlockRen
             <a
               href={safeUrl}
               onClick={(e) => {
-                if (!ctx.allowInteractions || safeUrl === '#') e.preventDefault();
+                if (!(ctx.mode !== 'editor') || safeUrl === '#') e.preventDefault();
                 else if (ctx.onNavigate && !safeUrl.startsWith('http')) {
                   e.preventDefault();
                   ctx.onNavigate(safeUrl);
@@ -92,7 +92,7 @@ export function BeforeAfterRenderer({ props, resolved, ctx }: TypedBlockRenderPr
   const afterSrc = sanitizeImageUrl(props.afterSrc);
 
   const updateFromClientX = (clientX: number) => {
-    if (!ctx.allowInteractions || !containerRef.current) return;
+    if (!(ctx.mode !== 'editor') || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
     if (rect.width <= 0) return;
     const pct = Math.max(5, Math.min(95, Math.round(((clientX - rect.left) / rect.width) * 100)));
@@ -128,7 +128,7 @@ export function BeforeAfterRenderer({ props, resolved, ctx }: TypedBlockRenderPr
             max={95}
             value={pos}
             aria-label="Before and after comparison position"
-            onChange={(e) => { if (ctx.allowInteractions) setPos(Number(e.target.value)); }}
+            onChange={(e) => { if ((ctx.mode !== 'editor')) setPos(Number(e.target.value)); }}
             style={{ flex: 1, accentColor: ctx.theme.primary }}
           />
         </div>
@@ -145,7 +145,7 @@ export function ImageLightboxRenderer({ props, resolved, ctx }: TypedBlockRender
       <div style={{ maxWidth: ctx.theme.maxWidth, margin: '0 auto' }}>
         <button
           type="button"
-          onClick={() => { if (ctx.allowInteractions && safeSrc) setOpen(true); }}
+          onClick={() => { if ((ctx.mode !== 'editor') && safeSrc) setOpen(true); }}
           style={{ position: 'relative', display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left' }}
         >
           {safeSrc && <img src={safeSrc} alt={props.alt || ''} style={{ width: '100%', borderRadius: resolved.radius, display: 'block' }} />}
@@ -239,7 +239,7 @@ export function FileDownloadRenderer({ props, resolved, ctx }: TypedBlockRenderP
         <a
           href={safeHref}
           download={props.fileName || undefined}
-          onClick={(e) => { if (!ctx.allowInteractions || safeHref === '#') e.preventDefault(); }}
+          onClick={(e) => { if (!(ctx.mode !== 'editor') || safeHref === '#') e.preventDefault(); }}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 38, padding: '0 16px', borderRadius: resolved.btnRadius, background: ctx.theme.primary, color: '#ffffff', fontSize: 13, fontWeight: 500, textDecoration: 'none' }}
         >
           <Download size={14} /> Download

@@ -358,6 +358,21 @@ export function countBreakpointReferences(
       if (b.responsiveAnimation?.[breakpointId]) {
         animationCount += 1;
       }
+      if (b.componentInstance?.nodeOverrides) {
+        for (const ov of Object.values(b.componentInstance.nodeOverrides)) {
+          if (hasKeys(ov?.responsive?.[breakpointId] as Record<string, unknown> | undefined)) {
+            blockStyleCount += 1;
+          }
+          if (ov?.responsiveVisibility?.[breakpointId] && ov.responsiveVisibility[breakpointId] !== 'inherit') {
+            visibilityCount += 1;
+          }
+        }
+      }
+      if (b.componentInstance?.slotContent) {
+        for (const slotBlocks of Object.values(b.componentInstance.slotContent)) {
+          if (Array.isArray(slotBlocks)) walkBlocks(slotBlocks);
+        }
+      }
       if (b.children?.length) walkBlocks(b.children);
     }
   };
@@ -365,6 +380,19 @@ export function countBreakpointReferences(
   for (const page of project.pages) {
     walkBlocks(page.blocks);
     if (page.abTest?.blocksB?.length) walkBlocks(page.abTest.blocksB);
+  }
+  for (const def of project.componentDefinitions || []) {
+    walkBlocks(def.rootTree || []);
+    for (const variant of def.variants || []) {
+      for (const ov of Object.values(variant.nodeOverrides || {})) {
+        if (hasKeys(ov?.responsive?.[breakpointId] as Record<string, unknown> | undefined)) {
+          blockStyleCount += 1;
+        }
+      }
+    }
+  }
+  for (const sec of project.reusableSections || []) {
+    walkBlocks(sec.blocks || []);
   }
 
   for (const cls of project.styleClasses || []) {
@@ -553,6 +581,41 @@ export function deleteBreakpointFromProject(
       nextBlock.hiddenOnMobile = true;
     }
 
+    if (nextBlock.componentInstance) {
+      const nextCi = { ...nextBlock.componentInstance };
+      if (nextCi.nodeOverrides) {
+        const mappedOv: typeof nextCi.nodeOverrides = {};
+        for (const [nid, ov] of Object.entries(nextCi.nodeOverrides)) {
+          if (!ov) continue;
+          const nextOv = { ...ov };
+          if (nextOv.responsive) {
+            const ovResp = { ...nextOv.responsive };
+            const srcOvStyles = ovResp[breakpointId] as StyleRecord | undefined;
+            delete ovResp[breakpointId];
+            if (targetId && srcOvStyles) {
+              if (targetIsBase) {
+                nextOv.styles = mergeStyleBucket(nextOv.styles as StyleRecord, srcOvStyles, overwrite) as ComponentStyle;
+              } else {
+                ovResp[targetId] = mergeStyleBucket(ovResp[targetId] as StyleRecord, srcOvStyles, overwrite) as ComponentStyle;
+              }
+            }
+            nextOv.responsive = Object.keys(ovResp).length ? ovResp : undefined;
+          }
+          mappedOv[nid] = nextOv;
+        }
+        nextCi.nodeOverrides = mappedOv;
+      }
+      if (nextCi.slotContent) {
+        nextCi.slotContent = Object.fromEntries(
+          Object.entries(nextCi.slotContent).map(([sid, sBlocks]) => [
+            sid,
+            Array.isArray(sBlocks) ? sBlocks.map(transformBlock) : sBlocks,
+          ])
+        );
+      }
+      nextBlock.componentInstance = nextCi;
+    }
+
     return nextBlock;
   };
 
@@ -636,6 +699,14 @@ export function deleteBreakpointFromProject(
         abTest: p.abTest
           ? { ...p.abTest, blocksB: p.abTest.blocksB.map(transformBlock) }
           : p.abTest,
+      })),
+      componentDefinitions: project.componentDefinitions?.map((def) => ({
+        ...def,
+        rootTree: def.rootTree.map(transformBlock),
+      })),
+      reusableSections: project.reusableSections?.map((sec) => ({
+        ...sec,
+        blocks: sec.blocks.map(transformBlock),
       })),
     },
   };

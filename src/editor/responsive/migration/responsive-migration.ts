@@ -117,11 +117,26 @@ function migrateBlockResponsiveData(
     }
   }
 
+  const nextComponentInstance = block.componentInstance?.slotContent
+    ? {
+        ...block.componentInstance,
+        slotContent: Object.fromEntries(
+          Object.entries(block.componentInstance.slotContent).map(([sid, sBlocks]) => [
+            sid,
+            Array.isArray(sBlocks)
+              ? sBlocks.map((sb) => migrateBlockResponsiveData(sb, validBreakpointIds))
+              : sBlocks,
+          ])
+        ),
+      }
+    : block.componentInstance;
+
   return {
     ...block,
     responsive: Object.keys(nextResponsive).length > 0 ? nextResponsive : block.responsive ? {} : undefined,
     ...(nextStateStyles ? { stateStyles: nextStateStyles } : {}),
     ...(Object.keys(cleanVis).length > 0 ? { responsiveVisibility: cleanVis } : {}),
+    ...(nextComponentInstance ? { componentInstance: nextComponentInstance } : {}),
     children: nextChildren,
   };
 }
@@ -202,6 +217,14 @@ export function migrateResponsiveProjectData(project: SiteProject): SiteProject 
     breakpoints,
     styleClasses: (project.styleClasses || []).map((cls) => migrateStyleClass(cls, validBpIds)),
     pages: (project.pages || []).map(migratePage),
+    componentDefinitions: project.componentDefinitions?.map((def) => ({
+      ...def,
+      rootTree: (def.rootTree || []).map((b) => migrateBlockResponsiveData(b, validBpIds)),
+    })),
+    reusableSections: project.reusableSections?.map((sec) => ({
+      ...sec,
+      blocks: (sec.blocks || []).map((b) => migrateBlockResponsiveData(b, validBpIds)),
+    })),
     globals: nextGlobals,
   };
 }

@@ -5,6 +5,8 @@ import { migrateProjectStrict, uid, slugify } from '@/lib/editor-data';
 import { blockRegistry } from '@/editor/registry';
 import { getProjectBreakpoints } from '@/editor/responsive/breakpoints/breakpoint-engine';
 import { migrateResponsiveProjectData } from '@/editor/responsive/migration/responsive-migration';
+import { isSafePropertyBinding } from '@/editor/components/component-security';
+import { wouldCreateComponentCycle } from '@/editor/components/dependency-graph';
 
 /**
  * Boundary validation, non-destructive normalization, and explicit recovery
@@ -420,6 +422,75 @@ export function validateProject(raw: unknown): ProjectValidationResult {
     }
   }
 
+  if (Array.isArray(input.componentDefinitions)) {
+    const defIds = new Set<string>();
+    const validDefs: any[] = [];
+    for (let i = 0; i < input.componentDefinitions.length; i += 1) {
+      const def = input.componentDefinitions[i];
+      const defPath = `componentDefinitions[${i}]`;
+      if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        issues.push({ path: defPath, code: 'MALFORMED_BLOCK', message: `${defPath} is not a valid component definition.`, repairable: true });
+        continue;
+      }
+      if (typeof def.id !== 'string' || !IdSchema.safeParse(def.id).success) {
+        issues.push({ path: `${defPath}.id`, code: 'INVALID_ID', message: `${defPath} has an invalid component id.`, repairable: true });
+      } else if (defIds.has(def.id)) {
+        issues.push({ path: `${defPath}.id`, code: 'DUPLICATE_ID', message: `${defPath} has duplicate component id "${def.id}".`, repairable: true });
+      } else {
+        defIds.add(def.id);
+        validDefs.push(def);
+      }
+      if (Array.isArray(def.rootTree)) {
+        inspectBlocks(def.rootTree, `${defPath}.rootTree`, issues, new Set<string>(), 0);
+      }
+      if (Array.isArray(def.properties)) {
+        for (let pi = 0; pi < def.properties.length; pi += 1) {
+          const prop = def.properties[pi];
+          if (prop && typeof prop.targetField === 'string' && !isSafePropertyBinding(prop.targetField)) {
+            issues.push({
+              path: `${defPath}.properties[${pi}].targetField`,
+              code: 'MALFORMED_BLOCK',
+              message: `Unsafe property binding path "${prop.targetField}".`,
+              repairable: true,
+            });
+          }
+        }
+      }
+    }
+    for (const def of validDefs) {
+      const refs = new Set<string>();
+      const walkRefs = (list: any[]) => {
+        for (const b of list || []) {
+          if (b?.type === 'ComponentInstance' && b?.componentInstance?.definitionId) {
+            refs.add(String(b.componentInstance.definitionId));
+          }
+          if (Array.isArray(b?.children)) walkRefs(b.children);
+        }
+      };
+      walkRefs(def.rootTree || []);
+      for (const refId of refs) {
+        if (wouldCreateComponentCycle(validDefs, def.id, refId)) {
+          issues.push({
+            path: `componentDefinitions`,
+            code: 'MALFORMED_BLOCK',
+            message: `Circular component reference detected involving "${def.id}" and "${refId}".`,
+            repairable: true,
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(input.reusableSections)) {
+    for (let i = 0; i < input.reusableSections.length; i += 1) {
+      const sec = input.reusableSections[i];
+      if (sec && Array.isArray(sec.blocks)) {
+        inspectBlocks(sec.blocks, `reusableSections[${i}].blocks`, issues, new Set<string>(), 0);
+      }
+    }
+  }
+
   const destructiveOrFatalCodes = new Set<ProjectIssueCode>([
     'INVALID_PROJECT_OBJECT',
     'UNSUPPORTED_VERSION',
@@ -549,6 +620,20 @@ function processBlocks(
     } else if (Array.isArray(raw.children)) {
       block.children = [];
     }
+    if (raw.componentInstance && typeof raw.componentInstance === 'object' && !Array.isArray(raw.componentInstance)) {
+      const ci = { ...raw.componentInstance };
+      if (ci.slotContent && typeof ci.slotContent === 'object' && !Array.isArray(ci.slotContent)) {
+        const cleanSlots: Record<string, EditorComponent[]> = {};
+        for (const [sid, sBlocks] of Object.entries(ci.slotContent)) {
+          if (sid === '__proto__' || sid === 'constructor' || sid === 'prototype') continue;
+          if (Array.isArray(sBlocks)) {
+            cleanSlots[sid] = processBlocks(sBlocks, repairs, seen, depth + 1, allowDestructive, idRemaps);
+          }
+        }
+        ci.slotContent = cleanSlots;
+      }
+      block.componentInstance = ci;
+    }
     output.push(block);
   }
   return output;
@@ -660,6 +745,27 @@ function finalizeProject(
     designTokens: Array.isArray(migrated.designTokens)
       ? migrated.designTokens.filter((t: unknown) => Boolean(t && typeof t === 'object'))
       : fallback.designTokens,
+    componentDefinitions: Array.isArray(migrated.componentDefinitions)
+      ? migrated.componentDefinitions
+          .filter((d: unknown): d is Record<string, any> => Boolean(d && typeof d === 'object' && !Array.isArray(d)))
+          .map((d) => ({
+            ...d,
+            rootTree: processBlocks(d.rootTree ?? [], repairs, new Set(), 0, allowDestructive, idRemaps),
+            properties: Array.isArray(d.properties)
+              ? d.properties.filter((p: any) => p && typeof p.targetField === 'string' && isSafePropertyBinding(p.targetField))
+              : [],
+            variants: Array.isArray(d.variants) ? d.variants : [],
+            slots: Array.isArray(d.slots) ? d.slots : [],
+          }))
+      : fallback.componentDefinitions,
+    reusableSections: Array.isArray(migrated.reusableSections)
+      ? migrated.reusableSections
+          .filter((s: unknown): s is Record<string, any> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
+          .map((s) => ({
+            ...s,
+            blocks: processBlocks(s.blocks ?? [], repairs, new Set(), 0, allowDestructive, idRemaps),
+          }))
+      : fallback.reusableSections,
     globals: { ...fallback.globals, ...(migrated.globals && typeof migrated.globals === 'object' ? migrated.globals : {}) },
     payments: { ...fallback.payments, ...(migrated.payments && typeof migrated.payments === 'object' ? migrated.payments : {}) },
     seo: { ...fallback.seo, ...(migrated.seo && typeof migrated.seo === 'object' ? migrated.seo : {}) },

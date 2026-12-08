@@ -112,8 +112,27 @@ export function deleteStyleClassFromProject(
     blocks.map((b) => {
       const assigned = b.classNames?.includes(classId);
       const nextChild = b.children?.length ? mapBlocks(b.children) : b.children;
+      let nextComponentInstance = b.componentInstance;
+      if (nextComponentInstance?.slotContent) {
+        const nextSlots: Record<string, EditorComponent[]> = {};
+        let slotChanged = false;
+        for (const [sid, sBlocks] of Object.entries(nextComponentInstance.slotContent)) {
+          if (Array.isArray(sBlocks)) {
+            const mapped = mapBlocks(sBlocks);
+            if (mapped !== sBlocks) slotChanged = true;
+            nextSlots[sid] = mapped;
+          } else {
+            nextSlots[sid] = sBlocks;
+          }
+        }
+        if (slotChanged) {
+          nextComponentInstance = { ...nextComponentInstance, slotContent: nextSlots };
+        }
+      }
       if (!assigned) {
-        return nextChild === b.children ? b : { ...b, children: nextChild };
+        return nextChild === b.children && nextComponentInstance === b.componentInstance
+          ? b
+          : { ...b, children: nextChild, componentInstance: nextComponentInstance };
       }
       const nextClassNames = (b.classNames || []).filter((id) => id !== classId);
       if (mode === 'detach') {
@@ -136,9 +155,10 @@ export function deleteStyleClassFromProject(
             ? (nextResponsive as EditorComponent['responsive'])
             : b.responsive,
           children: nextChild,
+          componentInstance: nextComponentInstance,
         };
       }
-      return { ...b, classNames: nextClassNames, children: nextChild };
+      return { ...b, classNames: nextClassNames, children: nextChild, componentInstance: nextComponentInstance };
     });
 
   return {
@@ -148,6 +168,14 @@ export function deleteStyleClassFromProject(
       ...p,
       blocks: mapBlocks(p.blocks),
       abTest: p.abTest ? { ...p.abTest, blocksB: mapBlocks(p.abTest.blocksB) } : p.abTest,
+    })),
+    componentDefinitions: project.componentDefinitions?.map((def) => ({
+      ...def,
+      rootTree: mapBlocks(def.rootTree),
+    })),
+    reusableSections: project.reusableSections?.map((sec) => ({
+      ...sec,
+      blocks: mapBlocks(sec.blocks),
     })),
   };
 }
