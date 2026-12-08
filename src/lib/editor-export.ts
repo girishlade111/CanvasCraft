@@ -8,6 +8,11 @@ import {
   generateProjectStylesheet,
   styleObjectToCssText,
 } from '@/editor/styles/css-generation/css-generator';
+import { collectResponsiveOverriddenKeys } from '@/editor/rendering/style-resolver';
+import {
+  getProjectBreakpoints,
+  sortBreakpointsDescending,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
 import { makeStyleClassCssName } from '@/editor/styles/classes/style-class-engine';
 import type { StyleRecord } from '@/editor/styles/types/style-types';
 import {
@@ -42,9 +47,6 @@ function blockClasses(block: EditorComponent): string {
       classes.push(makeStyleClassCssName(cid));
     }
   }
-  if (block.hiddenOnMobile) classes.push('cc-hide-mobile');
-  if (block.hiddenOnTablet) classes.push('cc-hide-tablet');
-  if (block.hiddenOnDesktop) classes.push('cc-hide-desktop');
   if (block.animation?.type && block.animation.type !== 'none') {
     classes.push('cc-anim', `cc-anim-${safeCssId(block.animation.type)}`);
   }
@@ -54,8 +56,13 @@ function blockClasses(block: EditorComponent): string {
   return classes.join(' ');
 }
 
-function innerLayoutCssFromBlock(block: EditorComponent, defaults: StyleRecord): string {
+function innerLayoutCssFromBlock(
+  block: EditorComponent,
+  defaults: StyleRecord,
+  project?: SiteProject
+): string {
   const s = (block.styles || {}) as StyleRecord;
+  const overridden = collectResponsiveOverriddenKeys(block, project);
   const keys = [
     'display', 'flexDirection', 'flexWrap', 'justifyContent', 'alignItems',
     'alignContent', 'justifyItems', 'gap', 'rowGap', 'columnGap',
@@ -66,11 +73,15 @@ function innerLayoutCssFromBlock(block: EditorComponent, defaults: StyleRecord):
   for (const k of keys) {
     if (s[k] !== undefined && s[k] !== '') merged[k] = s[k];
   }
+  for (const k of overridden) {
+    delete merged[k];
+  }
   return styleObjectToCssText(merged);
 }
 
-function typographyCssFromBlock(block: EditorComponent): string {
+function typographyCssFromBlock(block: EditorComponent, project?: SiteProject): string {
   const s = (block.styles || {}) as StyleRecord;
+  const overridden = collectResponsiveOverriddenKeys(block, project);
   const keys = [
     'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight',
     'letterSpacing', 'wordSpacing', 'textAlign', 'textTransform',
@@ -80,6 +91,7 @@ function typographyCssFromBlock(block: EditorComponent): string {
   ];
   const picked: StyleRecord = {};
   for (const k of keys) {
+    if (overridden.has(k)) continue;
     if (s[k] !== undefined && s[k] !== '') picked[k] = s[k];
   }
   return styleObjectToCssText(picked);
@@ -97,7 +109,8 @@ const collectResponsiveCss = resolveSharedResponsiveCss;
 
 function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProject): string {
   const p = block.props as Record<string, any>;
-  const w = wrapStyle(block, theme);
+  const w = wrapStyle(block, theme, project);
+  const overridden = collectResponsiveOverriddenKeys(block, project);
   const cls = blockClasses(block);
   const safeRadius = Number.isFinite(Number(theme.radius)) ? Math.max(0, Math.min(200, Number(theme.radius))) : 8;
   const safeMaxWidth = Number.isFinite(Number(theme.maxWidth)) ? Math.max(200, Math.min(4000, Number(theme.maxWidth))) : 1120;
@@ -126,48 +139,64 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
     case 'Container': {
       const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
       const maxW = sanitizeCssValue(p.maxWidth || `${safeMaxWidth}px`, `${safeMaxWidth}px`);
-      const layoutCss = innerLayoutCssFromBlock(block, {
-        display: 'flex',
-        flexDirection: p.direction === 'row' ? 'row' : 'column',
-        gap: String(p.gap || '16px'),
-        alignItems: String(p.align || 'stretch'),
-        justifyContent: String(p.justify || 'flex-start'),
-      });
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="max-width:${esc(maxW)};margin:0 auto;${layoutCss}">${childrenHtml}</div></div>`;
+      const layoutCss = innerLayoutCssFromBlock(
+        block,
+        {
+          display: 'flex',
+          flexDirection: p.direction === 'row' ? 'row' : 'column',
+          gap: String(p.gap || '16px'),
+          alignItems: String(p.align || 'stretch'),
+          justifyContent: String(p.justify || 'flex-start'),
+        },
+        project
+      );
+      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-layout-target" style="max-width:${esc(maxW)};margin:0 auto;${layoutCss}">${childrenHtml}</div></div>`;
     }
 
     case 'Grid': {
       const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
       const cols = Math.max(1, Math.min(12, Number(p.columns) || 3));
-      const layoutCss = innerLayoutCssFromBlock(block, {
-        display: 'grid',
-        gridTemplateColumns: `repeat(${cols},minmax(0,1fr))`,
-        gap: String(p.gap || '20px'),
-      });
-      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};${layoutCss}">${childrenHtml}</div></div>`;
+      const layoutCss = innerLayoutCssFromBlock(
+        block,
+        {
+          display: 'grid',
+          gridTemplateColumns: `repeat(${cols},minmax(0,1fr))`,
+          gap: String(p.gap || '20px'),
+        },
+        project
+      );
+      const gridCls = overridden.has('gridTemplateColumns') ? 'cc-layout-target' : 'cc-grid-cols cc-layout-target';
+      return `<div class="${cls}" style="${w};${animStyle}"><div class="${gridCls}" style="${inner};${layoutCss}">${childrenHtml}</div></div>`;
     }
 
     case 'Columns': {
       const cols = p.ratio === '2:1' ? '2fr 1fr' : p.ratio === '1:2' ? '1fr 2fr' : '1fr 1fr';
       const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
-      const layoutCss = innerLayoutCssFromBlock(block, {
-        display: 'grid',
-        gridTemplateColumns: cols,
-        gap: String(p.gap || '24px'),
-      });
-      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};${layoutCss}">${childrenHtml}</div></div>`;
+      const layoutCss = innerLayoutCssFromBlock(
+        block,
+        {
+          display: 'grid',
+          gridTemplateColumns: cols,
+          gap: String(p.gap || '24px'),
+        },
+        project
+      );
+      const gridCls = overridden.has('gridTemplateColumns') ? 'cc-layout-target' : 'cc-grid-cols cc-layout-target';
+      return `<div class="${cls}" style="${w};${animStyle}"><div class="${gridCls}" style="${inner};${layoutCss}">${childrenHtml}</div></div>`;
     }
 
     case 'Heading': {
       const tag = p.level === 'h1' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2';
       const size = p.level === 'h1' ? 44 : p.level === 'h3' ? 20 : 30;
-      const typo = typographyCssFromBlock(block);
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><${tag} style="font-size:${size}px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0;font-family:'${esc(headingFont)}',sans-serif;${typo}">${esc(p.text)}</${tag}></div></div>`;
+      const typo = typographyCssFromBlock(block, project);
+      const sizeDecl = overridden.has('fontSize') ? '' : `font-size:${size}px;`;
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><${tag} class="cc-typo-target" style="${sizeDecl}line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0;font-family:'${esc(headingFont)}',sans-serif;${typo}">${esc(p.text)}</${tag}></div></div>`;
     }
 
     case 'Text': {
-      const typo = typographyCssFromBlock(block);
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><p style="font-size:16px;line-height:1.65;max-width:68ch;margin:0;${typo}">${esc(p.text)}</p></div></div>`;
+      const typo = typographyCssFromBlock(block, project);
+      const sizeDecl = overridden.has('fontSize') ? '' : 'font-size:16px;';
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><p class="cc-typo-target" style="${sizeDecl}line-height:1.65;max-width:68ch;margin:0;${typo}">${esc(p.text)}</p></div></div>`;
     }
 
     case 'RichText':
@@ -175,7 +204,7 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
 
     case 'Button': {
       const s = (block.styles || {}) as StyleRecord;
-      const btnCss = styleObjectToCssText({
+      const pickedBtn: StyleRecord = {
         background: s.background,
         backgroundColor: s.backgroundColor,
         backgroundImage: s.backgroundImage,
@@ -192,7 +221,9 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
         opacity: s.opacity,
         transform: s.transform,
         transition: s.transition,
-      });
+      };
+      for (const k of overridden) delete pickedBtn[k];
+      const btnCss = styleObjectToCssText(pickedBtn);
       return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><a ${linkAttrs(p.url)} class="cc-btn cc-btn-target" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};background:${p.variant === 'outline' ? 'transparent' : P};color:${p.variant === 'outline' ? P : '#fff'};border:1px solid ${P};font-size:14px;text-decoration:none;${btnCss}">${esc(p.label)}</a></div></div>`;
     }
 
@@ -202,7 +233,27 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
       const fit = sanitizeCssValue(block.styles?.objectFit, '');
       const pos = sanitizeCssValue(block.styles?.objectPosition, '');
       const imgStyle = `width:100%;${hasHeight ? `height:${p.caption ? 'calc(100% - 26px)' : '100%'};object-fit:${fit || 'cover'};` : fit ? `object-fit:${fit};` : ''}${pos ? `object-position:${pos};` : ''}${block.styles?.aspectRatio ? `aspect-ratio:${esc(sanitizeCssValue(block.styles.aspectRatio))};object-fit:${fit || 'cover'};` : ''}${block.styles?.borderRadius ? `border-radius:${esc(sanitizeCssValue(block.styles.borderRadius))};` : R};display:block`;
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};${hasHeight ? 'height:100%' : ''}">${imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(p.alt)}" style="${imgStyle}">` : ''}${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
+      let imgTag = imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(p.alt)}" style="${imgStyle}">` : '';
+      if (imgTag && block.responsiveMedia) {
+        const bps = sortBreakpointsDescending(getProjectBreakpoints(project))
+          .filter((bp) => bp.enabled !== false)
+          .slice()
+          .reverse();
+        const sources: string[] = [];
+        for (const bp of bps) {
+          const entry = block.responsiveMedia[bp.id];
+          if (!entry) continue;
+          const safeSingle = entry.src ? sanitizeImageUrl(entry.src) : '';
+          const srcSet = entry.srcset?.trim() || safeSingle;
+          if (!srcSet) continue;
+          const sizesAttr = entry.sizes ? ` sizes="${esc(entry.sizes)}"` : '';
+          sources.push(`<source media="(max-width: ${bp.maxWidth}px)" srcset="${esc(srcSet)}"${sizesAttr}>`);
+        }
+        if (sources.length > 0) {
+          imgTag = `<picture>${sources.join('')}${imgTag}</picture>`;
+        }
+      }
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};${hasHeight ? 'height:100%' : ''}">${imgTag}${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
     }
 
     case 'Gallery':
@@ -481,10 +532,7 @@ a { color: inherit; }
 .cc-anim-fade-in { animation: ccFadeIn .5s ease both; }
 @keyframes ccFadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 @keyframes ccFadeIn { from { opacity: 0; } to { opacity: 1; } }
-@media (min-width: 1025px) { .cc-hide-desktop { display: none !important; } }
-@media (max-width: 1024px) and (min-width: 721px) { .cc-hide-tablet { display: none !important; } }
 @media (max-width: 720px) {
-  .cc-hide-mobile { display: none !important; }
   .cc-block > div { padding-left: 18px !important; padding-right: 18px !important; }
   .cc-hero { grid-template-columns: 1fr !important; }
   .cc-hero h1 { font-size: 28px !important; }

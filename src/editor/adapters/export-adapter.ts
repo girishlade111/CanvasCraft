@@ -73,8 +73,12 @@ export function analyzeProjectExportCompatibility(
   return { target, supportedCount, partialCount, unsupportedCount, blocks };
 }
 
-export function resolveSharedExportStyles(block: EditorComponent, theme: SiteTheme): string {
-  return resolveExportWrapCss(block, theme);
+export function resolveSharedExportStyles(
+  block: EditorComponent,
+  theme: SiteTheme,
+  project?: SiteProject
+): string {
+  return resolveExportWrapCss(block, theme, project);
 }
 
 export function resolveSharedResponsiveCss(blocks: EditorComponent[]): string {
