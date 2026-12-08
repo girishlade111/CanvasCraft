@@ -20,7 +20,7 @@ const caps = (
   renderingModes: opts.renderingModes ?? ALL_MODES,
   export: {
     staticHtml: 'supported',
-    nextJs: opts.nextJs ?? 'partial',
+    nextJs: opts.nextJs ?? 'supported',
     json: 'supported',
     notes: opts.exportNotes,
   },
@@ -132,8 +132,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
     ],
     capabilities: caps({
       isContainer: true,
-      nextJs: 'partial',
-      exportNotes: 'Static HTML exports nested children cleanly; Next.js exports placeholder container until Phase 07.',
+      nextJs: 'supported',
     }),
   },
   {
@@ -166,8 +165,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
     ],
     capabilities: caps({
       isContainer: true,
-      nextJs: 'partial',
-      exportNotes: 'Static HTML exports responsive grid; Next.js exports placeholder until Phase 07.',
+      nextJs: 'supported',
     }),
   },
   {
@@ -200,8 +198,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
     ],
     capabilities: caps({
       isContainer: true,
-      nextJs: 'partial',
-      exportNotes: 'Static HTML exports column split; Next.js exports placeholder until Phase 07.',
+      nextJs: 'supported',
     }),
   },
   {
@@ -251,7 +248,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
     inspector: [
       { key: 'spacing', label: 'Spacing (px)', type: 'number', min: 0, max: 400, step: 4, group: 'layout' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Spacer',
@@ -266,7 +263,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
     inspector: [
       { key: 'height', label: 'Height (px)', type: 'number', min: 0, max: 2000, step: 4, group: 'layout' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Popup',
@@ -304,7 +301,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
 
   // =========================================================================
@@ -373,7 +370,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         group: 'content',
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Image',
@@ -391,7 +388,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'alt', label: 'Alt text', type: 'text', group: 'content' },
       { key: 'caption', label: 'Caption', type: 'text', group: 'content' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Gallery',
@@ -430,7 +427,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Carousel',
@@ -466,7 +463,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Video',
@@ -480,7 +477,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
     defaultStyles: { padding: '48px 24px', background: 'var(--surface)' },
     propsSchema: BLOCK_PROP_SCHEMAS.Video,
     inspector: [{ key: 'url', label: 'Video URL', type: 'url', placeholder: 'YouTube or Vimeo URL', group: 'content' }],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Audio',
@@ -502,7 +499,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'artist', label: 'Artist / Show', type: 'text', group: 'content' },
       { key: 'src', label: 'Audio MP3 URL', type: 'url', group: 'content' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Tabs',
@@ -536,7 +533,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Accordion',
@@ -569,7 +566,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Table',
@@ -597,7 +594,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         group: 'content',
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Map',
@@ -614,7 +611,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'address', label: 'Address', type: 'text', group: 'content' },
       { key: 'height', label: 'Height (px)', type: 'number', min: 100, max: 1200, step: 10, group: 'layout' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'SocialIcons',
@@ -660,7 +657,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'SearchBar',
@@ -688,7 +685,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Embed',
@@ -702,7 +699,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
     defaultStyles: { padding: '24px', background: 'transparent' },
     propsSchema: BLOCK_PROP_SCHEMAS.Embed,
     inspector: [{ key: 'html', label: 'Custom HTML', type: 'textarea', group: 'content' }],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
 
   // =========================================================================
@@ -732,7 +729,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Features',
@@ -801,7 +798,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Testimonial',
@@ -822,7 +819,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'author', label: 'Author', type: 'text', group: 'content' },
       { key: 'role', label: 'Role', type: 'text', group: 'content' },
     ],
-    capabilities: caps({ inlineEditableProps: ['quote'], nextJs: 'partial' }),
+    capabilities: caps({ inlineEditableProps: ['quote'] }),
   },
   {
     type: 'StatsCounter',
@@ -855,7 +852,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'Countdown',
@@ -876,7 +873,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'targetDate', label: 'Target Date (YYYY-MM-DDTHH:mm)', type: 'text', group: 'content' },
       { key: 'expiredText', label: 'Expired text', type: 'text', group: 'content' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
   {
     type: 'FAQ',
@@ -909,7 +906,7 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps(),
   },
 
   // =========================================================================
@@ -951,7 +948,10 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         group: 'content',
       },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps({
+      nextJs: 'partial',
+      exportNotes: 'Exports complete form fields and client validation; submission delivery requires a webhook URL or Phase 10 backend.',
+    }),
   },
   {
     type: 'Newsletter',
@@ -975,7 +975,10 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'buttonLabel', label: 'Button Label', type: 'text', group: 'content' },
       { key: 'placeholder', label: 'Placeholder', type: 'text', group: 'content' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps({
+      nextJs: 'partial',
+      exportNotes: 'Exports email capture UI and validation; live list persistence requires an external webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'Booking',
@@ -994,7 +997,10 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'title', label: 'Heading', type: 'text', group: 'content' },
       { key: 'subtitle', label: 'Subtitle', type: 'textarea', group: 'content' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps({
+      nextJs: 'partial',
+      exportNotes: 'Exports service selector and booking form UI; real calendar slot storage requires Phase 10 backend.',
+    }),
   },
   {
     type: 'ProductGrid',
@@ -1010,7 +1016,10 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'title', label: 'Heading', type: 'text', group: 'content' },
       { key: 'showFilter', label: 'Show Category Filter', type: 'checkbox', group: 'behavior' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps({
+      nextJs: 'partial',
+      exportNotes: 'Exports product catalog, filtering, and demo cart; real payment checkout requires Phase 10 backend.',
+    }),
   },
   {
     type: 'BlogFeed',
@@ -1033,7 +1042,10 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'showSearch', label: 'Show Search Filter', type: 'checkbox', group: 'behavior' },
       { key: 'showComments', label: 'Enable Comments', type: 'checkbox', group: 'behavior' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps({
+      nextJs: 'partial',
+      exportNotes: 'Exports published CMS posts and search/filter UI; live comments require Phase 10 backend.',
+    }),
   },
   {
     type: 'MemberPortal',
@@ -1054,6 +1066,9 @@ export const CORE_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'subtitle', label: 'Subtitle', type: 'textarea', group: 'content' },
       { key: 'protectedContent', label: 'Members-Only Content', type: 'textarea', group: 'content' },
     ],
-    capabilities: caps({ nextJs: 'partial' }),
+    capabilities: caps({
+      nextJs: 'partial',
+      exportNotes: 'Exports portal shell with explicit backend auth notice; never exports credentials or member data.',
+    }),
   },
 ];

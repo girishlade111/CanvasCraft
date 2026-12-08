@@ -19,7 +19,7 @@ const caps = (
   renderingModes: opts.renderingModes ?? ALL_MODES,
   export: {
     staticHtml: 'supported',
-    nextJs: opts.nextJs ?? 'partial',
+    nextJs: opts.nextJs ?? 'supported',
     json: 'supported',
     notes: opts.exportNotes,
   },
@@ -85,7 +85,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'maxWidth', label: 'Measure width', type: 'text', group: 'layout' },
       { key: 'ariaLabel', label: 'ARIA label', type: 'text', group: 'behavior' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'Aside',
@@ -104,7 +108,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'width', label: 'Width', type: 'text', group: 'layout' },
       { key: 'ariaLabel', label: 'ARIA label', type: 'text', group: 'behavior' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'Stack',
@@ -157,7 +165,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       },
       { key: 'wrap', label: 'Wrap items', type: 'checkbox', group: 'layout' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'SplitLayout',
@@ -189,7 +201,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'gap', label: 'Gap', type: 'text', group: 'layout' },
       { key: 'reverseOnMobile', label: 'Reverse on mobile', type: 'checkbox', group: 'layout' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'SidebarLayout',
@@ -219,7 +235,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'gap', label: 'Gap', type: 'text', group: 'layout' },
       { key: 'stickySidebar', label: 'Sticky first child', type: 'checkbox', group: 'behavior' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'Card',
@@ -249,7 +269,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'bordered', label: 'Hairline border', type: 'checkbox', group: 'layout' },
       { key: 'interactiveHover', label: 'Hover lift', type: 'checkbox', group: 'behavior' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'StickyContainer',
@@ -268,7 +292,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'topOffset', label: 'Top offset (px)', type: 'number', min: 0, max: 400, group: 'layout' },
       { key: 'zIndex', label: 'Z-Index', type: 'number', min: 0, max: 100, group: 'layout' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'ScrollContainer',
@@ -307,7 +335,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
         ],
       },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
 
   // =========================================================================
@@ -1538,7 +1570,11 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'submitUrl', label: 'Optional webhook URL', type: 'url', group: 'behavior' },
       { key: 'resetOnSubmit', label: 'Reset fields after submit', type: 'checkbox', group: 'behavior' },
     ],
-    capabilities: caps({ isContainer: true }),
+    capabilities: caps({
+      isContainer: true,
+      nextJs: 'partial',
+      exportNotes: 'Exports full composable form fields and validation; server persistence requires submitUrl webhook or Phase 10 backend.',
+    }),
   },
   {
     type: 'TextField',
@@ -1727,7 +1763,10 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'accept', label: 'Accepted extensions', type: 'text', group: 'behavior' },
       { key: 'helpText', label: 'Help text', type: 'text', group: 'content' },
     ],
-    capabilities: caps(),
+    capabilities: caps({
+      nextJs: 'partial',
+      exportNotes: 'File input renders in exported UI; file upload delivery requires a backend endpoint.',
+    }),
   },
   {
     type: 'FormButton',
@@ -2320,7 +2359,7 @@ export const EXTENDED_BLOCK_DEFINITIONS: AnyBlockDefinition[] = [
       { key: 'slotId', label: 'Slot ID', type: 'text', group: 'behavior' },
       { key: 'description', label: 'Description', type: 'text', group: 'content' },
     ],
-    capabilities: caps({ isContainer: true, nextJs: 'partial' }),
+    capabilities: caps({ isContainer: true, nextJs: 'supported' }),
   },
   {
     type: 'ComponentInstance',
