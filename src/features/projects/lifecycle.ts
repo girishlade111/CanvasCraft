@@ -375,6 +375,13 @@ export async function permanentlyDeleteProject(
   if (!outcome.ok) {
     return { ok: false, error: outcome.error || 'Permanent deletion failed.' };
   }
+  if (storage.getActiveSiteId() === siteId && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem('canvascraft:activeSiteId');
+    } catch {
+      /* ignore localStorage clear errors */
+    }
+  }
   broadcastSiteLifecycleEvent(siteId, 'project_deleted');
   return { ok: true, data: { deletedCounts: outcome.deletedCounts } };
 }

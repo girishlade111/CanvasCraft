@@ -322,30 +322,98 @@ export async function importPortableProjectPackage(
     };
   }
 
-  // Measure actual decompressed bytes across entries to defend against ZIP bombs
+  // Stream-bounded decompression across entries to abort ZIP bombs before full buffer allocation
   let totalExtractedBytes = 0;
   const extractedBytesByPath = new Map<string, Uint8Array>();
   for (const entry of entries) {
-    const bytes = await entry.async('uint8array');
-    if (bytes.byteLength > MAX_PACKAGE_ENTRY_BYTES) {
+    let bytes: Uint8Array;
+    try {
+      bytes = await new Promise<Uint8Array>((resolve, reject) => {
+        const chunks: Uint8Array[] = [];
+        let entryLen = 0;
+        let settled = false;
+        type StreamHelper = {
+          on(event: 'data', cb: (chunk: Uint8Array) => void): StreamHelper;
+          on(event: 'error', cb: (err: unknown) => void): StreamHelper;
+          on(event: 'end', cb: () => void): StreamHelper;
+          pause(): void;
+          resume(): void;
+        };
+        const streamable = entry as unknown as { internalStream?: (type: 'uint8array') => StreamHelper };
+        if (typeof streamable.internalStream !== 'function') {
+          entry.async('uint8array').then((buf) => {
+            if (buf.byteLength > MAX_PACKAGE_ENTRY_BYTES) reject(new Error(`ENTRY_LIMIT:${entry.name}`));
+            else if (totalExtractedBytes + buf.byteLength > MAX_PACKAGE_EXTRACTED_BYTES) reject(new Error('TOTAL_LIMIT'));
+            else resolve(buf);
+          }, reject);
+          return;
+        }
+        const stream = streamable.internalStream('uint8array');
+        stream
+          .on('data', (chunk: Uint8Array) => {
+            if (settled) return;
+            entryLen += chunk.byteLength;
+            if (entryLen > MAX_PACKAGE_ENTRY_BYTES) {
+              settled = true;
+              stream.pause();
+              reject(new Error(`ENTRY_LIMIT:${entry.name}`));
+              return;
+            }
+            if (totalExtractedBytes + entryLen > MAX_PACKAGE_EXTRACTED_BYTES) {
+              settled = true;
+              stream.pause();
+              reject(new Error('TOTAL_LIMIT'));
+              return;
+            }
+            chunks.push(chunk);
+          })
+          .on('error', (err: unknown) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+          })
+          .on('end', () => {
+            if (settled) return;
+            settled = true;
+            const merged = new Uint8Array(entryLen);
+            let offset = 0;
+            for (const c of chunks) {
+              merged.set(c, offset);
+              offset += c.byteLength;
+            }
+            resolve(merged);
+          })
+          .resume();
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.startsWith('ENTRY_LIMIT:')) {
+        return {
+          ok: false,
+          error: `Entry "${entry.name}" exceeds the 25 MB decompressed limit.`,
+          importedAssetsCount: 0,
+          importedVersionsCount: 0,
+          warnings: [],
+        };
+      }
+      if (msg === 'TOTAL_LIMIT') {
+        return {
+          ok: false,
+          error: 'Total extracted package size exceeds the 100 MB safety limit.',
+          importedAssetsCount: 0,
+          importedVersionsCount: 0,
+          warnings: [],
+        };
+      }
       return {
         ok: false,
-        error: `Entry "${entry.name}" exceeds the 25 MB decompressed limit.`,
+        error: `Failed to read archive entry "${entry.name}".`,
         importedAssetsCount: 0,
         importedVersionsCount: 0,
         warnings: [],
       };
     }
     totalExtractedBytes += bytes.byteLength;
-    if (totalExtractedBytes > MAX_PACKAGE_EXTRACTED_BYTES) {
-      return {
-        ok: false,
-        error: 'Total extracted package size exceeds the 100 MB safety limit.',
-        importedAssetsCount: 0,
-        importedVersionsCount: 0,
-        warnings: [],
-      };
-    }
     extractedBytesByPath.set(entry.name, bytes);
   }
 

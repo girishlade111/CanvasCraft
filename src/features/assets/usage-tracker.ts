@@ -3,6 +3,7 @@ import type {
   EditorComponent,
   MediaAsset,
   ProjectMetadataRecord,
+  RecoveryRecord,
   SiteProject,
   SiteVersion,
 } from '@/lib/editor-types';
@@ -19,7 +20,7 @@ export interface AssetUsageReference {
   projectId: string;
   projectName: string;
   projectStatus?: 'active' | 'archived' | 'trashed';
-  locationType: 'page' | 'component' | 'section' | 'global' | 'styleClass' | 'token' | 'cms' | 'product' | 'seo' | 'version' | 'template';
+  locationType: 'page' | 'deletedPage' | 'component' | 'section' | 'global' | 'styleClass' | 'token' | 'cms' | 'product' | 'seo' | 'version' | 'template' | 'recovery';
   locationId: string;
   locationLabel: string;
   blockId?: string;
@@ -36,13 +37,20 @@ export interface AssetUsageReport {
   safeToDelete: boolean;
 }
 
+const ASSET_URI_GLOBAL_RE = /cc-asset:\/\/([A-Za-z0-9_.:-]+)/g;
+
 function matchAssetValue(val: unknown, asset: MediaAsset): 'direct_asset_id' | 'data_url_match' | null {
   if (typeof val !== 'string' || !val) return null;
   const parsedId = parseAssetIdFromUri(val);
   if (parsedId === asset.id) return 'direct_asset_id';
-  if (asset.dataUrl && val === asset.dataUrl) return 'data_url_match';
+  for (const m of val.matchAll(ASSET_URI_GLOBAL_RE)) {
+    if (m[1] === asset.id) return 'direct_asset_id';
+  }
+  if (asset.dataUrl && (val === asset.dataUrl || val.includes(asset.dataUrl))) return 'data_url_match';
   if (asset.fontFamily && val.includes(asset.fontFamily)) return 'direct_asset_id';
-  if (asset.variants?.some((v) => v.dataUrl && val.includes(v.dataUrl))) return 'data_url_match';
+  if (asset.variants?.some((v) => (v.dataUrl && val.includes(v.dataUrl)) || (v.id && val.includes(v.id)))) {
+    return 'data_url_match';
+  }
   return null;
 }
 
@@ -89,6 +97,11 @@ function scanBlocksForAsset(
     });
     if (b.responsiveMedia) {
       scanObjectForAsset(b.responsiveMedia, asset, (k) => {
+        if (!hitKind || k === 'direct_asset_id') hitKind = k;
+      });
+    }
+    if (b.componentInstance?.nodeOverrides) {
+      scanObjectForAsset(b.componentInstance.nodeOverrides, asset, (k) => {
         if (!hitKind || k === 'direct_asset_id') hitKind = k;
       });
     }
@@ -144,8 +157,38 @@ export function scanProjectForAsset(
     }
   }
 
+  for (const dp of project.deletedPages || []) {
+    if (dp.page) {
+      scanBlocksForAsset(dp.page.blocks || [], asset, project.id, project.name, projectStatus, 'deletedPage', dp.id, `Deleted Page: ${dp.page.name}`, refs);
+      if (dp.page.ogImage && matchAssetValue(dp.page.ogImage, asset)) {
+        refs.push({
+          matchKind: 'direct_asset_id',
+          projectId: project.id,
+          projectName: project.name,
+          projectStatus,
+          locationType: 'deletedPage',
+          locationId: dp.id,
+          locationLabel: `Deleted Page SEO: ${dp.page.name}`,
+        });
+      }
+    }
+  }
+
   for (const def of project.componentDefinitions || []) {
     scanBlocksForAsset(def.rootTree || [], asset, project.id, project.name, projectStatus, 'component', def.id, `Component: ${def.name}`, refs);
+    for (const variant of def.variants || []) {
+      scanObjectForAsset(variant.nodeOverrides, asset, (k) => {
+        refs.push({
+          matchKind: k,
+          projectId: project.id,
+          projectName: project.name,
+          projectStatus,
+          locationType: 'component',
+          locationId: def.id,
+          locationLabel: `Component Variant (${variant.name}): ${def.name}`,
+        });
+      });
+    }
   }
   for (const sec of project.reusableSections || []) {
     scanBlocksForAsset(sec.blocks || [], asset, project.id, project.name, projectStatus, 'section', sec.id, `Saved Section: ${sec.name}`, refs);
@@ -177,6 +220,17 @@ export function scanProjectForAsset(
       locationLabel: 'Site Theme Typography',
     });
   }
+  if (project.theme?.logoSvg && matchAssetValue(project.theme.logoSvg, asset)) {
+    refs.push({
+      matchKind: 'direct_asset_id',
+      projectId: project.id,
+      projectName: project.name,
+      projectStatus,
+      locationType: 'seo',
+      locationId: 'theme-logo',
+      locationLabel: 'Site Theme Logo',
+    });
+  }
   for (const item of project.cmsItems || []) {
     if (matchAssetValue(item.coverImage, asset)) {
       refs.push({ matchKind: 'direct_asset_id', projectId: project.id, projectName: project.name, projectStatus, locationType: 'cms', locationId: item.id, locationLabel: `CMS: ${item.title}` });
@@ -197,6 +251,7 @@ export function scanAssetUsage(
     metas?: readonly ProjectMetadataRecord[];
     versions?: readonly SiteVersion[];
     customTemplates?: readonly CustomSiteTemplate[];
+    recoveryRecords?: readonly RecoveryRecord[];
   }
 ): AssetUsageReport {
   const metaMap = new Map((context.metas || []).map((m) => [m.id, m]));
@@ -259,9 +314,32 @@ export function scanAssetUsage(
     }
   }
 
+  for (const rec of context.recoveryRecords || []) {
+    const uri = makeAssetUri(asset.id);
+    if (
+      rec.rawPayload.includes(uri) ||
+      (asset.dataUrl && rec.rawPayload.includes(asset.dataUrl)) ||
+      (asset.fontFamily && rec.rawPayload.includes(asset.fontFamily))
+    ) {
+      const proj = projectMap.get(rec.siteId);
+      references.push({
+        matchKind: 'historical_snapshot',
+        projectId: rec.siteId,
+        projectName: proj?.name || rec.siteId,
+        locationType: 'recovery',
+        locationId: rec.id,
+        locationLabel: `Recovery Record (${rec.reason})`,
+      });
+    }
+  }
+
   const liveReferences = references.filter((r) => r.matchKind === 'direct_asset_id' || r.matchKind === 'data_url_match').length;
   const historicalReferences = references.length - liveReferences;
   const referencingProjectIds = Array.from(new Set(references.map((r) => r.projectId)));
+  const hasUnknownRisk =
+    context.versions === undefined ||
+    context.customTemplates === undefined ||
+    context.recoveryRecords === undefined;
 
   return {
     assetId: asset.id,
@@ -270,8 +348,8 @@ export function scanAssetUsage(
     liveReferences,
     historicalReferences,
     referencingProjectIds,
-    hasUnknownRisk: false,
-    safeToDelete: references.length === 0,
+    hasUnknownRisk,
+    safeToDelete: references.length === 0 && !hasUnknownRisk,
   };
 }
 

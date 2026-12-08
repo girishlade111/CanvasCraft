@@ -154,9 +154,9 @@ export async function inspectStorageHealth(): Promise<StorageHealthReport> {
       reclaimableBytes: group.slice(1).reduce((sum, a) => sum + (a.sizeBytes || 0), 0),
     }));
 
-  // Conservative unused asset check across all projects (active/archived/trashed), versions, and custom templates
+  // Conservative unused asset check across all projects (active/archived/trashed), versions, custom templates, and recovery records
   for (const asset of media) {
-    const usage = scanAssetUsage(asset, { projects: sites, metas, versions, customTemplates });
+    const usage = scanAssetUsage(asset, { projects: sites, metas, versions, customTemplates, recoveryRecords });
     if (usage.safeToDelete && !usage.hasUnknownRisk) {
       candidates.push({
         id: asset.id,
@@ -221,6 +221,11 @@ export async function executeMaintenanceCleanup(
       const asset = await storage.getMedia(item.id);
       if (asset?.blobRef) {
         await storage.deleteAssetBlob(asset.blobRef);
+      }
+      for (const variant of asset?.variants || []) {
+        if (variant.blobRef) {
+          await storage.deleteAssetBlob(variant.blobRef);
+        }
       }
       const res = await storage.deleteMedia(item.id);
       if (res.ok) {

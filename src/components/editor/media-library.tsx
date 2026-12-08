@@ -30,7 +30,10 @@ import { useToast } from '@/hooks/use-toast';
 import type {
   AssetFolder,
   AssetKind,
+  CustomSiteTemplate,
   MediaAsset,
+  ProjectMetadataRecord,
+  RecoveryRecord,
   SiteProject,
   SiteVersion,
 } from '@/lib/editor-types';
@@ -146,7 +149,10 @@ export function MediaLibraryModal() {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [folders, setFolders] = useState<AssetFolder[]>([]);
   const [allSites, setAllSites] = useState<SiteProject[]>([]);
+  const [allMetas, setAllMetas] = useState<ProjectMetadataRecord[]>([]);
   const [allVersions, setAllVersions] = useState<SiteVersion[]>([]);
+  const [allTemplates, setAllTemplates] = useState<CustomSiteTemplate[]>([]);
+  const [allRecoveryRecords, setAllRecoveryRecords] = useState<RecoveryRecord[]>([]);
 
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -197,17 +203,23 @@ export function MediaLibraryModal() {
 
   const loadLibrary = useCallback(async () => {
     try {
-      const [mediaList, folderList, sitesList, versionsList] = await Promise.all([
+      const [mediaList, folderList, sitesList, metasList, versionsList, templatesList, recoveryList] = await Promise.all([
         storage.listMedia(),
         storage.listAssetFolders(),
         storage.listSites(),
+        storage.listProjectMeta(),
         storage.listAllVersions(),
+        storage.listCustomTemplates(),
+        storage.listRecoveryRecords(),
       ]);
       mediaList.sort((a, b) => b.createdAt - a.createdAt);
       setAssets(mediaList);
       setFolders(folderList);
       setAllSites(sitesList);
+      setAllMetas(metasList);
       setAllVersions(versionsList);
+      setAllTemplates(templatesList);
+      setAllRecoveryRecords(recoveryList);
 
       for (const a of mediaList) {
         if (a.assetKind === 'font') {
@@ -291,15 +303,21 @@ export function MediaLibraryModal() {
       cancelled = true;
       revokeSrc?.();
     };
-  }, [activeAsset, brightness, contrast, cropAspect, flipX, grayscale, resizeWidth, rotation, subTool]);
+  }, [activeAsset, brightness, contrast, cropAspect, flipX, grayscale, resizeWidth, rotation, saturate, subTool]);
 
   const activeUsage = useMemo(() => {
     if (!activeAsset || !context) return null;
     const sitesToScan = allSites.some((s) => s.id === context.project.id)
       ? allSites.map((s) => (s.id === context.project.id ? context.project : s))
       : [context.project, ...allSites];
-    return scanAssetUsage(activeAsset, { projects: sitesToScan, versions: allVersions });
-  }, [activeAsset, allSites, allVersions, context]);
+    return scanAssetUsage(activeAsset, {
+      projects: sitesToScan,
+      metas: allMetas,
+      versions: allVersions,
+      customTemplates: allTemplates,
+      recoveryRecords: allRecoveryRecords,
+    });
+  }, [activeAsset, allMetas, allRecoveryRecords, allSites, allTemplates, allVersions, context]);
 
   const breadcrumbs = useMemo(
     () => getAssetFolderBreadcrumbs(folders, currentFolderId),
@@ -524,20 +542,36 @@ export function MediaLibraryModal() {
     const sitesToScan = allSites.some((s) => s.id === context.project.id)
       ? allSites.map((s) => (s.id === context.project.id ? context.project : s))
       : [context.project, ...allSites];
-    const usage = scanAssetUsage(asset, { projects: sitesToScan, versions: allVersions });
+    const usage = scanAssetUsage(asset, {
+      projects: sitesToScan,
+      metas: allMetas,
+      versions: allVersions,
+      customTemplates: allTemplates,
+      recoveryRecords: allRecoveryRecords,
+    });
     setDeleteDialog({ asset, usage });
   };
 
   const confirmDeleteAsset = async () => {
     if (!deleteDialog) return;
     const { asset, usage } = deleteDialog;
-    if (usage.referencingProjectIds.some((pid) => pid !== context.project.id)) {
-      setUploadError('Asset is still referenced by another project. Open that project to replace references before deleting.');
+    if (usage.hasUnknownRisk) {
+      setUploadError('Asset deletion blocked because full dependency coverage could not be verified.');
+      setDeleteDialog(null);
+      return;
+    }
+    if (usage.references.some((r) => r.locationType === 'template' || r.locationType === 'recovery' || r.projectId !== context.project.id)) {
+      setUploadError('Asset is still referenced by another project, custom template, or recovery record.');
       setDeleteDialog(null);
       return;
     }
     if (asset.blobRef) {
       await storage.deleteAssetBlob(asset.blobRef);
+    }
+    for (const variant of asset.variants || []) {
+      if (variant.blobRef) {
+        await storage.deleteAssetBlob(variant.blobRef);
+      }
     }
     const res = await storage.deleteMedia(asset.id);
     if (!res.ok) {
