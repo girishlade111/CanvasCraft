@@ -24,9 +24,9 @@ export function NavbarRenderer({ block, props: p, resolved, ctx }: TypedBlockRen
   return (
     <div
       style={{
-        ...resolved.wrap,
         maxWidth: theme.maxWidth,
         margin: '0 auto',
+        ...resolved.wrap,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -90,9 +90,9 @@ export function HeroRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
     <div
       className="cc-hero"
       style={{
-        ...resolved.wrap,
         maxWidth: theme.maxWidth,
         margin: '0 auto',
+        ...resolved.wrap,
         display: 'grid',
         gap: 40,
         gridTemplateColumns: p.image && device !== 'mobile' ? '1.1fr 0.9fr' : '1fr',
@@ -302,9 +302,9 @@ export function FooterRenderer({ block, props: p, resolved, ctx }: TypedBlockRen
   return (
     <div
       style={{
-        ...resolved.wrap,
         maxWidth: theme.maxWidth,
         margin: '0 auto',
+        ...resolved.wrap,
         display: 'flex',
         justifyContent: 'space-between',
         gap: 16,
@@ -333,9 +333,9 @@ export function DividerRenderer({ props: p, resolved, ctx }: TypedBlockRenderPro
   return (
     <div
       style={{
-        ...resolved.wrap,
         maxWidth: ctx.theme.maxWidth,
         margin: '0 auto',
+        ...resolved.wrap,
         paddingTop: Number(p.spacing) || 16,
         paddingBottom: Number(p.spacing) || 16,
       }}
@@ -346,7 +346,7 @@ export function DividerRenderer({ props: p, resolved, ctx }: TypedBlockRenderPro
 }
 
 export function SpacerRenderer({ props: p, resolved }: TypedBlockRenderProps<SpacerProps>) {
-  return <div style={{ ...resolved.wrap, height: Number(p.height) || 48 }} />;
+  return <div style={{ ...resolved.wrap, height: resolved.wrap.height ?? (Number(p.height) || 48) }} />;
 }
 
 export function PopupRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<PopupProps>) {
@@ -362,7 +362,7 @@ export function PopupRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps
   }, [mode, p.autoTrigger, p.delaySeconds]);
 
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       <button
         type="button"
         onClick={(e) => {

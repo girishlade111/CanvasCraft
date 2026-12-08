@@ -39,23 +39,36 @@ function safeInternalOrExternalHref(raw: unknown): string {
   return safe;
 }
 
+function inlineDimAttr(block: EditorComponent): string {
+  const s = block.styles || {};
+  const entries: Record<string, string> = {};
+  for (const key of ['width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight'] as const) {
+    const val = s[key];
+    if (typeof val === 'string' && /^[0-9.]+(px|%|rem|em|vw|vh)$/.test(val.trim())) {
+      entries[key] = val.trim();
+    }
+  }
+  return Object.keys(entries).length > 0 ? ` style={${JSON.stringify(entries)}}` : '';
+}
+
 function toJsxBlock(block: EditorComponent): string {
   const p = block.props as Record<string, unknown>;
+  const dim = inlineDimAttr(block);
   switch (block.type) {
     case 'Navbar':
-      return `<header className="border-b px-6 py-4 flex items-center justify-between"><span className="font-semibold">${jsxText(p.brand || 'Brand')}</span><nav className="flex gap-5 text-sm">${((p.links || []) as { label?: string; url?: string }[]).map((l) => `<a href="${jsxAttr(safeInternalOrExternalHref(l.url))}">${jsxText(l.label)}</a>`).join('')}</nav></header>`;
+      return `<header${dim} className="border-b px-6 py-4 flex items-center justify-between"><span className="font-semibold">${jsxText(p.brand || 'Brand')}</span><nav className="flex gap-5 text-sm">${((p.links || []) as { label?: string; url?: string }[]).map((l) => `<a href="${jsxAttr(safeInternalOrExternalHref(l.url))}">${jsxText(l.label)}</a>`).join('')}</nav></header>`;
     case 'Hero': {
       const heroImg = sanitizeImageUrl(p.image);
-      return `<section className="mx-auto max-w-6xl px-6 py-16 grid gap-10 md:grid-cols-2 items-center"><div><h1 className="text-4xl font-semibold tracking-tight">${jsxText(p.title || '')}</h1><p className="mt-4 text-neutral-600">${jsxText(p.subtitle || '')}</p>${p.buttonLabel ? `<a href="${jsxAttr(safeInternalOrExternalHref(p.buttonUrl || '#'))}" className="mt-6 inline-block rounded-lg px-5 py-2.5 text-sm text-white" style={{ backgroundColor: '#1b6c80' }}>${jsxText(p.buttonLabel)}</a>` : ''}</div>${heroImg ? `<img src="${jsxAttr(heroImg)}" alt="" className="w-full rounded-xl" />` : ''}</section>`;
+      return `<section${dim} className="mx-auto max-w-6xl px-6 py-16 grid gap-10 md:grid-cols-2 items-center"><div><h1 className="text-4xl font-semibold tracking-tight">${jsxText(p.title || '')}</h1><p className="mt-4 text-neutral-600">${jsxText(p.subtitle || '')}</p>${p.buttonLabel ? `<a href="${jsxAttr(safeInternalOrExternalHref(p.buttonUrl || '#'))}" className="mt-6 inline-block rounded-lg px-5 py-2.5 text-sm text-white" style={{ backgroundColor: '#1b6c80' }}>${jsxText(p.buttonLabel)}</a>` : ''}</div>${heroImg ? `<img src="${jsxAttr(heroImg)}" alt="" className="w-full rounded-xl" />` : ''}</section>`;
     }
     case 'Heading':
-      return `<div className="mx-auto max-w-6xl px-6 py-4"><h2 className="text-2xl font-semibold">${jsxText(p.text || '')}</h2></div>`;
+      return `<div${dim} className="mx-auto max-w-6xl px-6 py-4"><h2 className="text-2xl font-semibold">${jsxText(p.text || '')}</h2></div>`;
     case 'Text':
-      return `<div className="mx-auto max-w-6xl px-6 py-3"><p className="max-w-prose text-neutral-700">${jsxText(p.text || '')}</p></div>`;
+      return `<div${dim} className="mx-auto max-w-6xl px-6 py-3"><p className="max-w-prose text-neutral-700">${jsxText(p.text || '')}</p></div>`;
     case 'Features':
-      return `<section className="mx-auto max-w-6xl px-6 py-12 grid gap-6 md:grid-cols-3">${((p.items || []) as { title?: string; text?: string }[]).map((i) => `<div className="rounded-xl border p-5"><h3 className="font-medium">${jsxText(i.title)}</h3><p className="mt-2 text-sm text-neutral-600">${jsxText(i.text)}</p></div>`).join('')}</section>`;
+      return `<section${dim} className="mx-auto max-w-6xl px-6 py-12 grid gap-6 md:grid-cols-3">${((p.items || []) as { title?: string; text?: string }[]).map((i) => `<div className="rounded-xl border p-5"><h3 className="font-medium">${jsxText(i.title)}</h3><p className="mt-2 text-sm text-neutral-600">${jsxText(i.text)}</p></div>`).join('')}</section>`;
     case 'Footer':
-      return `<footer className="border-t px-6 py-8 text-sm text-neutral-500 flex justify-between"><span>${jsxText(p.text || '')}</span></footer>`;
+      return `<footer${dim} className="border-t px-6 py-8 text-sm text-neutral-500 flex justify-between"><span>${jsxText(p.text || '')}</span></footer>`;
     default:
       return `<section className="mx-auto max-w-6xl px-6 py-6" data-block="${jsxAttr(block.type)}">{/* ${jsxText(String(block.type).replace(/\*\//g, ''))} block */}</section>`;
   }

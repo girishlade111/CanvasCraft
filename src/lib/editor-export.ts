@@ -122,7 +122,9 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
 
     case 'Image': {
       const imgSrc = sanitizeImageUrl(p.src);
-      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}">${imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(p.alt)}" style="width:100%;${R};display:block">` : ''}${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
+      const hasHeight = Boolean(block.styles?.height);
+      const imgStyle = `width:100%;${hasHeight ? `height:${p.caption ? 'calc(100% - 26px)' : '100%'};object-fit:cover;` : ''}${block.styles?.aspectRatio ? `aspect-ratio:${esc(sanitizeCssValue(block.styles.aspectRatio))};object-fit:cover;` : ''}${R};display:block`;
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};${hasHeight ? 'height:100%' : ''}">${imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(p.alt)}" style="${imgStyle}">` : ''}${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
     }
 
     case 'Gallery':
@@ -224,11 +226,13 @@ function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProj
       return `<div class="${cls}" style="${w}"><div style="${inner};height:1px;background:${M}"></div></div>`;
 
     case 'Spacer':
-      return `<div class="${cls}" style="${w};height:${Math.max(0, Math.min(2000, Number(p.height) || 48))}px"></div>`;
+      return `<div class="${cls}" style="height:${Math.max(0, Math.min(2000, Number(p.height) || 48))}px;${w}"></div>`;
 
     case 'Video': {
       const embed = safeVideoEmbedUrl(p.url);
-      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner}">${embed ? `<iframe src="${esc(embed)}" title="Embedded video" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;${R}"></iframe>` : `<div style="aspect-ratio:16/9;display:grid;place-items:center;border:1px dashed ${M};${R};opacity:.7">Add a video URL in the editor.</div>`}</div></section>`;
+      const hasHeight = Boolean(block.styles?.height);
+      const vStyle = hasHeight ? `width:100%;height:100%;border:0;${R}` : `width:100%;aspect-ratio:16/9;border:0;${R}`;
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner};${hasHeight ? 'height:100%' : ''}">${embed ? `<iframe src="${esc(embed)}" title="Embedded video" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="${vStyle}"></iframe>` : `<div style="${hasHeight ? 'height:100%' : 'aspect-ratio:16/9'};display:grid;place-items:center;border:1px dashed ${M};${R};opacity:.7">Add a video URL in the editor.</div>`}</div></section>`;
     }
 
     case 'Embed':

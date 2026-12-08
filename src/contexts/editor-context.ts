@@ -45,6 +45,7 @@ export interface EditorContextType {
   setActiveLang: (lang: string) => void;
   selectedBlock: EditorComponent | null;
   selectedId: string | null;
+  selectedIds: string[];
   device: PreviewDevice;
   setDevice: (device: PreviewDevice) => void;
   preview: boolean;

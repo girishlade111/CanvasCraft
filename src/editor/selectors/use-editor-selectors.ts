@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import type {
   BlockType,
+  CanvasTool,
+  CanvasViewportState,
   ComponentStyle,
   EditorComponent,
   InspectorTab,
@@ -21,19 +23,39 @@ import { findPage } from '@/lib/editor-data';
 
 export interface EditorActions {
   addBlock: (type: BlockType, index?: number, parentId?: string) => MutationFeedback & { blockId?: string };
+  insertBlockTree: (
+    block: EditorComponent,
+    index?: number,
+    parentId?: string
+  ) => MutationFeedback & { blockId?: string };
   updateBlock: (id: string, patch: Partial<EditorComponent>) => MutationFeedback;
   updateBlockProps: (id: string, propPatch: Record<string, unknown>) => MutationFeedback;
   updateBlockStyles: (id: string, stylePatch: ComponentStyle, deviceOverride?: PreviewDevice) => MutationFeedback;
   removeBlock: (id: string) => MutationFeedback;
+  removeBlocks: (ids: string[]) => MutationFeedback;
   duplicateBlock: (id: string) => MutationFeedback & { copyId?: string | null };
+  duplicateBlocks: (ids: string[]) => MutationFeedback & { copyIds: string[] };
+  setBlocksLocked: (ids: string[], locked: boolean) => MutationFeedback;
+  setBlocksHiddenOnDevice: (ids: string[], device: PreviewDevice, hidden: boolean) => MutationFeedback;
   moveBlock: (id: string, toIndex: number, targetParentId?: string) => MutationFeedback;
   selectBlock: (id: string | null) => void;
+  setSelection: (ids: string[], primaryId?: string | null) => void;
+  toggleSelectBlock: (id: string, mode?: 'replace' | 'toggle' | 'range') => void;
+  clearSelection: () => void;
   setHoveredId: (id: string | null) => void;
   setDevice: (device: PreviewDevice) => void;
   setPreview: (preview: boolean) => void;
   setInspectorTab: (tab: InspectorTab) => void;
   setActiveVariant: (variant: 'A' | 'B') => void;
   setActiveLang: (lang: string) => void;
+  setViewport: (patch: Partial<CanvasViewportState>) => void;
+  setZoom: (zoom: number) => void;
+  setPan: (panX: number, panY: number) => void;
+  resetViewport: () => void;
+  setActiveTool: (tool: CanvasTool) => void;
+  beginTransaction: () => void;
+  commitTransaction: () => void;
+  cancelTransaction: () => boolean;
   addPage: () => void;
   updatePage: (id: string, patch: Partial<SitePage>) => void;
   deletePage: (id: string) => void;
@@ -89,6 +111,18 @@ export function useEditorActions(): EditorActions {
 
 export function useSelectedId(): string | null {
   return useEditorSelector((s) => s.ui.selectedId);
+}
+
+export function useSelectedIds(): string[] {
+  return useEditorSelector((s) => s.ui.selectedIds);
+}
+
+export function useCanvasViewport(): CanvasViewportState {
+  return useEditorSelector((s) => s.ui.viewport);
+}
+
+export function useActiveTool(): CanvasTool {
+  return useEditorSelector((s) => s.ui.viewport.activeTool);
 }
 
 export function useHoveredId(): string | null {
@@ -167,19 +201,35 @@ export function buildStableEditorActions(
 ): EditorActions {
   return {
     addBlock: store.addBlock,
+    insertBlockTree: store.insertBlockTree,
     updateBlock: store.updateBlock,
     updateBlockProps: store.updateBlockProps,
     updateBlockStyles: store.updateBlockStyles,
     removeBlock: store.removeBlock,
+    removeBlocks: store.removeBlocks,
     duplicateBlock: store.duplicateBlock,
+    duplicateBlocks: store.duplicateBlocks,
+    setBlocksLocked: store.setBlocksLocked,
+    setBlocksHiddenOnDevice: store.setBlocksHiddenOnDevice,
     moveBlock: store.moveBlock,
     selectBlock: store.selectBlock,
+    setSelection: store.setSelection,
+    toggleSelectBlock: store.toggleSelectBlock,
+    clearSelection: store.clearSelection,
     setHoveredId: store.setHoveredId,
     setDevice: store.setDevice,
     setPreview: store.setPreview,
     setInspectorTab: store.setInspectorTab,
     setActiveVariant: store.setActiveVariant,
     setActiveLang: store.setActiveLang,
+    setViewport: store.setViewport,
+    setZoom: store.setZoom,
+    setPan: store.setPan,
+    resetViewport: store.resetViewport,
+    setActiveTool: store.setActiveTool,
+    beginTransaction: () => store.beginTransaction(),
+    commitTransaction: () => store.commitTransaction(),
+    cancelTransaction: () => store.cancelTransaction(),
     addPage: store.addPage,
     updatePage: store.updatePage,
     deletePage: store.deletePage,

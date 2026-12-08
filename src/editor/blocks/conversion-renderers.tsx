@@ -19,7 +19,7 @@ export function ButtonRenderer({ props: p, resolved, ctx }: TypedBlockRenderProp
   const btnHref = sanitizeLinkUrl(p.url || '#');
 
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       <a
         href={btnHref}
         onClick={(event) => {
@@ -51,7 +51,7 @@ export function ButtonRenderer({ props: p, resolved, ctx }: TypedBlockRenderProp
 export function FeaturesRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<FeaturesProps>) {
   const { theme } = ctx;
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 32 }}>
         {(p.items || []).map((item, i) => (
           <div key={i}>
@@ -68,7 +68,7 @@ export function FeaturesRenderer({ props: p, resolved, ctx }: TypedBlockRenderPr
 export function PricingRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<PricingProps>) {
   const { theme, onNavigate } = ctx;
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
         {(p.plans || []).map((plan, i) => (
           <div
@@ -118,7 +118,7 @@ export function TestimonialRenderer({ block, props: p, resolved, ctx }: TypedBlo
     onUpdateBlock?.(block.id, { props: { ...block.props, [key]: next } });
 
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       <EditableText
         tag="blockquote"
         value={p.quote || ''}
@@ -137,7 +137,7 @@ export function TestimonialRenderer({ block, props: p, resolved, ctx }: TypedBlo
 export function StatsCounterRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<StatsCounterProps>) {
   const { theme } = ctx;
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 20 }}>
         {(p.items || []).map((st, idx) => (
           <div
@@ -178,7 +178,7 @@ export function CountdownRenderer({ props: p, resolved, ctx }: TypedBlockRenderP
   }, [p.expiredText, p.targetDate]);
 
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       <div
         style={{
           padding: 24,
@@ -200,7 +200,7 @@ export function CountdownRenderer({ props: p, resolved, ctx }: TypedBlockRenderP
 export function FaqRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<FaqProps>) {
   const { theme } = ctx;
   return (
-    <div style={{ ...resolved.wrap, maxWidth: theme.maxWidth, margin: '0 auto' }}>
+    <div style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.wrap }}>
       {(p.items || []).map((item, i) => (
         <details key={i} style={{ borderBottom: `1px solid ${theme.muted}33`, padding: '16px 0' }}>
           <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 500 }}>{item.question}</summary>

@@ -102,6 +102,13 @@ export function resolveBlockStyle({
       : '';
 
   const wrap: CSSProperties = {
+    width: sanitizeCssValue(s.width, '') || undefined,
+    height: sanitizeCssValue(s.height, '') || undefined,
+    minWidth: sanitizeCssValue(s.minWidth, '') || undefined,
+    maxWidth: sanitizeCssValue(s.maxWidth, '') || undefined,
+    minHeight: sanitizeCssValue(s.minHeight, '') || undefined,
+    maxHeight: sanitizeCssValue(s.maxHeight, '') || undefined,
+    aspectRatio: sanitizeCssValue(s.aspectRatio, '') || undefined,
     padding: sanitizeCssValue(s.padding, '') || undefined,
     margin: sanitizeCssValue(s.margin, '') || undefined,
     background: sanitizeCssValue(s.background, '') || undefined,
@@ -140,11 +147,19 @@ export function cssObjectToDeclarationString(value: CSSProperties): string {
 export function resolveExportWrapCss(block: EditorComponent, theme: SiteTheme): string {
   const s = block.styles || {};
   return cssObjectToDeclarationString({
+    width: s.width as string | undefined,
+    height: s.height as string | undefined,
+    minWidth: s.minWidth as string | undefined,
+    maxWidth: s.maxWidth as string | undefined,
+    minHeight: s.minHeight as string | undefined,
+    maxHeight: s.maxHeight as string | undefined,
+    aspectRatio: s.aspectRatio as string | undefined,
     padding: s.padding as string | undefined,
     margin: s.margin as string | undefined,
     background: s.background as string | undefined,
     color: (s.color as string | undefined) || sanitizeCssColor(theme.text, '#131416'),
     textAlign: s.textAlign as CSSProperties['textAlign'],
+    fontSize: s.fontSize as string | undefined,
     border: s.border as string | undefined,
     borderRadius: s.borderRadius as string | undefined,
     boxShadow: s.boxShadow as string | undefined,

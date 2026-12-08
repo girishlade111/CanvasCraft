@@ -725,7 +725,7 @@ export class EditorEngineStore {
     if (res.ok) {
       this.setState((prev) => ({
         ...prev,
-        ui: { ...prev.ui, selectedId: null, inspectorTab: 'page' },
+        ui: { ...prev.ui, selectedId: null, selectedIds: [], inspectorTab: 'page' },
       }));
     }
   };
@@ -754,15 +754,16 @@ export class EditorEngineStore {
       };
     });
     if (res.ok) {
-      this.setState((prev) => ({ ...prev, ui: { ...prev.ui, selectedId: null } }));
+      this.setState((prev) => ({ ...prev, ui: { ...prev.ui, selectedId: null, selectedIds: [] } }));
     }
   };
 
   setActivePage = (id: string): void => {
     if (!this.state.document.project.pages.some((p) => p.id === id)) return;
+    this.activeTransactionBaseline = null;
     this.setState((prev) => ({
       ...prev,
-      ui: { ...prev.ui, activeVariant: 'A', selectedId: null, hoveredId: null },
+      ui: { ...prev.ui, activeVariant: 'A', selectedId: null, selectedIds: [], hoveredId: null },
     }));
     this.commitDocument((current) => (current.activePageId === id ? current : { ...current, activePageId: id }));
   };
@@ -797,19 +798,27 @@ export class EditorEngineStore {
     const stamped: SiteProject = { ...previous, updatedAt: Date.now() };
     const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
 
-    this.setState((prev) => ({
-      ...prev,
-      document: { project: stamped, blockIndex: nextIndex },
-      ui: {
-        ...prev.ui,
-        selectedId: prev.ui.selectedId && nextIndex.has(prev.ui.selectedId) ? prev.ui.selectedId : null,
-        hoveredId: null,
-      },
-      history: {
-        past: prev.history.past.slice(0, -1),
-        future: [current, ...future],
-      },
-    }));
+    this.setState((prev) => {
+      const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
+      const nextSelectedId =
+        prev.ui.selectedId && nextIndex.has(prev.ui.selectedId)
+          ? prev.ui.selectedId
+          : (nextSelectedIds[nextSelectedIds.length - 1] ?? null);
+      return {
+        ...prev,
+        document: { project: stamped, blockIndex: nextIndex },
+        ui: {
+          ...prev.ui,
+          selectedId: nextSelectedId,
+          selectedIds: nextSelectedIds,
+          hoveredId: null,
+        },
+        history: {
+          past: prev.history.past.slice(0, -1),
+          future: [current, ...future],
+        },
+      };
+    });
 
     this.hooks.onUndoRedoApplied?.(stamped);
     return true;
@@ -823,19 +832,27 @@ export class EditorEngineStore {
     const stamped: SiteProject = { ...next, updatedAt: Date.now() };
     const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
 
-    this.setState((prev) => ({
-      ...prev,
-      document: { project: stamped, blockIndex: nextIndex },
-      ui: {
-        ...prev.ui,
-        selectedId: prev.ui.selectedId && nextIndex.has(prev.ui.selectedId) ? prev.ui.selectedId : null,
-        hoveredId: null,
-      },
-      history: {
-        past: [...past.slice(-(MAX_HISTORY_ENTRIES - 1)), current],
-        future: prev.history.future.slice(1),
-      },
-    }));
+    this.setState((prev) => {
+      const nextSelectedIds = prev.ui.selectedIds.filter((id) => nextIndex.has(id));
+      const nextSelectedId =
+        prev.ui.selectedId && nextIndex.has(prev.ui.selectedId)
+          ? prev.ui.selectedId
+          : (nextSelectedIds[nextSelectedIds.length - 1] ?? null);
+      return {
+        ...prev,
+        document: { project: stamped, blockIndex: nextIndex },
+        ui: {
+          ...prev.ui,
+          selectedId: nextSelectedId,
+          selectedIds: nextSelectedIds,
+          hoveredId: null,
+        },
+        history: {
+          past: [...past.slice(-(MAX_HISTORY_ENTRIES - 1)), current],
+          future: prev.history.future.slice(1),
+        },
+      };
+    });
 
     this.hooks.onUndoRedoApplied?.(stamped);
     return true;
@@ -862,6 +879,7 @@ export class EditorEngineStore {
       ui: {
         ...prev.ui,
         selectedId: null,
+        selectedIds: [],
         hoveredId: null,
         activeLang: project.languages?.defaultLang || 'en',
       },
@@ -895,7 +913,7 @@ export class EditorEngineStore {
       // Clear history across unrelated project import so undo doesn't mix projects
       this.setState((prev) => ({
         ...prev,
-        ui: { ...prev.ui, selectedId: null, hoveredId: null },
+        ui: { ...prev.ui, selectedId: null, selectedIds: [], hoveredId: null },
         history: { past: [], future: [] },
       }));
       this.hooks.onNotify?.({
@@ -928,18 +946,128 @@ export class EditorEngineStore {
   // -------------------------------------------------------------------------
   selectBlock = (id: string | null): void => {
     if (id !== null && !this.state.document.blockIndex.has(id)) {
-      // Allow lookup fallback on deep trees just in case index lags during A/B switch
       const found = findBlock(getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant), id);
       if (!found) id = null;
     }
     this.setState((prev) => {
+      const nextIds = id ? [id] : [];
       const nextTab = id ? 'block' : prev.ui.inspectorTab;
-      if (prev.ui.selectedId === id && prev.ui.inspectorTab === nextTab) return prev;
+      if (
+        prev.ui.selectedId === id &&
+        prev.ui.selectedIds.length === nextIds.length &&
+        prev.ui.selectedIds[0] === nextIds[0] &&
+        prev.ui.inspectorTab === nextTab
+      ) {
+        return prev;
+      }
       return {
         ...prev,
-        ui: { ...prev.ui, selectedId: id, inspectorTab: nextTab },
+        ui: { ...prev.ui, selectedId: id, selectedIds: nextIds, inspectorTab: nextTab },
       };
     });
+  };
+
+  setSelection = (ids: string[], primaryId?: string | null): void => {
+    const normalized = normalizeSelectionIds(ids, this.state.document.blockIndex);
+    const nextPrimary =
+      primaryId && normalized.includes(primaryId)
+        ? primaryId
+        : (normalized[normalized.length - 1] ?? null);
+    this.setState((prev) => {
+      const nextTab = nextPrimary ? 'block' : prev.ui.inspectorTab;
+      const same =
+        prev.ui.selectedId === nextPrimary &&
+        prev.ui.inspectorTab === nextTab &&
+        prev.ui.selectedIds.length === normalized.length &&
+        prev.ui.selectedIds.every((val, i) => val === normalized[i]);
+      if (same) return prev;
+      return {
+        ...prev,
+        ui: {
+          ...prev.ui,
+          selectedId: nextPrimary,
+          selectedIds: normalized,
+          inspectorTab: nextTab,
+        },
+      };
+    });
+  };
+
+  toggleSelectBlock = (id: string, mode: 'replace' | 'toggle' | 'range' = 'toggle'): void => {
+    if (!this.state.document.blockIndex.has(id)) return;
+    if (mode === 'replace') {
+      this.selectBlock(id);
+      return;
+    }
+    if (mode === 'range') {
+      const blocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+      const anchor = this.state.ui.selectedId;
+      const range = selectRangeIds(blocks, anchor, id);
+      this.setSelection(range, id);
+      return;
+    }
+    const nextIds = toggleSelectionId(this.state.ui.selectedIds, id, this.state.document.blockIndex);
+    const nextPrimary = nextIds.includes(id) ? id : (nextIds[nextIds.length - 1] ?? null);
+    this.setSelection(nextIds, nextPrimary);
+  };
+
+  clearSelection = (): void => {
+    this.selectBlock(null);
+  };
+
+  setViewport = (patch: Partial<CanvasViewportState>): void => {
+    this.setState((prev) => {
+      const curr = prev.ui.viewport;
+      const next: CanvasViewportState = {
+        ...curr,
+        ...patch,
+        zoom: patch.zoom !== undefined ? clampZoom(patch.zoom) : curr.zoom,
+        panX: patch.panX !== undefined ? clampPan(patch.panX) : curr.panX,
+        panY: patch.panY !== undefined ? clampPan(patch.panY) : curr.panY,
+      };
+      if (
+        next.zoom === curr.zoom &&
+        next.panX === curr.panX &&
+        next.panY === curr.panY &&
+        next.activeTool === curr.activeTool &&
+        next.showGrid === curr.showGrid &&
+        next.showGuides === curr.showGuides &&
+        next.showDimensions === curr.showDimensions &&
+        next.snappingEnabled === curr.snappingEnabled
+      ) {
+        return prev;
+      }
+      if (
+        next.showGrid !== curr.showGrid ||
+        next.showGuides !== curr.showGuides ||
+        next.showDimensions !== curr.showDimensions ||
+        next.snappingEnabled !== curr.snappingEnabled
+      ) {
+        saveCanvasPreferences({
+          showGrid: next.showGrid,
+          showGuides: next.showGuides,
+          showDimensions: next.showDimensions,
+          snappingEnabled: next.snappingEnabled,
+        });
+      }
+      return { ...prev, ui: { ...prev.ui, viewport: next } };
+    });
+  };
+
+  setZoom = (zoom: number): void => {
+    this.setViewport({ zoom });
+  };
+
+  setPan = (panX: number, panY: number): void => {
+    this.setViewport({ panX, panY });
+  };
+
+  resetViewport = (): void => {
+    this.setViewport({ zoom: 1, panX: 0, panY: 0 });
+  };
+
+  setActiveTool = (activeTool: CanvasTool): void => {
+    this.setViewport({ activeTool });
   };
 
   setHoveredId = (id: string | null): void => {
@@ -969,7 +1097,7 @@ export class EditorEngineStore {
       return {
         ...prev,
         document: { ...prev.document, blockIndex: nextIndex },
-        ui: { ...prev.ui, activeVariant, selectedId: null, hoveredId: null },
+        ui: { ...prev.ui, activeVariant, selectedId: null, selectedIds: [], hoveredId: null },
       };
     });
   };

@@ -226,6 +226,7 @@ export function EditorProvider({
   const { project, blockIndex } = engineState.document;
   const {
     selectedId,
+    selectedIds,
     device,
     preview,
     inspectorTab,
@@ -644,6 +645,7 @@ export function EditorProvider({
       setActiveLang: store.setActiveLang,
       selectedBlock,
       selectedId,
+      selectedIds,
       device,
       setDevice: store.setDevice,
       preview,
@@ -730,6 +732,7 @@ export function EditorProvider({
       selectMediaUrl,
       selectedBlock,
       selectedId,
+      selectedIds,
       store,
       syncConflict,
       versions,
