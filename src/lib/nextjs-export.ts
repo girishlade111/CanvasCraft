@@ -1,4 +1,10 @@
 import type { EditorComponent, SiteProject } from './editor-types';
+import {
+  safeSlug,
+  sanitizeCssColor,
+  sanitizeImageUrl,
+  sanitizeLinkUrl,
+} from './sanitize';
 
 /**
  * Escape user content before it is interpolated into generated JSX.
@@ -24,13 +30,24 @@ function jsxAttr(value: unknown): string {
     .replace(/\}/g, '&#125;');
 }
 
+function safeInternalOrExternalHref(raw: unknown): string {
+  const safe = sanitizeLinkUrl(raw);
+  if (safe === '/index.html') return '/';
+  if (safe.startsWith('/') && safe.endsWith('.html')) {
+    return `/${safeSlug(safe.slice(1, -5), 'page')}`;
+  }
+  return safe;
+}
+
 function toJsxBlock(block: EditorComponent): string {
   const p = block.props;
   switch (block.type) {
     case 'Navbar':
-      return `<header className="border-b px-6 py-4 flex items-center justify-between"><span className="font-semibold">${jsxText(p.brand || 'Brand')}</span><nav className="flex gap-5 text-sm">${(p.links || []).map((l: any) => `<a href="${jsxAttr(l.url === '/index.html' ? '/' : l.url?.replace('.html', '') || '#')}">${jsxText(l.label)}</a>`).join('')}</nav></header>`;
-    case 'Hero':
-      return `<section className="mx-auto max-w-6xl px-6 py-16 grid gap-10 md:grid-cols-2 items-center"><div><h1 className="text-4xl font-semibold tracking-tight">${jsxText(p.title || '')}</h1><p className="mt-4 text-neutral-600">${jsxText(p.subtitle || '')}</p>${p.buttonLabel ? `<a href="${jsxAttr(p.buttonUrl || '#')}" className="mt-6 inline-block rounded-lg px-5 py-2.5 text-sm text-white" style={{ backgroundColor: '#1b6c80' }}>${jsxText(p.buttonLabel)}</a>` : ''}</div>${p.image ? `<img src="${jsxAttr(p.image)}" alt="" className="w-full rounded-xl" />` : ''}</section>`;
+      return `<header className="border-b px-6 py-4 flex items-center justify-between"><span className="font-semibold">${jsxText(p.brand || 'Brand')}</span><nav className="flex gap-5 text-sm">${(p.links || []).map((l: any) => `<a href="${jsxAttr(safeInternalOrExternalHref(l.url))}">${jsxText(l.label)}</a>`).join('')}</nav></header>`;
+    case 'Hero': {
+      const heroImg = sanitizeImageUrl(p.image);
+      return `<section className="mx-auto max-w-6xl px-6 py-16 grid gap-10 md:grid-cols-2 items-center"><div><h1 className="text-4xl font-semibold tracking-tight">${jsxText(p.title || '')}</h1><p className="mt-4 text-neutral-600">${jsxText(p.subtitle || '')}</p>${p.buttonLabel ? `<a href="${jsxAttr(safeInternalOrExternalHref(p.buttonUrl || '#'))}" className="mt-6 inline-block rounded-lg px-5 py-2.5 text-sm text-white" style={{ backgroundColor: '#1b6c80' }}>${jsxText(p.buttonLabel)}</a>` : ''}</div>${heroImg ? `<img src="${jsxAttr(heroImg)}" alt="" className="w-full rounded-xl" />` : ''}</section>`;
+    }
     case 'Heading':
       return `<div className="mx-auto max-w-6xl px-6 py-4"><h2 className="text-2xl font-semibold">${jsxText(p.text || '')}</h2></div>`;
     case 'Text':
@@ -40,16 +57,17 @@ function toJsxBlock(block: EditorComponent): string {
     case 'Footer':
       return `<footer className="border-t px-6 py-8 text-sm text-neutral-500 flex justify-between"><span>${jsxText(p.text || '')}</span></footer>`;
     default:
-      return `<section className="mx-auto max-w-6xl px-6 py-6" data-block="${jsxAttr(block.type)}"><!-- ${jsxText(block.type)} block --></section>`;
+      return `<section className="mx-auto max-w-6xl px-6 py-6" data-block="${jsxAttr(block.type)}">{/* ${jsxText(String(block.type).replace(/\*\//g, ''))} block */}</section>`;
   }
 }
 
 export function generateNextJsProject(project: SiteProject): Record<string, string> {
   const files: Record<string, string> = {};
+  const pkgName = safeSlug(project.subdomain || 'canvascraft-nextjs-site', 'canvascraft-nextjs-site');
 
   files['package.json'] = JSON.stringify(
     {
-      name: project.subdomain || 'canvascraft-nextjs-site',
+      name: pkgName,
       version: '0.1.0',
       private: true,
       scripts: {
@@ -58,7 +76,7 @@ export function generateNextJsProject(project: SiteProject): Record<string, stri
         start: 'next start',
       },
       dependencies: {
-        next: '15.3.3',
+        next: '15.5.29',
         react: '^18.3.1',
         'react-dom': '^18.3.1',
       },
@@ -75,18 +93,22 @@ export function generateNextJsProject(project: SiteProject): Record<string, stri
     2
   );
 
+  const bgColor = sanitizeCssColor(project.theme.background, '#f9fbfc');
+  const textColor = sanitizeCssColor(project.theme.text, '#131416');
+  const defaultLang = safeSlug(project.languages.defaultLang || 'en', 'en');
+
   files['src/app/layout.tsx'] = `import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: '${jsxAttr(project.name.replace(/'/g, ''))}',
+  title: ${JSON.stringify(String(project.name || 'CanvasCraft Site'))},
   description: 'Exported from CanvasCraft to Next.js + Tailwind CSS',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="${jsxAttr(project.languages.defaultLang || 'en')}">
-      <body style={{ background: '${jsxAttr(project.theme.background)}', color: '${jsxAttr(project.theme.text)}' }}>{children}</body>
+    <html lang=${JSON.stringify(defaultLang)}>
+      <body style={{ background: ${JSON.stringify(bgColor)}, color: ${JSON.stringify(textColor)} }}>{children}</body>
     </html>
   );
 }
@@ -94,8 +116,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
   files['src/app/globals.css'] = `@tailwind base;\n@tailwind components;\n@tailwind utilities;\n`;
 
+  const usedRoutes = new Set<string>();
   project.pages.forEach((page) => {
-    const routePath = page.slug === 'index' ? 'src/app/page.tsx' : `src/app/${page.slug}/page.tsx`;
+    const cleanSlug = safeSlug(page.slug, 'page');
+    let routePath = cleanSlug === 'index' ? 'src/app/page.tsx' : `src/app/${cleanSlug}/page.tsx`;
+    let suffix = 2;
+    while (usedRoutes.has(routePath)) {
+      routePath = `src/app/${cleanSlug}-${suffix}/page.tsx`;
+      suffix += 1;
+    }
+    usedRoutes.add(routePath);
     const body = page.blocks.map(toJsxBlock).join('\n      ');
     files[routePath] = `export default function Page() {
   return (
@@ -108,7 +138,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   });
 
   files['canvascraft.project.json'] = JSON.stringify(project, null, 2);
-  files['README.md'] = `# ${jsxText(project.name)}\n\nGenerated with CanvasCraft Multi-Format Exporter.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n`;
+  const safeReadmeTitle = String(project.name || 'CanvasCraft Site').replace(/[\r\n]/g, ' ');
+  files['README.md'] = `# ${safeReadmeTitle}\n\nGenerated with CanvasCraft Multi-Format Exporter.\n\n\`\`\`bash\nnpm install\nnpm run dev\n\`\`\`\n`;
 
   return files;
 }

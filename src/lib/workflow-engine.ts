@@ -1,12 +1,24 @@
 import type { SiteProject, WorkflowLog, WorkflowRule } from './editor-types';
 import { uid } from './editor-data';
 import { storage } from './storage/idb';
+import { sanitizeWebhookUrl } from './sanitize';
+import { shouldExecuteExternalWebhook, shouldPersistBusinessRecord } from './preview-policy';
+
+export interface WorkflowRunOptions {
+  sandbox?: boolean;
+}
 
 export async function runWorkflowsForTrigger(
   project: SiteProject,
   trigger: WorkflowRule['trigger'],
-  payload: Record<string, any>
+  payload: Record<string, any>,
+  options: WorkflowRunOptions = {}
 ): Promise<WorkflowLog[]> {
+  const ctx = { mode: 'site' as const, sandbox: Boolean(options.sandbox) };
+  if (!shouldPersistBusinessRecord(ctx) && !shouldExecuteExternalWebhook(ctx)) {
+    return [];
+  }
+
   const matching = project.workflows.filter((w) => w.enabled && w.trigger === trigger);
   const logs: WorkflowLog[] = [];
 
@@ -25,7 +37,7 @@ export async function runWorkflowsForTrigger(
       if (rule.actionType === 'add_subscriber') {
         const email = String(payload.email || payload.customerEmail || '').trim();
         if (email) {
-          await storage.saveSubscriber({
+          const writeRes = await storage.saveSubscriber({
             id: uid('sub'),
             siteId: project.id,
             email,
@@ -33,33 +45,41 @@ export async function runWorkflowsForTrigger(
             source: `workflow:${rule.name}`,
             createdAt: Date.now(),
           });
-          detail = `Subscribed ${email} to ${rule.actionTarget}`;
+          if (!writeRes.ok) {
+            status = 'failed';
+            detail = writeRes.error || 'Could not persist subscriber.';
+          } else {
+            detail = `Subscribed ${email} to ${rule.actionTarget}`;
+          }
         } else {
           detail = 'Skipped: no email field in payload';
         }
       } else if (rule.actionType === 'whatsapp_alert') {
         const text = (rule.payloadTemplate || 'Event {{trigger}} triggered')
           .replace(/\{\{(\w+)\}\}/g, (_, k) => String(payload[k] ?? trigger));
-        detail = `Queued WhatsApp message to ${rule.actionTarget}: "${text}"`;
+        detail = `Simulated WhatsApp alert for ${rule.actionTarget}: "${text}" (backend required for delivery)`;
       } else if (rule.actionType === 'google_sheet') {
-        detail = `Appended row to Sheet "${rule.actionTarget}": ${JSON.stringify(payload).slice(0, 120)}`;
+        detail = `Simulated Sheet row for "${rule.actionTarget}": ${JSON.stringify(payload).slice(0, 120)} (backend required)`;
       } else if (rule.actionType === 'email_alert') {
-        detail = `Prepared email alert to ${rule.actionTarget} for ${trigger}`;
+        detail = `Simulated email alert to ${rule.actionTarget} for ${trigger} (backend required for delivery)`;
       } else if (rule.actionType === 'webhook') {
-        if (rule.actionTarget.startsWith('http')) {
+        const safeUrl = sanitizeWebhookUrl(rule.actionTarget);
+        if (safeUrl) {
           try {
-            const res = await fetch(rule.actionTarget, {
+            const res = await fetch(safeUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ siteId: project.id, trigger, payload }),
             });
-            detail = `POST ${rule.actionTarget} -> HTTP ${res.status}`;
+            detail = `POST ${safeUrl} -> HTTP ${res.status}`;
             if (!res.ok) status = 'failed';
           } catch {
-            detail = `Webhook simulated (CORS/offline): ${rule.actionTarget}`;
+            status = 'failed';
+            detail = `Webhook request failed (CORS/offline): ${safeUrl}`;
           }
         } else {
-          detail = `Simulated webhook payload for "${rule.actionTarget}"`;
+          status = 'failed';
+          detail = `Blocked invalid or unsafe webhook URL: "${rule.actionTarget}"`;
         }
       }
     } catch (err) {
@@ -78,7 +98,11 @@ export async function runWorkflowsForTrigger(
       detail,
       createdAt: Date.now(),
     };
-    await storage.saveWorkflowLog(log);
+    const logRes = await storage.saveWorkflowLog(log);
+    if (!logRes.ok) {
+      log.status = 'failed';
+      log.detail = `${log.detail} (log storage failed: ${logRes.error || 'unknown'})`;
+    }
     logs.push(log);
   }
 

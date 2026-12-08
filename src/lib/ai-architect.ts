@@ -1,5 +1,6 @@
 import type { EditorComponent, SitePage, SiteProject, SiteTheme } from './editor-types';
 import { defaultTheme, makeBlock, slugify, themePresets, uid } from './editor-data';
+import { sanitizeCssColor, sanitizeSvg } from './sanitize';
 
 export interface AiCopilotResult {
   reply: string;
@@ -19,9 +20,10 @@ export function generateBrandKit(businessName: string, industry: string): {
   else if (lower.includes('food') || lower.includes('cafe') || lower.includes('craft')) preset = themePresets[2];
   else if (lower.includes('fashion') || lower.includes('arch')) preset = themePresets[4];
 
-  const initial = (businessName.trim()[0] || 'C').toUpperCase();
-  const primary = preset.theme.primary || '#1b6c80';
-  const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="32" height="32" fill="none"><rect width="40" height="40" rx="10" fill="${primary}"/><text x="20" y="26" text-anchor="middle" font-family="system-ui,sans-serif" font-size="18" font-weight="600" fill="#ffffff">${initial}</text></svg>`;
+  const initial = (businessName.trim()[0] || 'C').replace(/[^A-Za-z0-9]/g, 'C').toUpperCase();
+  const primary = sanitizeCssColor(preset.theme.primary || '#1b6c80', '#1b6c80');
+  const rawLogoSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="32" height="32" fill="none"><rect width="40" height="40" rx="10" fill="${primary}"/><text x="20" y="26" text-anchor="middle" font-family="system-ui,sans-serif" font-size="18" font-weight="600" fill="#ffffff">${initial}</text></svg>`;
+  const logoSvg = sanitizeSvg(rawLogoSvg) || rawLogoSvg;
 
   return {
     theme: { ...preset.theme, logoSvg },
@@ -32,7 +34,9 @@ export function generateBrandKit(businessName: string, industry: string): {
 
 export function generateSvgVisualDataUrl(title: string, primaryColor: string): string {
   const safe = title.replace(/[<>&"']/g, '').slice(0, 28);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${primaryColor}" stop-opacity="0.18"/><stop offset="100%" stop-color="${primaryColor}" stop-opacity="0.04"/></linearGradient></defs><rect width="800" height="520" rx="20" fill="#f8fafc"/><rect width="800" height="520" rx="20" fill="url(#g)"/><circle cx="620" cy="140" r="110" fill="${primaryColor}" fill-opacity="0.16"/><rect x="64" y="130" width="380" height="240" rx="14" fill="#ffffff" stroke="${primaryColor}" stroke-opacity="0.25" stroke-width="2"/><rect x="92" y="168" width="140" height="14" rx="7" fill="${primaryColor}"/><rect x="92" y="198" width="290" height="10" rx="5" fill="#cbd5e1"/><rect x="92" y="220" width="240" height="10" rx="5" fill="#e2e8f0"/><rect x="92" y="270" width="120" height="36" rx="8" fill="${primaryColor}"/><text x="92" y="428" font-family="system-ui,sans-serif" font-size="22" font-weight="600" fill="#0f172a">${safe}</text></svg>`;
+  const safeColor = sanitizeCssColor(primaryColor, '#1b6c80');
+  const rawSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${safeColor}" stop-opacity="0.18"/><stop offset="100%" stop-color="${safeColor}" stop-opacity="0.04"/></linearGradient></defs><rect width="800" height="520" rx="20" fill="#f8fafc"/><rect width="800" height="520" rx="20" fill="url(#g)"/><circle cx="620" cy="140" r="110" fill="${safeColor}" fill-opacity="0.16"/><rect x="64" y="130" width="380" height="240" rx="14" fill="#ffffff" stroke="${safeColor}" stroke-opacity="0.25" stroke-width="2"/><rect x="92" y="168" width="140" height="14" rx="7" fill="${safeColor}"/><rect x="92" y="198" width="290" height="10" rx="5" fill="#cbd5e1"/><rect x="92" y="220" width="240" height="10" rx="5" fill="#e2e8f0"/><rect x="92" y="270" width="120" height="36" rx="8" fill="${safeColor}"/><text x="92" y="428" font-family="system-ui,sans-serif" font-size="22" font-weight="600" fill="#0f172a">${safe}</text></svg>`;
+  const svg = sanitizeSvg(rawSvg) || rawSvg;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
