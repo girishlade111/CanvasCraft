@@ -1,13 +1,34 @@
 import { createContext } from 'react';
 import type {
-  BlockType, EditorComponent, InspectorTab, PreviewDevice, SitePage, SiteProject, SiteTheme,
+  BlockType,
+  EditorComponent,
+  InspectorTab,
+  PreviewDevice,
+  SitePage,
+  SiteProject,
+  SiteTheme,
+  SiteVersion,
+  TeamRole,
 } from '@/lib/editor-types';
 
 export type { PreviewDevice } from '@/lib/editor-types';
 
+export interface MultiplayerPeer {
+  clientId: string;
+  name: string;
+  role: TeamRole;
+  selectedId: string | null;
+  lastSeen: number;
+}
+
 export interface EditorContextType {
   project: SiteProject;
   activePage: SitePage;
+  activeBlocks: EditorComponent[];
+  activeVariant: 'A' | 'B';
+  setActiveVariant: (variant: 'A' | 'B') => void;
+  activeLang: string;
+  setActiveLang: (lang: string) => void;
   selectedBlock: EditorComponent | null;
   selectedId: string | null;
   device: PreviewDevice;
@@ -18,12 +39,21 @@ export interface EditorContextType {
   setInspectorTab: (tab: InspectorTab) => void;
   isAiGeneratorOpen: boolean;
   setIsAiGeneratorOpen: (open: boolean) => void;
+  isMediaOpen: boolean;
+  openMediaLibrary: (onSelect?: (url: string) => void) => void;
+  closeMediaLibrary: () => void;
+  selectMediaUrl: (url: string) => void;
   saveState: 'saved' | 'saving';
-  addBlock: (type: BlockType, index?: number) => void;
+  versions: SiteVersion[];
+  saveVersion: (label?: string) => Promise<void>;
+  restoreVersion: (versionId: string) => void;
+  publishSite: () => Promise<void>;
+  peers: MultiplayerPeer[];
+  addBlock: (type: BlockType, index?: number, parentId?: string) => void;
   updateBlock: (id: string, patch: Partial<EditorComponent>) => void;
   removeBlock: (id: string) => void;
   duplicateBlock: (id: string) => void;
-  moveBlock: (id: string, toIndex: number) => void;
+  moveBlock: (id: string, toIndex: number, targetParentId?: string) => void;
   selectBlock: (id: string | null) => void;
   addPage: () => void;
   updatePage: (id: string, patch: Partial<SitePage>) => void;
@@ -31,6 +61,7 @@ export interface EditorContextType {
   setActivePage: (id: string) => void;
   reorderPage: (id: string, direction: -1 | 1) => void;
   updateTheme: (patch: Partial<SiteTheme>) => void;
+  updateProject: (produce: (current: SiteProject) => SiteProject) => void;
   renameProject: (name: string) => void;
   undo: () => void;
   redo: () => void;
