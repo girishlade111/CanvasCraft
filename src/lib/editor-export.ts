@@ -1,24 +1,48 @@
 import type { CSSProperties } from 'react';
-import type { EditorComponent, SiteProject, SiteTheme } from './editor-types';
+import type { EditorComponent, SitePage, SiteProject, SiteTheme } from './editor-types';
+import { applyLanguageToBlock } from './translator';
 
-const esc = (value: unknown) => String(value ?? '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const esc = (value: unknown) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
-const css = (value: CSSProperties): string => Object.entries(value)
-  .filter(([, v]) => v != null && v !== '')
-  .map(([key, v]) => `${key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}:${v}`)
-  .join(';');
+const css = (value: CSSProperties): string =>
+  Object.entries(value)
+    .filter(([, v]) => v != null && v !== '')
+    .map(([key, v]) => `${key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}:${v}`)
+    .join(';');
 
 function wrapStyle(block: EditorComponent, theme: SiteTheme): string {
-  const s = block.styles;
+  const s = block.styles || {};
   return css({
     padding: s.padding as string | undefined,
+    margin: s.margin as string | undefined,
     background: s.background as string | undefined,
     color: (s.color as string | undefined) || theme.text,
     textAlign: s.textAlign as CSSProperties['textAlign'],
+    border: s.border as string | undefined,
+    borderRadius: s.borderRadius as string | undefined,
+    boxShadow: s.boxShadow as string | undefined,
     fontFamily: theme.font,
   });
+}
+
+function blockClasses(block: EditorComponent): string {
+  const classes = ['cc-block', `cc-b-${block.id}`];
+  if (block.hiddenOnMobile) classes.push('cc-hide-mobile');
+  if (block.hiddenOnTablet) classes.push('cc-hide-tablet');
+  if (block.hiddenOnDesktop) classes.push('cc-hide-desktop');
+  if (block.animation?.type && block.animation.type !== 'none') {
+    classes.push('cc-anim', `cc-anim-${block.animation.type}`);
+  }
+  if (block.animation?.hover && block.animation.hover !== 'none') {
+    classes.push(`cc-hover-${block.animation.hover}`);
+  }
+  return classes.join(' ');
 }
 
 function linkAttrs(url: string): string {
@@ -27,46 +51,159 @@ function linkAttrs(url: string): string {
   return `href="${safe}"`;
 }
 
-function renderBlock(block: EditorComponent, theme: SiteTheme): string {
+function collectResponsiveCss(blocks: EditorComponent[]): string {
+  const lines: string[] = [];
+  for (const b of blocks) {
+    if (b.responsive?.tablet && Object.keys(b.responsive.tablet).length) {
+      lines.push(`@media (max-width:1024px){ .cc-b-${b.id}{ ${css(b.responsive.tablet)} } }`);
+    }
+    if (b.responsive?.mobile && Object.keys(b.responsive.mobile).length) {
+      lines.push(`@media (max-width:720px){ .cc-b-${b.id}{ ${css(b.responsive.mobile)} } }`);
+    }
+    if (b.children?.length) lines.push(collectResponsiveCss(b.children));
+  }
+  return lines.join('\n');
+}
+
+function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProject): string {
   const p = block.props;
   const w = wrapStyle(block, theme);
+  const cls = blockClasses(block);
   const R = `border-radius:${theme.radius}px`;
+  const btnRadius = theme.buttonStyle === 'pill' ? '999px' : `${theme.radius}px`;
   const P = theme.primary;
-  const M = `${theme.muted}55`;
+  const M = `${theme.muted}44`;
   const inner = `max-width:${theme.maxWidth}px;margin:0 auto`;
+  const animStyle = block.animation?.durationMs
+    ? `transition-duration:${block.animation.durationMs}ms;transition-delay:${block.animation.delayMs || 0}ms;`
+    : '';
 
   switch (block.type) {
     case 'Navbar':
-      return `<header class="cc-block" style="${w}"><div style="${inner};display:flex;align-items:center;justify-content:space-between;gap:16px"><strong style="font-size:16px;letter-spacing:-.02em">${esc(p.brand)}</strong><nav style="display:flex;gap:20px;flex-wrap:wrap">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:14px">${esc(l.label)}</a>`).join('')}</nav></div></header>`;
+      return `<header class="${cls}" style="${w};${animStyle}"><div style="${inner};display:flex;align-items:center;justify-content:space-between;gap:16px"><strong style="display:inline-flex;align-items:center;gap:8px;font-size:16px;letter-spacing:-.02em">${theme.logoSvg ? theme.logoSvg : ''}${esc(p.brand)}</strong><nav style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:14px;text-decoration:none">${esc(l.label)}</a>`).join('')}${p.showCart ? `<button type="button" class="cc-open-cart" style="height:32px;padding:0 12px;border-radius:${btnRadius};border:1px solid ${M};background:transparent;color:inherit;cursor:pointer;font-size:13px">Cart (<span class="cc-cart-count">0</span>)</button>` : ''}</nav></div></header>`;
+
     case 'Hero':
-      return `<section class="cc-block cc-hero" style="${w}"><div style="${inner};display:grid;gap:40px;grid-template-columns:${p.image ? '1.1fr .9fr' : '1fr'};align-items:center"><div><h1 style="font-size:52px;line-height:1.05;letter-spacing:-.03em;font-weight:500;margin:0">${esc(p.title)}</h1><p style="font-size:17px;line-height:1.55;opacity:.78;max-width:48ch;margin:20px 0 28px">${esc(p.subtitle)}</p>${p.buttonLabel ? `<a ${linkAttrs(p.buttonUrl)} style="display:inline-flex;align-items:center;height:42px;padding:0 20px;${R};background:${P};color:#fff;font-size:14px;text-decoration:none">${esc(p.buttonLabel)}</a>` : ''}</div>${p.image ? `<img src="${esc(p.image)}" alt="" style="width:100%;${R};display:block">` : ''}</div></section>`;
+      return `<section class="${cls} cc-hero" style="${w};${animStyle}"><div style="${inner};display:grid;gap:40px;grid-template-columns:${p.image ? '1.1fr .9fr' : '1fr'};align-items:center"><div><h1 style="font-size:50px;line-height:1.05;letter-spacing:-.03em;font-weight:600;margin:0;font-family:'${esc(theme.headingFont || theme.font)}',sans-serif">${esc(p.title)}</h1><p style="font-size:17px;line-height:1.55;opacity:.78;max-width:48ch;margin:20px 0 28px">${esc(p.subtitle)}</p><div style="display:flex;gap:12px;flex-wrap:wrap">${p.buttonLabel ? `<a ${linkAttrs(p.buttonUrl)} class="cc-btn" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};background:${P};color:#fff;font-size:14px;text-decoration:none">${esc(p.buttonLabel)}</a>` : ''}${p.secondaryLabel ? `<a ${linkAttrs(p.secondaryUrl)} class="cc-btn" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};border:1px solid ${M};font-size:14px;text-decoration:none">${esc(p.secondaryLabel)}</a>` : ''}</div></div>${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.title)}" style="width:100%;${R};display:block">` : ''}</div></section>`;
+
+    case 'Container': {
+      const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="max-width:${esc(p.maxWidth || `${theme.maxWidth}px`)};margin:0 auto;display:flex;flex-direction:${esc(p.direction || 'column')};gap:${esc(p.gap || '16px')};align-items:${esc(p.align || 'stretch')};justify-content:${esc(p.justify || 'flex-start')}">${childrenHtml}</div></div>`;
+    }
+
+    case 'Grid': {
+      const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
+      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};display:grid;grid-template-columns:repeat(${Number(p.columns) || 3},minmax(0,1fr));gap:${esc(p.gap || '20px')}">${childrenHtml}</div></div>`;
+    }
+
+    case 'Columns': {
+      const cols = p.ratio === '2:1' ? '2fr 1fr' : p.ratio === '1:2' ? '1fr 2fr' : '1fr 1fr';
+      const childrenHtml = (block.children || []).map((c) => renderBlock(c, theme, project)).join('\n');
+      return `<div class="${cls}" style="${w};${animStyle}"><div class="cc-grid-cols" style="${inner};display:grid;grid-template-columns:${cols};gap:${esc(p.gap || '24px')}">${childrenHtml}</div></div>`;
+    }
+
     case 'Heading': {
       const tag = p.level === 'h1' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2';
       const size = p.level === 'h1' ? 44 : p.level === 'h3' ? 20 : 30;
-      return `<div class="cc-block" style="${w}"><div style="${inner}"><${tag} style="font-size:${size}px;line-height:1.15;letter-spacing:-.02em;font-weight:500;margin:0">${esc(p.text)}</${tag}></div></div>`;
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><${tag} style="font-size:${size}px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0;font-family:'${esc(theme.headingFont || theme.font)}',sans-serif">${esc(p.text)}</${tag}></div></div>`;
     }
+
     case 'Text':
-      return `<div class="cc-block" style="${w}"><div style="${inner}"><p style="font-size:16px;line-height:1.65;max-width:68ch;margin:0">${esc(p.text)}</p></div></div>`;
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><p style="font-size:16px;line-height:1.65;max-width:68ch;margin:0">${esc(p.text)}</p></div></div>`;
+
+    case 'RichText':
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};line-height:1.65">${String(p.html || '')}</div></div>`;
+
     case 'Button':
-      return `<div class="cc-block" style="${w}"><div style="${inner}"><a ${linkAttrs(p.url)} style="display:inline-flex;align-items:center;height:42px;padding:0 20px;${R};background:${p.variant === 'outline' ? 'transparent' : P};color:${p.variant === 'outline' ? P : '#fff'};border:1px solid ${P};font-size:14px;text-decoration:none">${esc(p.label)}</a></div></div>`;
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><a ${linkAttrs(p.url)} class="cc-btn" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:${btnRadius};background:${p.variant === 'outline' ? 'transparent' : P};color:${p.variant === 'outline' ? P : '#fff'};border:1px solid ${P};font-size:14px;text-decoration:none">${esc(p.label)}</a></div></div>`;
+
     case 'Image':
-      return `<div class="cc-block" style="${w}"><div style="${inner}"><img src="${esc(p.src)}" alt="${esc(p.alt)}" style="width:100%;${R};display:block">${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><img src="${esc(p.src)}" alt="${esc(p.alt)}" style="width:100%;${R};display:block">${p.caption ? `<p style="font-size:12px;opacity:.7;margin-top:10px">${esc(p.caption)}</p>` : ''}</div></div>`;
+
     case 'Gallery':
-      return `<section id="work" class="cc-block" style="${w}"><div class="cc-gallery" style="${inner};display:grid;grid-template-columns:repeat(${Number(p.columns) || 3},minmax(0,1fr));gap:12px">${(p.images || []).map((i: any) => `<img src="${esc(i.src)}" alt="${esc(i.alt)}" style="width:100%;aspect-ratio:4/3;object-fit:cover;${R}">`).join('')}</div></section>`;
-    case 'Features':
-      return `<section class="cc-block" style="${w}"><div style="${inner};display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:32px">${(p.items || []).map((i: any) => `<div><div style="width:28px;height:2px;background:${P};margin-bottom:16px"></div><h3 style="font-size:18px;font-weight:500;margin:0 0 8px">${esc(i.title)}</h3><p style="font-size:14px;line-height:1.6;opacity:.75;margin:0">${esc(i.text)}</p></div>`).join('')}</div></section>`;
-    case 'Pricing':
-      return `<section class="cc-block" style="${w}"><div style="${inner};display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">${(p.plans || []).map((plan: any) => `<div style="border:1px solid ${M};${R};padding:24px;background:${theme.surface}"><div style="font-size:14px;font-weight:500">${esc(plan.name)}</div><div style="font-size:34px;font-weight:500;letter-spacing:-.03em;margin:12px 0 20px">${esc(plan.price)}</div><ul style="list-style:none;padding:0;margin:0 0 24px;font-size:14px;line-height:1.9">${String(plan.features).split('\n').filter(Boolean).map((f) => `<li>${esc(f)}</li>`).join('')}</ul><a ${linkAttrs(plan.url)} style="display:inline-flex;align-items:center;height:38px;padding:0 16px;${R};background:${P};color:#fff;font-size:13px;text-decoration:none">${esc(plan.cta)}</a></div>`).join('')}</div></section>`;
-    case 'Testimonial':
-      return `<section class="cc-block" style="${w}"><div style="${inner}"><blockquote style="margin:0;font-size:26px;line-height:1.35;letter-spacing:-.02em;max-width:44ch">“${esc(p.quote)}”</blockquote><p style="font-size:13px;opacity:.7;margin-top:20px">${esc(p.author)}${p.role ? ` · ${esc(p.role)}` : ''}</p></div></section>`;
+      return `<section id="work" class="${cls}" style="${w};${animStyle}"><div class="cc-gallery" style="${inner};display:grid;grid-template-columns:repeat(${Number(p.columns) || 3},minmax(0,1fr));gap:12px">${(p.images || []).map((i: any) => `<img src="${esc(i.src)}" alt="${esc(i.alt)}" style="width:100%;aspect-ratio:4/3;object-fit:cover;${R}">`).join('')}</div></section>`;
+
+    case 'Carousel':
+      return `<section class="${cls}" style="${w};${animStyle}"><div class="cc-carousel" style="${inner};position:relative;overflow:hidden;${R}">${(p.slides || []).map((sl: any, idx: number) => `<div class="cc-slide" style="display:${idx === 0 ? 'block' : 'none'}"><img src="${esc(sl.src)}" alt="${esc(sl.title)}" style="width:100%;max-height:440px;object-fit:cover;display:block"><div style="padding:14px;background:${theme.surface}"><strong>${esc(sl.title)}</strong><p style="margin:4px 0 0;font-size:13px;opacity:.75">${esc(sl.caption)}</p></div></div>`).join('')}<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="cc-car-prev" style="padding:6px 12px;border:1px solid ${M};background:${theme.surface};${R};cursor:pointer">Prev</button><button type="button" class="cc-car-next" style="padding:6px 12px;border:1px solid ${M};background:${theme.surface};${R};cursor:pointer">Next</button></div></div></section>`;
+
+    case 'Tabs':
+      return `<section class="${cls}" style="${w};${animStyle}"><div class="cc-tabs" style="${inner}"><div style="display:flex;gap:8px;border-bottom:1px solid ${M};margin-bottom:16px">${(p.tabs || []).map((t: any, idx: number) => `<button type="button" class="cc-tab-btn" data-tab="${idx}" style="padding:8px 14px;border:0;border-bottom:2px solid ${idx === 0 ? P : 'transparent'};background:transparent;color:inherit;cursor:pointer;font-weight:500">${esc(t.title)}</button>`).join('')}</div>${(p.tabs || []).map((t: any, idx: number) => `<div class="cc-tab-panel" data-tab="${idx}" style="display:${idx === 0 ? 'block' : 'none'};font-size:15px;line-height:1.6">${esc(t.content)}</div>`).join('')}</div></section>`;
+
+    case 'Accordion':
     case 'FAQ':
-      return `<section class="cc-block" style="${w}"><div style="${inner}">${(p.items || []).map((i: any) => `<details style="border-bottom:1px solid ${M};padding:16px 0"><summary style="cursor:pointer;font-size:15px;font-weight:500">${esc(i.question)}</summary><p style="font-size:14px;line-height:1.6;opacity:.75;margin:12px 0 0">${esc(i.answer)}</p></details>`).join('')}</div></section>`;
-    case 'Form':
-      return `<section class="cc-block" style="${w}"><div style="${inner}"><h2 style="font-size:28px;font-weight:500;margin:0 0 24px">${esc(p.title)}</h2><form class="cc-form" data-endpoint="${esc(p.recipient || '')}" style="display:grid;gap:12px;max-width:480px"><input required placeholder="Name" aria-label="Name" style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit"><input required type="email" placeholder="Email" aria-label="Email" style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit"><textarea required placeholder="Message" aria-label="Message" rows="4" style="padding:12px;${R};border:1px solid ${M};background:transparent;color:inherit;font-family:inherit"></textarea><button type="submit" style="height:40px;${R};border:0;background:${P};color:#fff;font-size:14px;cursor:pointer">${esc(p.buttonLabel)}</button><p class="cc-form-status" role="status" style="font-size:13px"></p></form></div></section>`;
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner}">${(p.items || []).map((i: any) => `<details style="border-bottom:1px solid ${M};padding:16px 0"><summary style="cursor:pointer;font-size:15px;font-weight:500">${esc(i.question)}</summary><p style="font-size:14px;line-height:1.6;opacity:.75;margin:12px 0 0">${esc(i.answer)}</p></details>`).join('')}</div></section>`;
+
+    case 'Table':
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner};overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>${(p.headers || []).map((h: string) => `<th style="text-align:left;padding:10px 12px;border-bottom:2px solid ${M}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${(p.rows || []).map((row: string[]) => `<tr>${row.map((cell) => `<td style="padding:10px 12px;border-bottom:1px solid ${M}">${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+
+    case 'Map':
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner}"><iframe title="Map" src="https://www.openstreetmap.org/export/embed.html?bbox=73.8,18.48,73.92,18.58&layer=mapnik" style="width:100%;height:${Number(p.height) || 320}px;border:1px solid ${M};${R}"></iframe><p style="font-size:12px;opacity:.7;margin-top:8px">${esc(p.address)}</p></div></section>`;
+
+    case 'SocialIcons':
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner};display:flex;gap:12px;flex-wrap:wrap">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="padding:6px 12px;border:1px solid ${M};${R};font-size:13px;text-decoration:none">${esc(l.platform)}</a>`).join('')}</div></div>`;
+
+    case 'SearchBar':
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><input type="search" class="cc-search-input" placeholder="${esc(p.placeholder)}" style="width:100%;max-width:460px;height:42px;padding:0 14px;${R};border:1px solid ${M};background:${theme.surface};color:inherit"><div class="cc-search-results" style="margin-top:10px;font-size:13px"></div></div></div>`;
+
+    case 'Audio':
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner};padding:20px;border:1px solid ${M};${R};background:${theme.surface}"><strong style="display:block;font-size:15px">${esc(p.title)}</strong><span style="display:block;font-size:12px;opacity:.7;margin:4px 0 12px">${esc(p.artist)}</span><audio controls src="${esc(p.src)}" style="width:100%"></audio></div></section>`;
+
+    case 'Features':
+      return `<section id="features" class="${cls}" style="${w};${animStyle}"><div style="${inner};display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:32px">${(p.items || []).map((i: any) => `<div><div style="width:28px;height:2px;background:${P};margin-bottom:16px"></div><h3 style="font-size:18px;font-weight:500;margin:0 0 8px">${esc(i.title)}</h3><p style="font-size:14px;line-height:1.6;opacity:.75;margin:0">${esc(i.text)}</p></div>`).join('')}</div></section>`;
+
+    case 'Pricing':
+      return `<section id="pricing" class="${cls}" style="${w};${animStyle}"><div style="${inner};display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">${(p.plans || []).map((plan: any) => `<div style="border:1px solid ${plan.highlighted ? P : M};${R};padding:24px;background:${theme.surface}"><div style="font-size:14px;font-weight:500">${esc(plan.name)}</div><div style="font-size:34px;font-weight:600;letter-spacing:-.03em;margin:12px 0 20px">${esc(plan.price)}</div><ul style="list-style:none;padding:0;margin:0 0 24px;font-size:14px;line-height:1.9">${String(plan.features).split('\n').filter(Boolean).map((f) => `<li>${esc(f)}</li>`).join('')}</ul><a ${linkAttrs(plan.url)} class="cc-btn" style="display:inline-flex;align-items:center;height:38px;padding:0 16px;border-radius:${btnRadius};background:${P};color:#fff;font-size:13px;text-decoration:none">${esc(plan.cta)}</a></div>`).join('')}</div></section>`;
+
+    case 'Testimonial':
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner}"><blockquote style="margin:0;font-size:24px;line-height:1.35;letter-spacing:-.02em;max-width:44ch">"${esc(p.quote)}"</blockquote><p style="font-size:13px;opacity:.7;margin-top:20px">${esc(p.author)}${p.role ? ` | ${esc(p.role)}` : ''}</p></div></section>`;
+
+    case 'StatsCounter':
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner};display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:24px">${(p.items || []).map((st: any) => `<div style="padding:18px;border:1px solid ${M};${R};background:${theme.surface}"><div style="font-size:32px;font-weight:600;color:${P}">${esc(st.value)}</div><div style="font-size:13px;opacity:.75;margin-top:4px">${esc(st.label)}</div></div>`).join('')}</div></section>`;
+
+    case 'Countdown':
+      return `<section class="${cls}" style="${w};${animStyle}"><div class="cc-countdown" data-target="${esc(p.targetDate)}" data-expired="${esc(p.expiredText)}" style="${inner};padding:24px;border:1px solid ${M};${R};text-align:center"><h3 style="margin:0 0 12px;font-size:20px">${esc(p.title)}</h3><div class="cc-cd-readout" style="font-size:28px;font-weight:600;letter-spacing:.02em">00d : 00h : 00m : 00s</div></div></section>`;
+
+    case 'Form': {
+      const fields = (p.fields || [
+        { name: 'name', label: 'Name', type: 'text', required: true },
+        { name: 'email', label: 'Email', type: 'email', required: true },
+        { name: 'message', label: 'Message', type: 'textarea', required: true },
+      ]) as any[];
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner}"><h2 style="font-size:28px;font-weight:500;margin:0 0 24px">${esc(p.title)}</h2><form class="cc-form" data-endpoint="${esc(p.recipient || '')}" style="display:grid;gap:12px;max-width:520px">${fields.map((f) => f.type === 'textarea'
+        ? `<label style="display:grid;gap:6px;font-size:13px"><span>${esc(f.label)}</span><textarea name="${esc(f.name)}" ${f.required ? 'required' : ''} placeholder="${esc(f.placeholder || '')}" rows="4" style="padding:12px;${R};border:1px solid ${M};background:transparent;color:inherit;font-family:inherit"></textarea></label>`
+        : f.type === 'select'
+        ? `<label style="display:grid;gap:6px;font-size:13px"><span>${esc(f.label)}</span><select name="${esc(f.name)}" style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:${theme.surface};color:inherit">${(f.options || []).map((o: string) => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select></label>`
+        : f.type === 'checkbox'
+        ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="${esc(f.name)}" ${f.required ? 'required' : ''}><span>${esc(f.label)}</span></label>`
+        : `<label style="display:grid;gap:6px;font-size:13px"><span>${esc(f.label)}</span><input type="${esc(f.type || 'text')}" name="${esc(f.name)}" ${f.required ? 'required' : ''} placeholder="${esc(f.placeholder || '')}" style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit"></label>`
+      ).join('')}<button type="submit" style="height:42px;border-radius:${btnRadius};border:0;background:${P};color:#fff;font-size:14px;cursor:pointer">${esc(p.buttonLabel || 'Send')}</button><p class="cc-form-status" role="status" style="font-size:13px"></p></form></div></section>`;
+    }
+
+    case 'Newsletter':
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner};padding:28px;border:1px solid ${M};${R};background:${theme.surface}"><h3 style="margin:0 0 8px;font-size:22px">${esc(p.title)}</h3><p style="margin:0 0 16px;font-size:14px;opacity:.75">${esc(p.subtitle)}</p><form class="cc-form" style="display:flex;gap:10px;flex-wrap:wrap"><input type="email" name="email" required placeholder="${esc(p.placeholder)}" style="flex:1;min-width:220px;height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit"><button type="submit" style="height:40px;padding:0 18px;border-radius:${btnRadius};border:0;background:${P};color:#fff;cursor:pointer">${esc(p.buttonLabel)}</button><p class="cc-form-status" style="width:100%;font-size:13px;margin:4px 0 0"></p></form></div></section>`;
+
+    case 'ProductGrid':
+      return `<section id="shop" class="${cls}" style="${w};${animStyle}"><div style="${inner}"><h2 style="margin:0 0 24px;font-size:28px">${esc(p.title)}</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px">${project.products.filter((pr) => pr.active).map((pr) => `<div style="border:1px solid ${M};${R};overflow:hidden;background:${theme.surface}"><img src="${esc(pr.image)}" alt="${esc(pr.title)}" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block"><div style="padding:16px"><div style="font-weight:600;font-size:16px">${esc(pr.title)}</div><p style="font-size:13px;opacity:.75;margin:6px 0 12px">${esc(pr.description)}</p><div style="display:flex;justify-content:space-between;align-items:center"><strong>${esc(pr.currency)}${pr.price}</strong><button type="button" class="cc-add-cart" data-id="${esc(pr.id)}" data-title="${esc(pr.title)}" data-price="${pr.price}" style="height:34px;padding:0 14px;border-radius:${btnRadius};border:0;background:${P};color:#fff;cursor:pointer;font-size:13px">Add to cart</button></div></div></div>`).join('')}</div></div></section>`;
+
+    case 'BlogFeed': {
+      const posts = project.cmsItems.filter((item) => item.published);
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner}"><h2 style="margin:0 0 24px;font-size:28px">${esc(p.title)}</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px">${posts.map((post) => `<article style="border:1px solid ${M};${R};overflow:hidden;background:${theme.surface}">${post.coverImage ? `<img src="${esc(post.coverImage)}" alt="${esc(post.title)}" style="width:100%;aspect-ratio:16/10;object-fit:cover;display:block">` : ''}<div style="padding:18px"><span style="font-size:11px;text-transform:uppercase;color:${P};font-weight:600">${esc(post.category)}</span><h3 style="margin:6px 0 8px;font-size:18px"><a href="/blog-${esc(post.slug)}.html" style="text-decoration:none">${esc(post.title)}</a></h3><p style="margin:0;font-size:14px;opacity:.75;line-height:1.5">${esc(post.excerpt)}</p></div></article>`).join('')}</div></div></section>`;
+    }
+
+    case 'Booking':
+      return `<section id="booking" class="${cls}" style="${w};${animStyle}"><div style="${inner};padding:24px;border:1px solid ${M};${R};background:${theme.surface}"><h2 style="margin:0 0 8px;font-size:24px">${esc(p.title)}</h2><p style="margin:0 0 16px;font-size:14px;opacity:.75">${esc(p.subtitle)}</p><form class="cc-form" style="display:grid;gap:12px;max-width:460px"><select name="service" style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit">${project.bookingServices.map((sv) => `<option value="${esc(sv.name)}">${esc(sv.name)} (${sv.durationMin}m)</option>`).join('')}</select><input type="date" name="date" required style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit"><input type="text" name="name" required placeholder="Your Name" style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit"><input type="email" name="email" required placeholder="Your Email" style="height:40px;padding:0 12px;${R};border:1px solid ${M};background:transparent;color:inherit"><button type="submit" style="height:40px;border-radius:${btnRadius};border:0;background:${P};color:#fff;cursor:pointer">Confirm Booking</button><p class="cc-form-status" style="font-size:13px"></p></form></div></section>`;
+
+    case 'MemberPortal':
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner};padding:24px;border:1px solid ${M};${R};background:${theme.surface}"><h2 style="margin:0 0 8px">${esc(p.title)}</h2><p style="margin:0 0 16px;font-size:14px;opacity:.75">${esc(p.subtitle)}</p><p style="font-size:13px;opacity:.8">Connect Member Auth backend to activate live sign-in on static export.</p></div></section>`;
+
+    case 'Popup':
+      return `<div class="${cls}" style="${w};${animStyle}"><div style="${inner}"><button type="button" class="cc-popup-trigger" style="height:40px;padding:0 18px;border-radius:${btnRadius};border:0;background:${P};color:#fff;cursor:pointer">${esc(p.triggerLabel)}</button></div></div>`;
+
     case 'Divider':
-      return `<div class="cc-block" style="${w}"><div style="${inner};height:1px;background:${M}"></div></div>`;
+      return `<div class="${cls}" style="${w}"><div style="${inner};height:1px;background:${M}"></div></div>`;
+
     case 'Spacer':
-      return `<div class="cc-block" style="${w};height:${Number(p.height) || 48}px"></div>`;
+      return `<div class="${cls}" style="${w};height:${Number(p.height) || 48}px"></div>`;
+
     case 'Video': {
       let embed = '';
       try {
@@ -75,102 +212,269 @@ function renderBlock(block: EditorComponent, theme: SiteTheme): string {
         else if (url.hostname.includes('youtube.com')) embed = `https://www.youtube.com/embed/${url.searchParams.get('v') || ''}`;
         else if (url.hostname.includes('vimeo.com')) embed = `https://player.vimeo.com/video/${url.pathname.split('/').filter(Boolean)[0] || ''}`;
       } catch { /* no embed */ }
-      return `<section class="cc-block" style="${w}"><div style="${inner}">${embed ? `<iframe src="${esc(embed)}" title="Embedded video" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;${R}"></iframe>` : '<div style="aspect-ratio:16/9;display:grid;place-items:center;border:1px dashed ' + M + ';' + R + ';opacity:.7">Add a video URL in the editor.</div>'}</div></section>`;
+      return `<section class="${cls}" style="${w};${animStyle}"><div style="${inner}">${embed ? `<iframe src="${esc(embed)}" title="Embedded video" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;${R}"></iframe>` : `<div style="aspect-ratio:16/9;display:grid;place-items:center;border:1px dashed ${M};${R};opacity:.7">Add a video URL in the editor.</div>`}</div></section>`;
     }
+
     case 'Embed':
-      return `<div class="cc-block" style="${w}">${String(p.html || '')}</div>`;
+      return `<div class="${cls}" style="${w}">${String(p.html || '')}</div>`;
+
     case 'Footer':
-      return `<footer class="cc-block" style="${w}"><div style="${inner};display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid ${M}"><span style="font-size:13px;opacity:.7">${esc(p.text)}</span><span style="display:flex;gap:16px">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:13px">${esc(l.label)}</a>`).join('')}</span></div></footer>`;
+      return `<footer class="${cls}" style="${w};${animStyle}"><div style="${inner};display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid ${M};padding-top:24px"><span style="font-size:13px;opacity:.7">${esc(p.text)}</span><span style="display:flex;gap:16px">${(p.links || []).map((l: any) => `<a ${linkAttrs(l.url)} style="font-size:13px">${esc(l.label)}</a>`).join('')}</span></div></footer>`;
+
     default:
       return '';
   }
 }
 
-function pageHtml(project: SiteProject, page: SiteProject['pages'][number]): string {
+function pageHtml(
+  project: SiteProject,
+  page: SitePage,
+  lang: string,
+  extraBodyHtml = ''
+): string {
   const theme = project.theme;
+  const translatedBlocks = page.blocks.map((b) => applyLanguageToBlock(b, project, lang));
+  const prefix = lang !== project.languages.defaultLang ? '../' : '';
+  const fontUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(theme.font)}:wght@400;500;600;700&display=swap`;
+  const respCss = collectResponsiveCss(translatedBlocks);
+
+  const schemaJson = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': project.seo.organizationType || 'Organization',
+    name: project.seo.organizationName || project.name,
+    url: project.customDomain.domain ? `https://${project.customDomain.domain}` : `https://${project.subdomain}.canvascraft.app`,
+  });
+
+  const cookieHtml = project.cookies.enabled
+    ? `<div id="cc-cookie-banner" style="position:fixed;bottom:16px;left:16px;right:16px;max-width:540px;z-index:50;background:${theme.surface};border:1px solid ${theme.muted}44;border-radius:${theme.radius}px;padding:16px;display:none;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><p style="margin:0;font-size:13px;flex:1">${esc(project.cookies.bannerText)}</p><div style="display:flex;gap:8px"><button type="button" id="cc-cookie-decline" style="padding:6px 12px;border:1px solid ${theme.muted}44;background:transparent;border-radius:6px;cursor:pointer;font-size:12px">${esc(project.cookies.declineLabel)}</button><button type="button" id="cc-cookie-accept" style="padding:6px 12px;border:0;background:${theme.primary};color:#fff;border-radius:6px;cursor:pointer;font-size:12px">${esc(project.cookies.acceptLabel)}</button></div></div>`
+    : '';
+
   return `<!doctype html>
-<html lang="en">
+<html lang="${esc(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page.title || project.name)}</title>
 <meta name="description" content="${esc(page.description)}">
+${page.noIndex ? '<meta name="robots" content="noindex,nofollow">' : ''}
+${page.canonicalUrl ? `<link rel="canonical" href="${esc(page.canonicalUrl)}">` : ''}
 <meta property="og:title" content="${esc(page.title || project.name)}">
 <meta property="og:description" content="${esc(page.description)}">
-<link rel="stylesheet" href="styles.css">
+${page.ogImage ? `<meta property="og:image" content="${esc(page.ogImage)}">` : ''}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="${fontUrl}">
+<link rel="stylesheet" href="${prefix}styles.css">
+<script type="application/ld+json">${schemaJson}</script>
+${respCss ? `<style>${respCss}</style>` : ''}
 </head>
 <body style="background:${theme.background};color:${theme.text};font-family:'${esc(theme.font)}',system-ui,sans-serif;margin:0">
-${page.blocks.map((block) => renderBlock(block, theme)).join('\n')}
-<script src="script.js" defer></script>
+${translatedBlocks.map((block) => renderBlock(block, theme, project)).join('\n')}
+${extraBodyHtml}
+<div id="cc-cart-drawer" style="display:none;position:fixed;inset:0;z-index:60;background:rgba(0,0,0,0.4)"><div style="position:absolute;right:0;top:0;bottom:0;width:min(360px,100%);background:${theme.surface};padding:20px;display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;align-items:center"><strong>Your Cart</strong><button type="button" id="cc-close-cart" style="border:0;background:transparent;font-size:18px;cursor:pointer">x</button></div><div id="cc-cart-items" style="flex:1;overflow:auto;font-size:14px"></div><div id="cc-cart-total" style="font-weight:600"></div><button type="button" id="cc-checkout-btn" style="height:40px;border:0;border-radius:${theme.radius}px;background:${theme.primary};color:#fff;cursor:pointer">Place Test Order</button></div></div>
+${cookieHtml}
+<script src="${prefix}script.js" defer></script>
 </body>
 </html>`;
 }
 
 export function generateSite(project: SiteProject): Record<string, string> {
-  const theme = project.theme;
   const files: Record<string, string> = {};
+  const defaultLang = project.languages?.defaultLang || 'en';
+  const langs = project.languages?.enabledLangs?.length ? project.languages.enabledLangs : [defaultLang];
+
   project.pages.forEach((page) => {
-    const name = page.slug === 'index' ? 'index.html' : `${page.slug}.html`;
-    files[name] = pageHtml(project, page);
+    const fileName = page.slug === 'index' ? 'index.html' : `${page.slug}.html`;
+    files[fileName] = pageHtml(project, page, defaultLang);
+
+    langs.forEach((lang) => {
+      if (lang !== defaultLang) {
+        files[`${lang}/${fileName}`] = pageHtml(project, page, lang);
+      }
+    });
   });
-  files['styles.css'] = `/* Exported from CanvasCraft */
+
+  // Dynamic CMS blog detail pages
+  project.cmsItems.filter((i) => i.published).forEach((item) => {
+    const detailPage: SitePage = {
+      id: `dyn-${item.id}`,
+      name: item.title,
+      slug: `blog-${item.slug}`,
+      title: `${item.title} | ${project.name}`,
+      description: item.excerpt,
+      blocks: [
+        ...(project.globals.headerBlock ? [project.globals.headerBlock] : []),
+        {
+          id: `art-${item.id}`,
+          type: 'RichText',
+          props: {
+            html: `<article style="max-width:740px;margin:0 auto"><h1>${esc(item.title)}</h1><p style="opacity:.7;font-size:13px">${esc(item.category)} | By ${esc(item.author)}</p>${item.coverImage ? `<img src="${esc(item.coverImage)}" alt="${esc(item.title)}" style="width:100%;border-radius:8px;margin:16px 0">` : ''}<div>${item.content}</div></article>`,
+          },
+          styles: { padding: '48px 24px', background: 'transparent' },
+        },
+        ...(project.globals.footerBlock ? [project.globals.footerBlock] : []),
+      ],
+    };
+    files[`blog-${item.slug}.html`] = pageHtml(project, detailPage, defaultLang);
+  });
+
+  if (project.seo?.sitemapEnabled) {
+    const baseUrl = project.customDomain.domain
+      ? `https://${project.customDomain.domain}`
+      : `https://${project.subdomain}.canvascraft.app`;
+    const urls = project.pages
+      .filter((p) => !p.noIndex)
+      .map((p) => `  <url><loc>${baseUrl}/${p.slug === 'index' ? '' : `${p.slug}.html`}</loc></url>`)
+      .join('\n');
+    files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`;
+    files['robots.txt'] = project.seo.robotsTxt || 'User-agent: *\nAllow: /';
+  }
+
+  files['styles.css'] = `/* Exported from CanvasCraft v2 */
 * { box-sizing: border-box; }
 body { margin: 0; }
 img { max-width: 100%; }
 a { color: inherit; }
-.cc-block { width: 100%; }
+.cc-block { width: 100%; transition: transform .35s ease, opacity .45s ease, box-shadow .25s ease, border-color .25s ease; }
 .cc-form-status:empty { display: none; }
+.cc-hover-lift:hover { transform: translateY(-4px); }
+.cc-hover-scale:hover { transform: scale(1.015); }
+.cc-hover-glow:hover { box-shadow: 0 12px 30px rgba(0,0,0,0.12); }
+.cc-anim-reveal-scroll { opacity: 0; transform: translateY(20px); }
+.cc-anim-reveal-scroll.is-visible { opacity: 1; transform: none; }
+.cc-anim-fade-up { animation: ccFadeUp .55s ease both; }
+.cc-anim-fade-in { animation: ccFadeIn .5s ease both; }
+@keyframes ccFadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes ccFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@media (min-width: 1025px) { .cc-hide-desktop { display: none !important; } }
+@media (max-width: 1024px) and (min-width: 721px) { .cc-hide-tablet { display: none !important; } }
 @media (max-width: 720px) {
-  .cc-block > div { padding-left: 20px !important; padding-right: 20px !important; }
-  .cc-block h1 { font-size: 36px !important; }
+  .cc-hide-mobile { display: none !important; }
+  .cc-block > div { padding-left: 18px !important; padding-right: 18px !important; }
   .cc-hero { grid-template-columns: 1fr !important; }
-  .cc-hero h1 { font-size: 26px !important; }
+  .cc-hero h1 { font-size: 28px !important; }
+  .cc-grid-cols { grid-template-columns: 1fr !important; }
   .cc-gallery { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
 }
 `;
-  files['script.js'] = `// Exported from CanvasCraft
-document.addEventListener('submit', async (event) => {
-  const form = event.target.closest('.cc-form');
-  if (!form) return;
-  event.preventDefault();
-  const status = form.querySelector('.cc-form-status');
-  const endpoint = form.dataset.endpoint || '';
-  if (!endpoint) {
-    status.textContent = 'Connect a form endpoint in CanvasCraft to receive messages.';
-    return;
+
+  files['script.js'] = `// Exported from CanvasCraft v2
+(() => {
+  // Scroll reveal animations
+  const revealEls = document.querySelectorAll('.cc-anim-reveal-scroll');
+  if ('IntersectionObserver' in window && revealEls.length) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => { if (e.isIntersecting) e.target.classList.add('is-visible'); });
+    }, { threshold: 0.12 });
+    revealEls.forEach((el) => io.observe(el));
+  } else {
+    revealEls.forEach((el) => el.classList.add('is-visible'));
   }
-  if (endpoint.startsWith('mailto:')) {
-    status.textContent = 'Opening your email app…';
-    window.location.href = endpoint;
-    return;
-  }
-  try {
-    status.textContent = 'Sending…';
-    const data = Object.fromEntries(new FormData(form).entries());
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(data),
-    });
-    status.textContent = response.ok ? 'Message sent. Thank you.' : 'Could not send. Please try again.';
-    if (response.ok) form.reset();
-  } catch {
-    status.textContent = 'Could not send. Please try again.';
-  }
-});
+
+  // Tabs
+  document.querySelectorAll('.cc-tabs').forEach((wrap) => {
+    const btns = wrap.querySelectorAll('.cc-tab-btn');
+    const panels = wrap.querySelectorAll('.cc-tab-panel');
+    btns.forEach((btn) => btn.addEventListener('click', () => {
+      const idx = btn.dataset.tab;
+      btns.forEach((b) => b.style.borderBottomColor = b.dataset.tab === idx ? 'currentColor' : 'transparent');
+      panels.forEach((p) => p.style.display = p.dataset.tab === idx ? 'block' : 'none');
+    }));
+  });
+
+  // Carousel
+  document.querySelectorAll('.cc-carousel').forEach((car) => {
+    const slides = car.querySelectorAll('.cc-slide');
+    let idx = 0;
+    const show = (n) => {
+      idx = (n + slides.length) % slides.length;
+      slides.forEach((s, i) => s.style.display = i === idx ? 'block' : 'none');
+    };
+    car.querySelector('.cc-car-prev')?.addEventListener('click', () => show(idx - 1));
+    car.querySelector('.cc-car-next')?.addEventListener('click', () => show(idx + 1));
+  });
+
+  // Countdown
+  document.querySelectorAll('.cc-countdown').forEach((el) => {
+    const target = new Date(el.dataset.target || '').getTime();
+    const out = el.querySelector('.cc-cd-readout');
+    if (!out || isNaN(target)) return;
+    const tick = () => {
+      const diff = target - Date.now();
+      if (diff <= 0) { out.textContent = el.dataset.expired || 'Live now'; return; }
+      const d = Math.floor(diff / 86400000);
+      const h = Math.floor((diff % 86400000) / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      const s = Math.floor((diff % 60000) / 1000);
+      out.textContent = d + 'd : ' + h + 'h : ' + m + 'm : ' + s + 's';
+    };
+    tick();
+    setInterval(tick, 1000);
+  });
+
+  // Cart
+  const cartKey = 'cc_export_cart';
+  let cart = [];
+  try { cart = JSON.parse(localStorage.getItem(cartKey) || '[]'); } catch {}
+  const renderCart = () => {
+    localStorage.setItem(cartKey, JSON.stringify(cart));
+    document.querySelectorAll('.cc-cart-count').forEach((el) => el.textContent = String(cart.reduce((s, i) => s + i.qty, 0)));
+    const box = document.getElementById('cc-cart-items');
+    const tot = document.getElementById('cc-cart-total');
+    if (box) box.innerHTML = cart.length ? cart.map((i) => '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><span>' + i.title + ' x' + i.qty + '</span><strong>$' + (i.price * i.qty) + '</strong></div>').join('') : '<p>Cart is empty.</p>';
+    if (tot) tot.textContent = 'Total: $' + cart.reduce((s, i) => s + i.price * i.qty, 0);
+  };
+  renderCart();
+  document.querySelectorAll('.cc-add-cart').forEach((btn) => btn.addEventListener('click', () => {
+    const id = btn.dataset.id, title = btn.dataset.title, price = Number(btn.dataset.price || 0);
+    const existing = cart.find((c) => c.id === id);
+    if (existing) existing.qty += 1; else cart.push({ id, title, price, qty: 1 });
+    renderCart();
+    document.getElementById('cc-cart-drawer').style.display = 'block';
+  }));
+  document.querySelectorAll('.cc-open-cart').forEach((b) => b.addEventListener('click', () => {
+    document.getElementById('cc-cart-drawer').style.display = 'block';
+  }));
+  document.getElementById('cc-close-cart')?.addEventListener('click', () => {
+    document.getElementById('cc-cart-drawer').style.display = 'none';
+  });
+  document.getElementById('cc-checkout-btn')?.addEventListener('click', () => {
+    alert('Demo order placed! Connect payment backend keys to process live charges.');
+    cart = [];
+    renderCart();
+    document.getElementById('cc-cart-drawer').style.display = 'none';
+  });
+
+  // Cookie banner
+  const banner = document.getElementById('cc-cookie-banner');
+  if (banner && !localStorage.getItem('cc_cookie_choice')) banner.style.display = 'flex';
+  document.getElementById('cc-cookie-accept')?.addEventListener('click', () => { localStorage.setItem('cc_cookie_choice', 'accepted'); banner.style.display = 'none'; });
+  document.getElementById('cc-cookie-decline')?.addEventListener('click', () => { localStorage.setItem('cc_cookie_choice', 'declined'); banner.style.display = 'none'; });
+
+  // Forms
+  document.addEventListener('submit', async (event) => {
+    const form = event.target.closest('.cc-form');
+    if (!form) return;
+    event.preventDefault();
+    const status = form.querySelector('.cc-form-status');
+    const endpoint = form.dataset.endpoint || '';
+    if (!endpoint || !endpoint.startsWith('http')) {
+      if (status) status.textContent = 'Form received locally. Connect a backend webhook URL to store submissions on a server.';
+      form.reset();
+      return;
+    }
+    try {
+      if (status) status.textContent = 'Sending...';
+      const data = Object.fromEntries(new FormData(form).entries());
+      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      if (!response.ok) throw new Error('bad status');
+      form.reset();
+      if (status) status.textContent = 'Message sent.';
+    } catch {
+      if (status) status.textContent = 'Could not reach form endpoint.';
+    }
+  });
+})();
 `;
-  files['README.txt'] = `CanvasCraft static export
 
-Open index.html to preview. Upload every file to any static host
-(Netlify, Vercel, Cloudflare Pages, GitHub Pages, or your own server).
-
-One HTML file per page. Navigation links point to those files.
-Forms: open the Contact form block in CanvasCraft and set "Form endpoint"
-to an https URL that accepts JSON, or a mailto: address. Without an
-endpoint the form explains that it is not connected.
-
-FAQ blocks use native <details>, so they work without JavaScript.
-Videos embed from YouTube or Vimeo.
-`;
   return files;
 }
