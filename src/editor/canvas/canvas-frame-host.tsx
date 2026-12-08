@@ -189,6 +189,14 @@ export function CanvasFrameHost() {
               <Shield className="h-3 w-3 text-brand" />
               {compatibilityFallback ? 'Compatibility Canvas' : runtimeReady ? 'Isolated Viewport' : 'Connecting...'}
             </span>
+            <button
+              type="button"
+              onClick={() => setCompatibilityFallback((prev) => !prev)}
+              className="rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-subtle hover:text-ink"
+              title="Toggle between isolated iframe canvas and inline compatibility fallback"
+            >
+              {compatibilityFallback ? 'Use Isolated Frame' : 'Inline Fallback'}
+            </button>
             <span className="ui-mono num text-[11px] text-subtle">
               {activeBlocks.length} blocks | {device} | Double-click text to edit
             </span>
