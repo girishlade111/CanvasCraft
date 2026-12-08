@@ -1,17 +1,23 @@
 "use client";
 
-import { useContext } from 'react';
 import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, Trash2 } from 'lucide-react';
-import { EditorContext } from '@/contexts/editor-context';
-import { blockDefs } from '@/lib/editor-data';
+import { blockRegistry } from '@/editor/registry';
+import {
+  useActiveBlocks,
+  useEditorActions,
+  useEditorDevice,
+  useSelectedId,
+} from '@/editor/selectors/use-editor-selectors';
 import type { EditorComponent } from '@/lib/editor-types';
 
-const labelFor = (type: string) => blockDefs.find((d) => d.type === type)?.label ?? type;
+const labelFor = (type: string) =>
+  blockRegistry.has(type) ? blockRegistry.require(type).displayName : type;
 
 export default function LayersPanel() {
-  const context = useContext(EditorContext);
-  if (!context) return null;
-  const { activeBlocks, selectedId, device, selectBlock, moveBlock, duplicateBlock, removeBlock, updateBlock } = context;
+  const activeBlocks = useActiveBlocks();
+  const selectedId = useSelectedId();
+  const device = useEditorDevice();
+  const { selectBlock, moveBlock, duplicateBlock, removeBlock, updateBlock } = useEditorActions();
 
   if (!activeBlocks.length) {
     return (

@@ -1,6 +1,9 @@
-import type { CSSProperties } from 'react';
 import type { EditorComponent, SitePage, SiteProject, SiteTheme } from './editor-types';
 import { applyLanguageToBlock } from './translator';
+import {
+  resolveSharedExportStyles,
+  resolveSharedResponsiveCss,
+} from '@/editor/adapters/export-adapter';
 import {
   safeCssId,
   safeJsonForHtmlScript,
@@ -24,31 +27,7 @@ const esc = (value: unknown) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const css = (value: CSSProperties): string =>
-  Object.entries(value)
-    .filter(([, v]) => v != null && v !== '')
-    .map(([key, v]) => {
-      const prop = key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
-      const safeVal = sanitizeCssValue(v);
-      return safeVal ? `${prop}:${safeVal}` : '';
-    })
-    .filter(Boolean)
-    .join(';');
-
-function wrapStyle(block: EditorComponent, theme: SiteTheme): string {
-  const s = block.styles || {};
-  return css({
-    padding: s.padding as string | undefined,
-    margin: s.margin as string | undefined,
-    background: s.background as string | undefined,
-    color: (s.color as string | undefined) || sanitizeCssColor(theme.text, '#131416'),
-    textAlign: s.textAlign as CSSProperties['textAlign'],
-    border: s.border as string | undefined,
-    borderRadius: s.borderRadius as string | undefined,
-    boxShadow: s.boxShadow as string | undefined,
-    fontFamily: sanitizeCssValue(theme.font, 'Inter'),
-  });
-}
+const wrapStyle = resolveSharedExportStyles;
 
 function blockClasses(block: EditorComponent): string {
   const classes = ['cc-block', `cc-b-${safeCssId(block.id)}`];
@@ -72,22 +51,7 @@ function linkAttrs(url: string): string {
   return `href="${safe}"`;
 }
 
-function collectResponsiveCss(blocks: EditorComponent[]): string {
-  const lines: string[] = [];
-  for (const b of blocks) {
-    const idClass = safeCssId(b.id);
-    if (b.responsive?.tablet && Object.keys(b.responsive.tablet).length) {
-      const rules = css(b.responsive.tablet);
-      if (rules) lines.push(`@media (max-width:1024px){ .cc-b-${idClass}{ ${rules} } }`);
-    }
-    if (b.responsive?.mobile && Object.keys(b.responsive.mobile).length) {
-      const rules = css(b.responsive.mobile);
-      if (rules) lines.push(`@media (max-width:720px){ .cc-b-${idClass}{ ${rules} } }`);
-    }
-    if (b.children?.length) lines.push(collectResponsiveCss(b.children));
-  }
-  return lines.join('\n');
-}
+const collectResponsiveCss = resolveSharedResponsiveCss;
 
 function renderBlock(block: EditorComponent, theme: SiteTheme, project: SiteProject): string {
   const p = block.props;

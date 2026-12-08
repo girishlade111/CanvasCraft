@@ -1,52 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  BlockType,
-  EditorComponent,
-  InspectorTab,
-  PreviewDevice,
-  SitePage,
-  SiteProject,
-  SiteTheme,
-  SiteVersion,
-} from '@/lib/editor-types';
-import type {
-  EditorContextType,
-  MultiplayerPeer,
-  ProjectRecoveryState,
-  SyncConflictState,
-} from './editor-context';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import type { SiteProject, SiteVersion } from '@/lib/editor-types';
+import type { EditorContextType } from './editor-context';
 import { EditorContext } from './editor-context';
-import { findPage, makeBlock, slugify, starterProject, uid } from '@/lib/editor-data';
+import { findPage, starterProject, uid } from '@/lib/editor-data';
 import { storage } from '@/lib/storage/idb';
 import { runLocalAiCopilot } from '@/lib/ai-architect';
 import { useToast } from '@/hooks/use-toast';
-import {
-  duplicateBlock as duplicateBlockInTree,
-  findBlock,
-  insertBlockResult,
-  moveBlockResult,
-  removeBlock as removeBlockFromTree,
-  updateBlock as updateBlockInTree,
-} from '@/lib/block-tree';
-import {
-  normalizeProject,
-  repairProject,
-  type NormalizeResult,
-} from '@/lib/project-schema';
-import { AutosaveCoordinator, type SaveState } from '@/lib/autosave-coordinator';
+import type { NormalizeResult } from '@/lib/project-schema';
+import { AutosaveCoordinator } from '@/lib/autosave-coordinator';
 import { evaluateSyncConflict, parseTabSyncMessage } from '@/lib/tab-sync';
-
-const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
-
-function normalizeIncoming(raw: unknown): NormalizeResult {
-  const rawObj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
-  const fallbackName = typeof rawObj?.name === 'string' && rawObj.name ? rawObj.name : 'Untitled Site';
-  const fallbackId = typeof rawObj?.id === 'string' && rawObj.id ? rawObj.id : uid('site');
-  const fallback = starterProject(fallbackName, fallbackId);
-  return normalizeProject(raw, fallback);
-}
+import { EditorEngineStore, getActivePageBlocks, normalizeIncomingProject } from '@/editor/store/editor-store';
+import {
+  buildStableEditorActions,
+  EditorStoreContext,
+} from '@/editor/selectors/use-editor-selectors';
 
 export function EditorProvider({
   children,
@@ -56,45 +25,33 @@ export function EditorProvider({
   initialSiteId?: string | null;
 }) {
   const { toast } = useToast();
-  const [project, setProject] = useState<SiteProject>(() => starterProject());
-  const projectRef = useRef(project);
-  const [past, setPast] = useState<SiteProject[]>([]);
-  const [future, setFuture] = useState<SiteProject[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedIdRef = useRef<string | null>(null);
-  const [device, setDevice] = useState<PreviewDevice>('desktop');
-  const [preview, setPreview] = useState(false);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('block');
-  const [activeVariant, setActiveVariant] = useState<'A' | 'B'>('A');
-  const [activeLang, setActiveLang] = useState<string>('en');
-  const [isAiGeneratorOpen, setIsAiGeneratorOpen] = useState(false);
-  const [isMediaOpen, setIsMediaOpen] = useState(false);
-  const mediaCallbackRef = useRef<((url: string) => void) | null>(null);
-  const [saveState, setSaveState] = useState<SaveState>('saved');
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const saveStateRef = useRef<SaveState>('saved');
-  const [syncConflict, setSyncConflict] = useState<SyncConflictState | null>(null);
-  const syncConflictRef = useRef<SyncConflictState | null>(null);
-  const [deletedRemotely, setDeletedRemotely] = useState(false);
-  const [recoveryState, setRecoveryState] = useState<ProjectRecoveryState | null>(null);
-  const [versions, setVersions] = useState<SiteVersion[]>([]);
-  const [peers, setPeers] = useState<MultiplayerPeer[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const clientIdRef = useRef(uid('tab'));
   const channelRef = useRef<BroadcastChannel | null>(null);
   const conflictNoticeAtRef = useRef(0);
+  const mediaCallbackRef = useRef<((url: string) => void) | null>(null);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
-  useEffect(() => {
-    selectedIdRef.current = selectedId;
-  }, [selectedId]);
+  const storeRef = useRef<EditorEngineStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = new EditorEngineStore();
+  }
+  const store = storeRef.current;
 
-  useEffect(() => {
-    saveStateRef.current = saveState;
-  }, [saveState]);
-
-  useEffect(() => {
-    syncConflictRef.current = syncConflict;
-  }, [syncConflict]);
+  const broadcastProject = useCallback((stamped: SiteProject, revision: number) => {
+    try {
+      channelRef.current?.postMessage({
+        type: 'project_sync',
+        clientId: clientIdRef.current,
+        projectId: stamped.id,
+        revision,
+        updatedAt: stamped.updatedAt,
+        project: stamped,
+      });
+    } catch {
+      /* Ignore closed channel */
+    }
+  }, []);
 
   const autosaveRef = useRef<AutosaveCoordinator | null>(null);
   if (!autosaveRef.current) {
@@ -102,9 +59,10 @@ export function EditorProvider({
       debounceMs: 350,
       persist: (proj) => storage.saveSite(proj),
       onStatusChange: (status) => {
-        saveStateRef.current = status.saveState;
-        setSaveState(status.saveState);
-        setSaveError(status.saveError);
+        store.setOperationalState({
+          saveState: status.saveState,
+          saveError: status.saveError,
+        });
       },
       onPersisted: (savedProject) => {
         storage.setActiveSiteId(savedProject.id);
@@ -113,14 +71,33 @@ export function EditorProvider({
   }
 
   useEffect(() => {
+    store.setHooks({
+      onNotify: (notice) => toastRef.current(notice),
+      onDocumentCommitted: (stamped) => {
+        const revision = autosaveRef.current?.markDirty(stamped) ?? 0;
+        const op = store.getState().operational;
+        if (!op.syncConflict && !op.recoveryState && !op.deletedRemotely) {
+          broadcastProject(stamped, revision);
+        }
+      },
+      onUndoRedoApplied: (stamped) => {
+        const revision = autosaveRef.current?.markDirty(stamped) ?? 0;
+        const op = store.getState().operational;
+        if (!op.syncConflict && !op.recoveryState && !op.deletedRemotely) {
+          broadcastProject(stamped, revision);
+        }
+      },
+    });
+  }, [broadcastProject, store]);
+
+  useEffect(() => {
     const coordinator = autosaveRef.current;
     return () => {
       coordinator?.dispose();
     };
   }, []);
 
-  // Load project from IndexedDB or migrate legacy v1 localStorage without
-  // silently overwriting corrupted records.
+  // Boot load from IndexedDB or legacy storage without overwriting corrupted records.
   useEffect(() => {
     let cancelled = false;
     async function boot() {
@@ -136,7 +113,7 @@ export function EditorProvider({
         if (paramId) {
           const stored = await storage.getSite(paramId);
           if (stored) {
-            const result = normalizeIncoming(stored);
+            const result = normalizeIncomingProject(stored);
             if (result.fatal) {
               corruptedRecord = { siteId: paramId, raw: stored, result };
             } else {
@@ -153,7 +130,7 @@ export function EditorProvider({
           if (all.length > 0) {
             all.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
             const firstStored = all[0];
-            const result = normalizeIncoming(firstStored);
+            const result = normalizeIncomingProject(firstStored);
             if (result.fatal) {
               corruptedRecord = { siteId: firstStored.id || paramId || 'unknown', raw: firstStored, result };
             } else {
@@ -167,19 +144,19 @@ export function EditorProvider({
 
         if (corruptedRecord) {
           if (cancelled) return;
-          // Preserve the original stored project in IndexedDB; do NOT overwrite it.
           const previewPlaceholder = starterProject('Recovery Mode (Unsaved)', uid('site-recovery'));
           autosaveRef.current?.setPaused(true);
           autosaveRef.current?.loadProject(previewPlaceholder, true);
-          projectRef.current = previewPlaceholder;
-          setProject(previewPlaceholder);
-          setRecoveryState({
-            siteId: corruptedRecord.siteId,
-            rawJson: JSON.stringify(corruptedRecord.raw, null, 2),
-            issues: corruptedRecord.result.issues,
-            requiresRepair: corruptedRecord.result.requiresRepair,
+          store.loadProjectClean(previewPlaceholder);
+          store.setOperationalState({
+            recoveryState: {
+              siteId: corruptedRecord.siteId,
+              rawJson: JSON.stringify(corruptedRecord.raw, null, 2),
+              issues: corruptedRecord.result.issues,
+              requiresRepair: corruptedRecord.result.requiresRepair,
+            },
           });
-          toast({
+          toastRef.current({
             variant: 'destructive',
             title: 'Stored project failed validation',
             description: 'Your original data was preserved. Export raw JSON or run recovery from the banner.',
@@ -190,7 +167,7 @@ export function EditorProvider({
         if (!target) {
           const legacy = storage.readLegacyProject();
           if (legacy) {
-            const result = normalizeIncoming(legacy);
+            const result = normalizeIncomingProject(legacy);
             if (!result.fatal) {
               target = result.project;
               const saveRes = await storage.saveSite(target);
@@ -212,40 +189,63 @@ export function EditorProvider({
 
         if (cancelled) return;
         storage.setActiveSiteId(target.id);
-        projectRef.current = target;
-        setProject(target);
-        setActiveLang(target.languages?.defaultLang || 'en');
+        store.loadProjectClean(target);
         autosaveRef.current?.setPaused(false);
         autosaveRef.current?.loadProject(target, true);
 
         const siteVersions = await storage.listVersions(target.id);
         if (!cancelled) {
           siteVersions.sort((a, b) => b.createdAt - a.createdAt);
-          setVersions(siteVersions);
+          store.setOperationalState({ versions: siteVersions });
         }
 
-        if (typeof window !== 'undefined' && window.innerWidth < 1024) setDevice('mobile');
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+          store.setDevice('mobile');
+        }
       } catch (error) {
         console.error('[CanvasCraft] Failed to load project:', error);
         if (!cancelled) {
           autosaveRef.current?.setPaused(true);
-          toast({
+          toastRef.current({
             variant: 'destructive',
             title: 'Could not load saved site',
             description: 'Autosave is paused so existing stored data is not overwritten.',
           });
         }
       } finally {
-        if (!cancelled) setLoaded(true);
+        if (!cancelled) store.setOperationalState({ loaded: true });
       }
     }
     void boot();
     return () => {
       cancelled = true;
     };
-  }, [initialSiteId, toast]);
+  }, [initialSiteId, store]);
 
-  // Same-browser BroadcastChannel sync across tabs (not remote collaboration)
+  const engineState = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  const { project, blockIndex } = engineState.document;
+  const {
+    selectedId,
+    device,
+    preview,
+    inspectorTab,
+    activeVariant,
+    activeLang,
+    isAiGeneratorOpen,
+    isMediaOpen,
+  } = engineState.ui;
+  const {
+    saveState,
+    saveError,
+    syncConflict,
+    deletedRemotely,
+    recoveryState,
+    versions,
+    peers,
+    loaded,
+  } = engineState.operational;
+
+  // Same-browser BroadcastChannel tab sync (depends on active project & loaded/recovery, NOT selection)
   useEffect(() => {
     if (!loaded || recoveryState || typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
     const channel = new BroadcastChannel(`canvascraft-collab:${project.id}`);
@@ -253,13 +253,14 @@ export function EditorProvider({
 
     const sendHeartbeat = () => {
       try {
+        const s = store.getState();
         channel.postMessage({
           type: 'presence',
           clientId: clientIdRef.current,
-          projectId: projectRef.current.id,
-          name: `${projectRef.current.activeRole.toUpperCase()} Tab`,
-          role: projectRef.current.activeRole,
-          selectedId: selectedIdRef.current,
+          projectId: s.document.project.id,
+          name: `${s.document.project.activeRole.toUpperCase()} Tab`,
+          role: s.document.project.activeRole,
+          selectedId: s.ui.selectedId,
         });
       } catch {
         /* Channel may be closing */
@@ -267,25 +268,26 @@ export function EditorProvider({
     };
 
     channel.onmessage = (event) => {
-      const msg = parseTabSyncMessage(event.data, projectRef.current.id, clientIdRef.current);
+      const snap = store.getState();
+      const msg = parseTabSyncMessage(event.data, snap.document.project.id, clientIdRef.current);
       if (!msg) return;
 
       if (msg.type === 'presence') {
-        setPeers((prev) => {
-          const now = Date.now();
-          const filtered = prev.filter((p) => p.clientId !== msg.clientId && now - p.lastSeen < 12000);
-          return [
+        const now = Date.now();
+        const filtered = snap.operational.peers.filter((p) => p.clientId !== msg.clientId && now - p.lastSeen < 12000);
+        store.setOperationalState({
+          peers: [
             ...filtered,
             { clientId: msg.clientId, name: msg.name, role: msg.role, selectedId: msg.selectedId, lastSeen: now },
-          ];
+          ],
         });
         return;
       }
 
       if (msg.type === 'project_deleted') {
-        setDeletedRemotely(true);
+        store.setOperationalState({ deletedRemotely: true });
         autosaveRef.current?.setPaused(true);
-        toast({
+        toastRef.current({
           variant: 'destructive',
           title: 'Project deleted in another tab',
           description: 'Autosave paused to avoid recreating a deleted site. Export JSON to keep a copy.',
@@ -294,20 +296,21 @@ export function EditorProvider({
       }
 
       if (msg.type === 'project_sync') {
-        const result = normalizeIncoming(msg.project);
+        const result = normalizeIncomingProject(msg.project);
         if (result.fatal) {
           console.warn('[CanvasCraft] Ignored invalid cross-tab payload:', result.repairs);
           return;
         }
 
+        const opState = snap.operational;
         const localDirty =
-          saveStateRef.current === 'unsaved' ||
-          saveStateRef.current === 'saving' ||
-          saveStateRef.current === 'error' ||
-          syncConflictRef.current !== null;
+          opState.saveState === 'unsaved' ||
+          opState.saveState === 'saving' ||
+          opState.saveState === 'error' ||
+          opState.syncConflict !== null;
 
         const decision = evaluateSyncConflict({
-          localProject: projectRef.current,
+          localProject: snap.document.project,
           localRevision: autosaveRef.current?.getStatus().revision ?? 0,
           localDirty,
           incomingProject: result.project,
@@ -317,17 +320,18 @@ export function EditorProvider({
         if (decision.action === 'ignore') return;
 
         if (decision.action === 'conflict') {
-          // Pause autosave so local dirty state does not overwrite the newer tab's changes.
           autosaveRef.current?.setPaused(true);
-          setSyncConflict({
-            incoming: decision.incoming,
-            incomingRevision: decision.incomingRevision,
-            detectedAt: Date.now(),
+          store.setOperationalState({
+            syncConflict: {
+              incoming: decision.incoming,
+              incomingRevision: decision.incomingRevision,
+              detectedAt: Date.now(),
+            },
           });
           const now = Date.now();
           if (now - conflictNoticeAtRef.current > 8000) {
             conflictNoticeAtRef.current = now;
-            toast({
+            toastRef.current({
               variant: 'destructive',
               title: 'Multi-tab conflict detected',
               description: 'Another tab edited this site. Use the conflict bar to keep your changes or load theirs.',
@@ -336,12 +340,8 @@ export function EditorProvider({
           return;
         }
 
-        projectRef.current = decision.incoming;
-        setProject(decision.incoming);
-        setPast([]);
-        setFuture([]);
-        setSelectedId(null);
-        setSyncConflict(null);
+        store.loadProjectClean(decision.incoming);
+        store.setOperationalState({ syncConflict: null });
         autosaveRef.current?.acceptRemote(decision.incoming);
       }
     };
@@ -353,14 +353,14 @@ export function EditorProvider({
       channel.close();
       channelRef.current = null;
     };
-  }, [loaded, project.id, recoveryState, toast]);
+  }, [loaded, project.id, recoveryState, store]);
 
-  // Best-effort flush on visibility change / pagehide and unsaved warning on beforeunload.
-  // Note: browsers do not guarantee asynchronous IndexedDB transactions complete during pagehide/beforeunload.
+  // Best-effort flush on visibility change / pagehide and unsaved prompt on beforeunload
   useEffect(() => {
     if (!loaded) return;
     const flushPending = () => {
-      if (saveStateRef.current === 'unsaved' && !syncConflictRef.current && !recoveryState) {
+      const op = store.getState().operational;
+      if (op.saveState === 'unsaved' && !op.syncConflict && !op.recoveryState) {
         void autosaveRef.current?.flush();
       }
     };
@@ -368,11 +368,12 @@ export function EditorProvider({
       if (document.visibilityState === 'hidden') flushPending();
     };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      const op = store.getState().operational;
       if (
-        saveStateRef.current === 'unsaved' ||
-        saveStateRef.current === 'saving' ||
-        saveStateRef.current === 'error' ||
-        syncConflictRef.current !== null
+        op.saveState === 'unsaved' ||
+        op.saveState === 'saving' ||
+        op.saveState === 'error' ||
+        op.syncConflict !== null
       ) {
         event.preventDefault();
         event.returnValue = '';
@@ -386,505 +387,150 @@ export function EditorProvider({
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [loaded, recoveryState]);
-
-  const canEditStructure = project.activeRole !== 'client';
-  const canEditContent =
-    project.activeRole === 'admin' || project.activeRole === 'editor' || project.activeRole === 'designer';
-
-  const broadcastProject = useCallback((stamped: SiteProject, revision: number) => {
-    try {
-      channelRef.current?.postMessage({
-        type: 'project_sync',
-        clientId: clientIdRef.current,
-        projectId: stamped.id,
-        revision,
-        updatedAt: stamped.updatedAt,
-        project: stamped,
-      });
-    } catch {
-      /* Ignore closed channel */
-    }
-  }, []);
-
-  const commit = useCallback(
-    (produce: (current: SiteProject) => SiteProject) => {
-      if (!canEditContent) {
-        toast({ variant: 'destructive', title: 'Read-only role', description: 'Client role cannot modify site blocks.' });
-        return;
-      }
-      const current = projectRef.current;
-      let next: SiteProject;
-      try {
-        next = produce(current);
-      } catch (error) {
-        console.error('[CanvasCraft] Edit failed:', error);
-        toast({ variant: 'destructive', title: 'Edit failed', description: 'The change could not be applied.' });
-        return;
-      }
-      if (next === current) return;
-
-      setPast((entries) => [...entries.slice(-49), current]);
-      setFuture([]);
-      const stamped = { ...next, updatedAt: Date.now() };
-      projectRef.current = stamped;
-      setProject(stamped);
-
-      const revision = autosaveRef.current?.markDirty(stamped) ?? 0;
-      if (!syncConflictRef.current && !recoveryState) {
-        broadcastProject(stamped, revision);
-      }
-    },
-    [broadcastProject, canEditContent, recoveryState, toast]
-  );
+  }, [loaded, store]);
 
   const saveNow = useCallback(async (): Promise<boolean> => {
-    if (syncConflictRef.current) {
-      toast({
+    const op = store.getState().operational;
+    if (op.syncConflict) {
+      toastRef.current({
         variant: 'destructive',
         title: 'Resolve tab conflict first',
         description: 'Choose Keep My Changes or Load Other Tab Version before saving.',
       });
       return false;
     }
-    if (recoveryState) {
-      toast({
+    if (op.recoveryState) {
+      toastRef.current({
         variant: 'destructive',
         title: 'Recovery mode active',
         description: 'Recover or dismiss the invalid project banner before saving.',
       });
       return false;
     }
-    if (saveStateRef.current === 'saved') return true;
+    if (op.saveState === 'saved') return true;
     autosaveRef.current?.setPaused(false);
     const ok = (await autosaveRef.current?.flush()) ?? false;
     if (!ok) {
-      toast({
+      toastRef.current({
         variant: 'destructive',
         title: 'Save failed',
         description: autosaveRef.current?.getStatus().saveError || 'Could not write to browser storage.',
       });
     }
     return ok;
-  }, [recoveryState, toast]);
+  }, [store]);
 
-  const retrySave = useCallback(async (): Promise<boolean> => {
-    return saveNow();
-  }, [saveNow]);
+  const retrySave = useCallback(async (): Promise<boolean> => saveNow(), [saveNow]);
 
   const resolveSyncConflict = useCallback(
     (choice: 'keep_local' | 'use_remote') => {
-      const conflict = syncConflictRef.current;
+      const conflict = store.getState().operational.syncConflict;
       if (!conflict) return;
-      setSyncConflict(null);
+      store.setOperationalState({ syncConflict: null });
       if (choice === 'use_remote') {
-        projectRef.current = conflict.incoming;
-        setProject(conflict.incoming);
-        setPast([]);
-        setFuture([]);
-        setSelectedId(null);
+        store.loadProjectClean(conflict.incoming);
         autosaveRef.current?.setPaused(false);
         autosaveRef.current?.acceptRemote(conflict.incoming);
         void storage.saveSite(conflict.incoming);
-        toast({ title: 'Loaded version from other tab' });
+        toastRef.current({ title: 'Loaded version from other tab' });
       } else {
-        const stamped = { ...projectRef.current, updatedAt: Date.now() };
-        projectRef.current = stamped;
-        setProject(stamped);
+        const stamped = { ...store.project, updatedAt: Date.now() };
+        store.loadProjectClean(stamped);
         autosaveRef.current?.setPaused(false);
         const rev = autosaveRef.current?.markDirty(stamped) ?? 1;
         void autosaveRef.current?.flush();
         broadcastProject(stamped, rev);
-        toast({ title: 'Kept your local changes' });
+        toastRef.current({ title: 'Kept your local changes' });
       }
     },
-    [broadcastProject, toast]
+    [broadcastProject, store]
   );
 
   const repairRecoveryProject = useCallback(() => {
-    if (!recoveryState) return;
+    const rec = store.getState().operational.recoveryState;
+    if (!rec) return;
     try {
-      const parsed = JSON.parse(recoveryState.rawJson);
-      const fallback = starterProject('Recovered Site', recoveryState.siteId);
-      const repaired = repairProject(parsed, fallback);
-      if (repaired.fatal) {
-        toast({
+      const res = store.repairFromRawJson(rec.rawJson, rec.siteId);
+      if (!res.ok || !res.project) {
+        toastRef.current({
           variant: 'destructive',
           title: 'Cannot repair automatically',
-          description: repaired.repairs.join(' '),
+          description: res.repairs?.join(' ') || 'Validation failed.',
         });
         return;
       }
-      setRecoveryState(null);
       autosaveRef.current?.setPaused(false);
-      projectRef.current = repaired.project;
-      setProject(repaired.project);
-      setActiveLang(repaired.project.languages?.defaultLang || 'en');
-      autosaveRef.current?.loadProject(repaired.project, false);
+      autosaveRef.current?.loadProject(res.project, false);
       void autosaveRef.current?.flush();
-      toast({
+      toastRef.current({
         title: 'Project recovered',
-        description: repaired.repairs.length
-          ? `Applied ${repaired.repairs.length} explicit repair(s).`
+        description: res.repairs?.length
+          ? `Applied ${res.repairs.length} explicit repair(s).`
           : 'Loaded project cleanly.',
       });
     } catch {
-      toast({ variant: 'destructive', title: 'Repair failed', description: 'Stored JSON could not be parsed.' });
+      toastRef.current({ variant: 'destructive', title: 'Repair failed', description: 'Stored JSON could not be parsed.' });
     }
-  }, [recoveryState, toast]);
+  }, [store]);
 
   const dismissRecoveryAsFresh = useCallback(() => {
     const fresh = starterProject();
-    setRecoveryState(null);
+    store.setOperationalState({ recoveryState: null });
+    store.loadProjectClean(fresh);
     autosaveRef.current?.setPaused(false);
-    projectRef.current = fresh;
-    setProject(fresh);
-    setActiveLang(fresh.languages?.defaultLang || 'en');
     autosaveRef.current?.loadProject(fresh, false);
     void autosaveRef.current?.flush();
-  }, []);
-
-  const activePage = useMemo(() => findPage(project, project.activePageId), [project]);
-  const activeBlocks = useMemo(() => {
-    if (activeVariant === 'B' && activePage.abTest?.enabled) {
-      return activePage.abTest.blocksB;
-    }
-    return activePage.blocks;
-  }, [activePage, activeVariant]);
-
-  const selectedBlock = useMemo(() => findBlock(activeBlocks, selectedId), [activeBlocks, selectedId]);
-
-  // Clear stale selection if the selected block no longer exists in the active page.
-  useEffect(() => {
-    if (selectedId && !selectedBlock) {
-      setSelectedId(null);
-    }
-  }, [selectedId, selectedBlock]);
-
-  const mapBlocks = useCallback(
-    (projectToEdit: SiteProject, transform: (blocks: EditorComponent[]) => EditorComponent[]): SiteProject => {
-      let changed = false;
-      const nextPages = projectToEdit.pages.map((page) => {
-        if (page.id !== projectToEdit.activePageId) return page;
-        if (activeVariant === 'B' && page.abTest?.enabled) {
-          const nextB = transform(page.abTest.blocksB);
-          if (nextB === page.abTest.blocksB) return page;
-          changed = true;
-          return { ...page, abTest: { ...page.abTest, blocksB: nextB } };
-        }
-        const nextBlocks = transform(page.blocks);
-        if (nextBlocks === page.blocks) return page;
-        changed = true;
-        return { ...page, blocks: nextBlocks };
-      });
-
-      if (!changed) return projectToEdit;
-
-      let nextProject: SiteProject = { ...projectToEdit, pages: nextPages };
-
-      // Sync global Header & Footer across all pages if enabled
-      const editedPage = findPage(nextProject, nextProject.activePageId);
-      if (nextProject.globals?.syncHeader) {
-        const header = editedPage.blocks.find((b) => b.type === 'Navbar');
-        if (header) {
-          nextProject.globals = { ...nextProject.globals, headerBlock: structuredClone(header) };
-          nextProject = {
-            ...nextProject,
-            pages: nextProject.pages.map((p) =>
-              p.id === editedPage.id
-                ? p
-                : {
-                    ...p,
-                    blocks: p.blocks.map((b) => (b.type === 'Navbar' ? { ...structuredClone(header), id: b.id } : b)),
-                  }
-            ),
-          };
-        }
-      }
-      if (nextProject.globals?.syncFooter) {
-        const footer = editedPage.blocks.find((b) => b.type === 'Footer');
-        if (footer) {
-          nextProject.globals = { ...nextProject.globals, footerBlock: structuredClone(footer) };
-          nextProject = {
-            ...nextProject,
-            pages: nextProject.pages.map((p) =>
-              p.id === editedPage.id
-                ? p
-                : {
-                    ...p,
-                    blocks: p.blocks.map((b) => (b.type === 'Footer' ? { ...structuredClone(footer), id: b.id } : b)),
-                  }
-            ),
-          };
-        }
-      }
-      return nextProject;
-    },
-    [activeVariant]
-  );
-
-  const addBlock = useCallback(
-    (type: BlockType, index?: number, parentId?: string) => {
-      if (!canEditStructure) {
-        toast({ variant: 'destructive', title: 'Restricted', description: 'Current role cannot add blocks.' });
-        return;
-      }
-      const block = makeBlock(type);
-      let inserted = false;
-      let rejectionReason: string | undefined;
-
-      commit((current) =>
-        mapBlocks(current, (blocks) => {
-          const result = insertBlockResult(blocks, block, index, parentId);
-          if (result.status !== 'SUCCESS') {
-            rejectionReason = result.reason;
-            return blocks;
-          }
-          inserted = true;
-          return result.blocks;
-        })
-      );
-
-      if (inserted) {
-        setSelectedId(block.id);
-        setInspectorTab('block');
-      } else if (rejectionReason) {
-        toast({ variant: 'destructive', title: 'Cannot insert block', description: rejectionReason });
-      }
-    },
-    [canEditStructure, commit, mapBlocks, toast]
-  );
-
-  const updateBlock = useCallback(
-    (id: string, patch: Partial<EditorComponent>) => {
-      commit((current) => mapBlocks(current, (blocks) => updateBlockInTree(blocks, id, patch)));
-    },
-    [commit, mapBlocks]
-  );
-
-  const removeBlock = useCallback(
-    (id: string) => {
-      if (!canEditStructure) return;
-      commit((current) => mapBlocks(current, (blocks) => removeBlockFromTree(blocks, id)));
-      setSelectedId((current) => (current === id ? null : current));
-    },
-    [canEditStructure, commit, mapBlocks]
-  );
-
-  const duplicateBlock = useCallback(
-    (id: string) => {
-      if (!canEditStructure) return;
-      let createdId: string | null = null;
-      commit((current) =>
-        mapBlocks(current, (blocks) => {
-          const result = duplicateBlockInTree(blocks, id);
-          createdId = result.copyId;
-          return result.next;
-        })
-      );
-      if (createdId) setSelectedId(createdId);
-    },
-    [canEditStructure, commit, mapBlocks]
-  );
-
-  const moveBlock = useCallback(
-    (id: string, toIndex: number, targetParentId?: string) => {
-      if (!canEditStructure) return;
-      let rejectionReason: string | undefined;
-      commit((current) =>
-        mapBlocks(current, (blocks) => {
-          const result = moveBlockResult(blocks, id, toIndex, targetParentId);
-          if (result.status !== 'SUCCESS') {
-            rejectionReason = result.reason;
-            return blocks;
-          }
-          return result.blocks;
-        })
-      );
-      if (rejectionReason) {
-        toast({ variant: 'destructive', title: 'Invalid move', description: rejectionReason });
-      }
-    },
-    [canEditStructure, commit, mapBlocks, toast]
-  );
-
-  const selectBlock = useCallback((id: string | null) => {
-    setSelectedId(id);
-    if (id) setInspectorTab('block');
-  }, []);
-
-  const addPage = useCallback(() => {
-    if (!canEditStructure) return;
-    const id = uid('page');
-    commit((current) => {
-      const used = new Set(current.pages.map((page) => page.slug));
-      let slug = 'new-page';
-      let suffix = 2;
-      while (used.has(slug)) slug = `new-page-${suffix++}`;
-      const nav = current.globals?.headerBlock ? structuredClone(current.globals.headerBlock) : makeBlock('Navbar');
-      nav.id = uid('navbar');
-      const footer = current.globals?.footerBlock ? structuredClone(current.globals.footerBlock) : makeBlock('Footer');
-      footer.id = uid('footer');
-      const page: SitePage = {
-        id,
-        name: 'New page',
-        slug,
-        title: `New page | ${current.name}`,
-        description: '',
-        blocks: [nav, makeBlock('Heading'), makeBlock('Text'), footer],
-      };
-      return { ...current, pages: [...current.pages, page], activePageId: id };
-    });
-    setSelectedId(null);
-    setInspectorTab('page');
-  }, [canEditStructure, commit]);
-
-  const updatePage = useCallback(
-    (id: string, patch: Partial<SitePage>) => {
-      commit((current) => ({
-        ...current,
-        pages: current.pages.map((page) => {
-          if (page.id !== id) return page;
-          const merged = { ...page, ...patch };
-          if (patch.name != null && patch.slug == null) merged.slug = slugify(patch.name);
-          return merged;
-        }),
-      }));
-    },
-    [commit]
-  );
-
-  const deletePage = useCallback(
-    (id: string) => {
-      if (!canEditStructure) return;
-      commit((current) => {
-        if (current.pages.length <= 1) return current;
-        const pages = current.pages.filter((page) => page.id !== id);
-        return {
-          ...current,
-          pages,
-          activePageId: current.activePageId === id ? pages[0].id : current.activePageId,
-        };
-      });
-      setSelectedId(null);
-    },
-    [canEditStructure, commit]
-  );
-
-  const setActivePage = useCallback(
-    (id: string) => {
-      setActiveVariant('A');
-      commit((current) => ({ ...current, activePageId: id }));
-      setSelectedId(null);
-    },
-    [commit]
-  );
-
-  const reorderPage = useCallback(
-    (id: string, direction: -1 | 1) => {
-      commit((current) => {
-        const index = current.pages.findIndex((page) => page.id === id);
-        const target = index + direction;
-        if (index < 0 || target < 0 || target >= current.pages.length) return current;
-        const pages = [...current.pages];
-        [pages[index], pages[target]] = [pages[target], pages[index]];
-        return { ...current, pages };
-      });
-    },
-    [commit]
-  );
-
-  const updateTheme = useCallback(
-    (patch: Partial<SiteTheme>) => {
-      commit((current) => ({ ...current, theme: { ...current.theme, ...patch } }));
-    },
-    [commit]
-  );
-
-  const renameProject = useCallback(
-    (name: string) => {
-      commit((current) => ({ ...current, name, subdomain: slugify(name) }));
-    },
-    [commit]
-  );
-
-  const undo = useCallback(() => {
-    if (past.length === 0) return;
-    const previous = past[past.length - 1];
-    setPast((entries) => entries.slice(0, -1));
-    setFuture((entries) => [projectRef.current, ...entries]);
-    const stamped = { ...previous, updatedAt: Date.now() };
-    projectRef.current = stamped;
-    setProject(stamped);
-    setSelectedId(null);
-    const rev = autosaveRef.current?.markDirty(stamped) ?? 0;
-    if (!syncConflictRef.current && !recoveryState) {
-      broadcastProject(stamped, rev);
-    }
-  }, [broadcastProject, past, recoveryState]);
-
-  const redo = useCallback(() => {
-    if (future.length === 0) return;
-    const next = future[0];
-    setFuture((entries) => entries.slice(1));
-    setPast((entries) => [...entries.slice(-49), projectRef.current]);
-    const stamped = { ...next, updatedAt: Date.now() };
-    projectRef.current = stamped;
-    setProject(stamped);
-    setSelectedId(null);
-    const rev = autosaveRef.current?.markDirty(stamped) ?? 0;
-    if (!syncConflictRef.current && !recoveryState) {
-      broadcastProject(stamped, rev);
-    }
-  }, [broadcastProject, future, recoveryState]);
+  }, [store]);
 
   const saveVersion = useCallback(
     async (label?: string) => {
+      const current = store.project;
       const snap: SiteVersion = {
         id: uid('ver'),
-        siteId: projectRef.current.id,
+        siteId: current.id,
         label: label || `Snapshot (${new Date().toLocaleTimeString()})`,
         createdAt: Date.now(),
-        projectSnapshot: JSON.stringify(projectRef.current),
+        projectSnapshot: JSON.stringify(current),
       };
       const result = await storage.saveVersion(snap);
       if (!result.ok) {
-        toast({ variant: 'destructive', title: 'Version not saved', description: result.error || 'Storage write failed.' });
+        toastRef.current({ variant: 'destructive', title: 'Version not saved', description: result.error || 'Storage write failed.' });
         return;
       }
-      setVersions((prev) => [snap, ...prev]);
-      toast({ title: 'Version saved', description: snap.label });
+      const prev = store.getState().operational.versions;
+      store.setOperationalState({ versions: [snap, ...prev] });
+      toastRef.current({ title: 'Version saved', description: snap.label });
     },
-    [toast]
+    [store]
   );
 
   const restoreVersion = useCallback(
     (versionId: string) => {
-      const found = versions.find((v) => v.id === versionId);
+      const found = store.getState().operational.versions.find((v) => v.id === versionId);
       if (!found) return;
       try {
-        const result = normalizeIncoming(JSON.parse(found.projectSnapshot));
+        const result = normalizeIncomingProject(JSON.parse(found.projectSnapshot));
         if (result.fatal) {
-          toast({
+          toastRef.current({
             variant: 'destructive',
             title: 'Rollback failed',
             description: result.issues[0]?.message || 'Snapshot failed validation.',
           });
           return;
         }
-        commit(() => result.project);
-        setSelectedId(null);
-        toast({ title: 'Rolled back', description: `Restored "${found.label}".` });
+        store.commitDocument(() => result.project);
+        store.selectBlock(null);
+        toastRef.current({ title: 'Rolled back', description: `Restored "${found.label}".` });
       } catch {
-        toast({ variant: 'destructive', title: 'Rollback failed', description: 'Invalid snapshot JSON.' });
+        toastRef.current({ variant: 'destructive', title: 'Rollback failed', description: 'Invalid snapshot JSON.' });
       }
     },
-    [commit, toast, versions]
+    [store]
   );
 
   const publishSite = useCallback(async () => {
-    if (syncConflictRef.current) {
-      toast({
+    if (store.getState().operational.syncConflict) {
+      toastRef.current({
         variant: 'destructive',
         title: 'Resolve conflict before publishing',
         description: 'Choose Keep My Changes or Load Other Tab Version first.',
@@ -892,18 +538,18 @@ export function EditorProvider({
       return;
     }
     const now = Date.now();
+    const current = store.project;
     const published: SiteProject = {
-      ...projectRef.current,
+      ...current,
       publishedAt: now,
-      publishedSnapshot: JSON.stringify(projectRef.current),
+      publishedSnapshot: JSON.stringify(current),
       updatedAt: now,
     };
-    projectRef.current = published;
-    setProject(published);
+    store.applyPublishedSnapshot(published);
     const rev = autosaveRef.current?.markDirty(published) ?? 1;
     const saved = (await autosaveRef.current?.flush()) ?? false;
     if (!saved) {
-      toast({
+      toastRef.current({
         variant: 'destructive',
         title: 'Local publish failed',
         description: autosaveRef.current?.getStatus().saveError || 'Could not write the published snapshot.',
@@ -912,167 +558,187 @@ export function EditorProvider({
     }
     broadcastProject(published, rev);
     await saveVersion(`Published ${new Date(now).toLocaleTimeString()}`);
-    toast({
+    toastRef.current({
       title: 'Local snapshot published',
       description: `Stored locally in IndexedDB for /site/${published.id}`,
     });
-  }, [broadcastProject, saveVersion, toast]);
+  }, [broadcastProject, saveVersion, store]);
 
   const generateWithAi = useCallback(
     async (prompt: string) => {
       try {
-        const result = runLocalAiCopilot(projectRef.current, prompt);
-        commit(() => result.project);
-        toast({ title: 'Local AI updated site', description: result.reply });
+        const result = runLocalAiCopilot(store.project, prompt);
+        store.commitDocument(() => result.project);
+        toastRef.current({ title: 'Local AI updated site', description: result.reply });
       } catch {
         try {
-          // Loaded on demand: Genkit must not sit in the editor's initial bundle.
           const mod = await import('@/ai/flows/generate-website-template-from-prompt');
           const fallback = await mod.generateWebsiteTemplateFromPrompt({ prompt });
-          const block: EditorComponent = {
-            id: uid('ai'),
-            type: 'Embed',
-            props: { html: fallback.websiteStructure },
-            styles: { padding: '0', background: 'transparent' },
-          };
-          commit((current) => mapBlocks(current, (blocks) => [...blocks, block]));
-          setSelectedId(block.id);
+          store.addBlock('Embed');
+          const createdId = store.getState().ui.selectedId;
+          if (createdId) {
+            store.updateBlockProps(createdId, { html: fallback.websiteStructure });
+          }
         } catch (error) {
           console.error('AI generation failed:', error);
-          toast({ variant: 'destructive', title: 'Generation failed', description: 'Could not run AI prompt.' });
+          toastRef.current({ variant: 'destructive', title: 'Generation failed', description: 'Could not run AI prompt.' });
         }
       }
     },
-    [commit, mapBlocks, toast]
+    [store]
   );
 
-  const openMediaLibrary = useCallback((onSelect?: (url: string) => void) => {
-    mediaCallbackRef.current = onSelect || null;
-    setIsMediaOpen(true);
-  }, []);
+  const openMediaLibrary = useCallback(
+    (onSelect?: (url: string) => void) => {
+      mediaCallbackRef.current = onSelect || null;
+      store.setIsMediaOpen(true);
+    },
+    [store]
+  );
 
   const closeMediaLibrary = useCallback(() => {
     mediaCallbackRef.current = null;
-    setIsMediaOpen(false);
-  }, []);
+    store.setIsMediaOpen(false);
+  }, [store]);
 
-  const selectMediaUrl = useCallback((url: string) => {
-    if (mediaCallbackRef.current) mediaCallbackRef.current(url);
-    mediaCallbackRef.current = null;
-    setIsMediaOpen(false);
-  }, []);
-
-  const exportProject = useCallback(() => JSON.stringify(projectRef.current, null, 2), []);
-
-  const importProject = useCallback(
-    (json: string) => {
-      if (typeof json !== 'string' || json.length === 0) {
-        toast({ variant: 'destructive', title: 'Import failed', description: 'File was empty.' });
-        return false;
-      }
-      if (json.length > MAX_IMPORT_BYTES) {
-        toast({ variant: 'destructive', title: 'Import failed', description: 'Project file is too large.' });
-        return false;
-      }
-      try {
-        const parsed = JSON.parse(json);
-        const result = normalizeIncoming(parsed);
-        if (result.fatal) {
-          const firstIssue = result.issues[0];
-          const detail = firstIssue ? `${firstIssue.path || 'root'}: ${firstIssue.message}` : 'Invalid project data.';
-          toast({
-            variant: 'destructive',
-            title: 'Import rejected (project unchanged)',
-            description: detail,
-          });
-          return false;
-        }
-        if (result.repairs.length) {
-          console.warn('[CanvasCraft] Normalized imported project:', result.repairs);
-        }
-        commit(() => result.project);
-        setSelectedId(null);
-        toast({
-          title: 'Project imported',
-          description: result.repairs.length
-            ? `Imported with ${result.repairs.length} non-destructive update${result.repairs.length === 1 ? '' : 's'}.`
-            : 'Your site is ready to edit.',
-        });
-        return true;
-      } catch {
-        toast({ variant: 'destructive', title: 'Import failed', description: 'Invalid CanvasCraft project JSON.' });
-        return false;
-      }
+  const selectMediaUrl = useCallback(
+    (url: string) => {
+      if (mediaCallbackRef.current) mediaCallbackRef.current(url);
+      mediaCallbackRef.current = null;
+      store.setIsMediaOpen(false);
     },
-    [commit, toast]
+    [store]
   );
 
+  const exportProject = useCallback(() => JSON.stringify(store.project, null, 2), [store]);
+  const importProject = useCallback((json: string) => store.importProjectJson(json), [store]);
   const resetProject = useCallback(() => {
-    commit(() => starterProject(projectRef.current.name, projectRef.current.id));
-    setSelectedId(null);
-    toast({ title: 'Project reset', description: 'Starter content restored. Undo brings back your work.' });
-  }, [commit, toast]);
+    const cur = store.project;
+    store.commitDocument(() => starterProject(cur.name, cur.id));
+    store.selectBlock(null);
+    toastRef.current({ title: 'Project reset', description: 'Starter content restored. Undo brings back your work.' });
+  }, [store]);
 
-  const value: EditorContextType = {
-    project,
-    activePage,
-    activeBlocks,
-    activeVariant,
-    setActiveVariant,
-    activeLang,
-    setActiveLang,
-    selectedBlock,
-    selectedId,
-    device,
-    setDevice,
-    preview,
-    setPreview,
-    inspectorTab,
-    setInspectorTab,
-    isAiGeneratorOpen,
-    setIsAiGeneratorOpen,
-    isMediaOpen,
-    openMediaLibrary,
-    closeMediaLibrary,
-    selectMediaUrl,
-    saveState,
-    saveError,
-    saveNow,
-    retrySave,
-    syncConflict,
-    resolveSyncConflict,
-    deletedRemotely,
-    recoveryState,
-    repairRecoveryProject,
-    dismissRecoveryAsFresh,
-    versions,
-    saveVersion,
-    restoreVersion,
-    publishSite,
-    peers,
-    addBlock,
-    updateBlock,
-    removeBlock,
-    duplicateBlock,
-    moveBlock,
-    selectBlock,
-    addPage,
-    updatePage,
-    deletePage,
-    setActivePage,
-    reorderPage,
-    updateTheme,
-    updateProject: commit,
-    renameProject,
-    undo,
-    redo,
-    canUndo: past.length > 0,
-    canRedo: future.length > 0,
-    generateWithAi,
-    exportProject,
-    importProject,
-    resetProject,
-  };
+  const actions = useMemo(
+    () => buildStableEditorActions(store, { saveNow, retrySave, openMediaLibrary }),
+    [store, saveNow, retrySave, openMediaLibrary]
+  );
 
-  return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
+  const storeContextValue = useMemo(() => ({ store, actions }), [store, actions]);
+
+  const activePage = useMemo(() => findPage(project, project.activePageId), [project]);
+  const activeBlocks = useMemo(
+    () => getActivePageBlocks(project, activeVariant),
+    [project, activeVariant]
+  );
+  const selectedBlock = selectedId ? blockIndex.get(selectedId) ?? null : null;
+
+  const contextValue = useMemo<EditorContextType>(
+    () => ({
+      project,
+      activePage,
+      activeBlocks,
+      activeVariant,
+      setActiveVariant: store.setActiveVariant,
+      activeLang,
+      setActiveLang: store.setActiveLang,
+      selectedBlock,
+      selectedId,
+      device,
+      setDevice: store.setDevice,
+      preview,
+      setPreview: store.setPreview,
+      inspectorTab,
+      setInspectorTab: store.setInspectorTab,
+      isAiGeneratorOpen,
+      setIsAiGeneratorOpen: store.setIsAiGeneratorOpen,
+      isMediaOpen,
+      openMediaLibrary,
+      closeMediaLibrary,
+      selectMediaUrl,
+      saveState,
+      saveError,
+      saveNow,
+      retrySave,
+      syncConflict,
+      resolveSyncConflict,
+      deletedRemotely,
+      recoveryState,
+      repairRecoveryProject,
+      dismissRecoveryAsFresh,
+      versions,
+      saveVersion,
+      restoreVersion,
+      publishSite,
+      peers,
+      addBlock: actions.addBlock,
+      updateBlock: actions.updateBlock,
+      removeBlock: actions.removeBlock,
+      duplicateBlock: actions.duplicateBlock,
+      moveBlock: actions.moveBlock,
+      selectBlock: actions.selectBlock,
+      addPage: actions.addPage,
+      updatePage: actions.updatePage,
+      deletePage: actions.deletePage,
+      setActivePage: actions.setActivePage,
+      reorderPage: actions.reorderPage,
+      updateTheme: actions.updateTheme,
+      updateProject: actions.updateProject,
+      renameProject: actions.renameProject,
+      undo: actions.undo,
+      redo: actions.redo,
+      canUndo: engineState.history.past.length > 0,
+      canRedo: engineState.history.future.length > 0,
+      generateWithAi,
+      exportProject,
+      importProject,
+      resetProject,
+    }),
+    [
+      actions,
+      activeLang,
+      activePage,
+      activeBlocks,
+      activeVariant,
+      closeMediaLibrary,
+      deletedRemotely,
+      device,
+      dismissRecoveryAsFresh,
+      engineState.history.future.length,
+      engineState.history.past.length,
+      exportProject,
+      generateWithAi,
+      importProject,
+      inspectorTab,
+      isAiGeneratorOpen,
+      isMediaOpen,
+      openMediaLibrary,
+      peers,
+      preview,
+      project,
+      publishSite,
+      recoveryState,
+      repairRecoveryProject,
+      resetProject,
+      resolveSyncConflict,
+      restoreVersion,
+      retrySave,
+      saveError,
+      saveNow,
+      saveState,
+      saveVersion,
+      selectMediaUrl,
+      selectedBlock,
+      selectedId,
+      store,
+      syncConflict,
+      versions,
+    ]
+  );
+
+  return (
+    <EditorStoreContext.Provider value={storeContextValue}>
+      <EditorContext.Provider value={contextValue}>{children}</EditorContext.Provider>
+    </EditorStoreContext.Provider>
+  );
 }

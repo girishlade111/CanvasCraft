@@ -1,0 +1,799 @@
+import type {
+  BlockType,
+  ComponentStyle,
+  EditorComponent,
+  InspectorTab,
+  PreviewDevice,
+  SitePage,
+  SiteProject,
+  SiteTheme,
+  SiteVersion,
+} from '@/lib/editor-types';
+import type {
+  MultiplayerPeer,
+  ProjectRecoveryState,
+  SyncConflictState,
+} from '@/contexts/editor-context';
+import type { SaveState } from '@/lib/autosave-coordinator';
+import { findPage, makeBlock, slugify, starterProject, uid } from '@/lib/editor-data';
+import {
+  duplicateBlock as duplicateBlockInTree,
+  findBlock,
+  insertBlockResult,
+  moveBlockResult,
+  removeBlock as removeBlockFromTree,
+  updateBlock as updateBlockInTree,
+} from '@/lib/block-tree';
+import { validateBlockProps } from '@/editor/schemas/block-prop-schemas';
+import { normalizeProject, repairProject, type NormalizeResult } from '@/lib/project-schema';
+
+export const MAX_HISTORY_ENTRIES = 50;
+
+export interface DocumentState {
+  project: SiteProject;
+  /** Derived O(1) lookup index synchronized with activePage + activeVariant blocks. */
+  blockIndex: Map<string, EditorComponent>;
+}
+
+export interface EditorUiState {
+  selectedId: string | null;
+  hoveredId: string | null;
+  device: PreviewDevice;
+  preview: boolean;
+  inspectorTab: InspectorTab;
+  activeVariant: 'A' | 'B';
+  activeLang: string;
+  isAiGeneratorOpen: boolean;
+  isMediaOpen: boolean;
+}
+
+export interface OperationalState {
+  saveState: SaveState;
+  saveError: string | null;
+  syncConflict: SyncConflictState | null;
+  deletedRemotely: boolean;
+  recoveryState: ProjectRecoveryState | null;
+  versions: SiteVersion[];
+  peers: MultiplayerPeer[];
+  loaded: boolean;
+}
+
+export interface HistoryState {
+  past: SiteProject[];
+  future: SiteProject[];
+}
+
+export interface EditorEngineState {
+  document: DocumentState;
+  ui: EditorUiState;
+  operational: OperationalState;
+  history: HistoryState;
+}
+
+export interface MutationFeedback {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface EditorStoreHooks {
+  onDocumentCommitted?: (stamped: SiteProject) => void;
+  onUndoRedoApplied?: (stamped: SiteProject) => void;
+  onNotify?: (notice: { variant?: 'default' | 'destructive'; title: string; description?: string }) => void;
+}
+
+export function buildBlockIndex(blocks: EditorComponent[]): Map<string, EditorComponent> {
+  const index = new Map<string, EditorComponent>();
+  const walk = (list: EditorComponent[]) => {
+    for (const item of list) {
+      index.set(item.id, item);
+      if (item.children?.length) walk(item.children);
+    }
+  };
+  walk(blocks);
+  return index;
+}
+
+export function getActivePageBlocks(project: SiteProject, variant: 'A' | 'B'): EditorComponent[] {
+  const page = findPage(project, project.activePageId);
+  if (variant === 'B' && page.abTest?.enabled) {
+    return page.abTest.blocksB;
+  }
+  return page.blocks;
+}
+
+export function normalizeIncomingProject(raw: unknown): NormalizeResult {
+  const rawObj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  const fallbackName = typeof rawObj?.name === 'string' && rawObj.name ? rawObj.name : 'Untitled Site';
+  const fallbackId = typeof rawObj?.id === 'string' && rawObj.id ? rawObj.id : uid('site');
+  return normalizeProject(raw, starterProject(fallbackName, fallbackId));
+}
+
+function mapActivePageBlocks(
+  projectToEdit: SiteProject,
+  activeVariant: 'A' | 'B',
+  transform: (blocks: EditorComponent[]) => EditorComponent[]
+): SiteProject {
+  let changed = false;
+  const nextPages = projectToEdit.pages.map((page) => {
+    if (page.id !== projectToEdit.activePageId) return page;
+    if (activeVariant === 'B' && page.abTest?.enabled) {
+      const nextB = transform(page.abTest.blocksB);
+      if (nextB === page.abTest.blocksB) return page;
+      changed = true;
+      return { ...page, abTest: { ...page.abTest, blocksB: nextB } };
+    }
+    const nextBlocks = transform(page.blocks);
+    if (nextBlocks === page.blocks) return page;
+    changed = true;
+    return { ...page, blocks: nextBlocks };
+  });
+
+  if (!changed) return projectToEdit;
+
+  let nextProject: SiteProject = { ...projectToEdit, pages: nextPages };
+
+  const editedPage = findPage(nextProject, nextProject.activePageId);
+  if (nextProject.globals?.syncHeader) {
+    const header = editedPage.blocks.find((b) => b.type === 'Navbar');
+    if (header) {
+      nextProject.globals = { ...nextProject.globals, headerBlock: structuredClone(header) };
+      nextProject = {
+        ...nextProject,
+        pages: nextProject.pages.map((p) =>
+          p.id === editedPage.id
+            ? p
+            : {
+                ...p,
+                blocks: p.blocks.map((b) => (b.type === 'Navbar' ? { ...structuredClone(header), id: b.id } : b)),
+              }
+        ),
+      };
+    }
+  }
+  if (nextProject.globals?.syncFooter) {
+    const footer = editedPage.blocks.find((b) => b.type === 'Footer');
+    if (footer) {
+      nextProject.globals = { ...nextProject.globals, footerBlock: structuredClone(footer) };
+      nextProject = {
+        ...nextProject,
+        pages: nextProject.pages.map((p) =>
+          p.id === editedPage.id
+            ? p
+            : {
+                ...p,
+                blocks: p.blocks.map((b) => (b.type === 'Footer' ? { ...structuredClone(footer), id: b.id } : b)),
+              }
+        ),
+      };
+    }
+  }
+  return nextProject;
+}
+
+/**
+ * Pure, testable external editor store supporting selective `useSyncExternalStore`
+ * subscriptions, partitioned Document / UI / Operational / History slices, and
+ * consistent validation-gated mutation boundaries.
+ */
+export class EditorEngineStore {
+  private state: EditorEngineState;
+  private listeners = new Set<() => void>();
+  private hooks: EditorStoreHooks;
+  private activeTransactionBaseline: SiteProject | null = null;
+
+  constructor(initialProject?: SiteProject, hooks: EditorStoreHooks = {}) {
+    const project = initialProject ?? starterProject();
+    this.hooks = hooks;
+    this.state = {
+      document: {
+        project,
+        blockIndex: buildBlockIndex(getActivePageBlocks(project, 'A')),
+      },
+      ui: {
+        selectedId: null,
+        hoveredId: null,
+        device: 'desktop',
+        preview: false,
+        inspectorTab: 'block',
+        activeVariant: 'A',
+        activeLang: project.languages?.defaultLang || 'en',
+        isAiGeneratorOpen: false,
+        isMediaOpen: false,
+      },
+      operational: {
+        saveState: 'saved',
+        saveError: null,
+        syncConflict: null,
+        deletedRemotely: false,
+        recoveryState: null,
+        versions: [],
+        peers: [],
+        loaded: false,
+      },
+      history: {
+        past: [],
+        future: [],
+      },
+    };
+  }
+
+  setHooks(hooks: EditorStoreHooks): void {
+    this.hooks = hooks;
+  }
+
+  getState = (): EditorEngineState => this.state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  private setState(updater: (prev: EditorEngineState) => EditorEngineState): void {
+    const next = updater(this.state);
+    if (next === this.state) return;
+    this.state = next;
+    this.emit();
+  }
+
+  get project(): SiteProject {
+    return this.state.document.project;
+  }
+
+  get canEditStructure(): boolean {
+    return this.state.document.project.activeRole !== 'client';
+  }
+
+  get canEditContent(): boolean {
+    const role = this.state.document.project.activeRole;
+    return role === 'admin' || role === 'editor' || role === 'designer';
+  }
+
+  // -------------------------------------------------------------------------
+  // Transaction boundaries for compound future edits
+  // -------------------------------------------------------------------------
+  beginTransaction(): void {
+    if (!this.activeTransactionBaseline) {
+      this.activeTransactionBaseline = this.state.document.project;
+    }
+  }
+
+  commitTransaction(): void {
+    const baseline = this.activeTransactionBaseline;
+    this.activeTransactionBaseline = null;
+    if (!baseline || baseline === this.state.document.project) return;
+    this.setState((prev) => ({
+      ...prev,
+      history: {
+        past: [...prev.history.past.slice(-(MAX_HISTORY_ENTRIES - 1)), baseline],
+        future: [],
+      },
+    }));
+  }
+
+  // -------------------------------------------------------------------------
+  // Persistent Document Mutation Boundary
+  // -------------------------------------------------------------------------
+  commitDocument(produce: (current: SiteProject) => SiteProject, opts?: { notifyOnReject?: boolean }): MutationFeedback {
+    if (!this.canEditContent) {
+      if (opts?.notifyOnReject !== false) {
+        this.hooks.onNotify?.({
+          variant: 'destructive',
+          title: 'Read-only role',
+          description: 'Client role cannot modify site blocks.',
+        });
+      }
+      return { ok: false, reason: 'Current role is read-only.' };
+    }
+
+    const current = this.state.document.project;
+    let next: SiteProject;
+    try {
+      next = produce(current);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'The change could not be applied.';
+      if (opts?.notifyOnReject !== false) {
+        this.hooks.onNotify?.({ variant: 'destructive', title: 'Edit failed', description: reason });
+      }
+      return { ok: false, reason };
+    }
+
+    if (next === current) {
+      return { ok: false, reason: 'No changes made.' };
+    }
+
+    const stamped: SiteProject = { ...next, updatedAt: Date.now() };
+    const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+
+    this.setState((prev) => {
+      const nextSelectedId =
+        prev.ui.selectedId && nextIndex.has(prev.ui.selectedId) ? prev.ui.selectedId : null;
+      const nextHoveredId =
+        prev.ui.hoveredId && nextIndex.has(prev.ui.hoveredId) ? prev.ui.hoveredId : null;
+
+      return {
+        ...prev,
+        document: {
+          project: stamped,
+          blockIndex: nextIndex,
+        },
+        ui:
+          nextSelectedId === prev.ui.selectedId && nextHoveredId === prev.ui.hoveredId
+            ? prev.ui
+            : { ...prev.ui, selectedId: nextSelectedId, hoveredId: nextHoveredId },
+        history: this.activeTransactionBaseline
+          ? prev.history
+          : {
+              past: [...prev.history.past.slice(-(MAX_HISTORY_ENTRIES - 1)), current],
+              future: [],
+            },
+      };
+    });
+
+    this.hooks.onDocumentCommitted?.(stamped);
+    return { ok: true };
+  }
+
+  // -------------------------------------------------------------------------
+  // Block Actions
+  // -------------------------------------------------------------------------
+  addBlock = (type: BlockType, index?: number, parentId?: string): MutationFeedback & { blockId?: string } => {
+    if (!this.canEditStructure) {
+      this.hooks.onNotify?.({
+        variant: 'destructive',
+        title: 'Restricted',
+        description: 'Current role cannot add blocks.',
+      });
+      return { ok: false, reason: 'Current role cannot add blocks.' };
+    }
+
+    const block = makeBlock(type);
+    let rejectionReason: string | undefined;
+
+    const res = this.commitDocument(
+      (current) =>
+        mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+          const result = insertBlockResult(blocks, block, index, parentId);
+          if (result.status !== 'SUCCESS') {
+            rejectionReason = result.reason;
+            return blocks;
+          }
+          return result.blocks;
+        }),
+      { notifyOnReject: false }
+    );
+
+    if (!res.ok) {
+      const reason = rejectionReason || res.reason;
+      if (rejectionReason) {
+        this.hooks.onNotify?.({
+          variant: 'destructive',
+          title: 'Cannot insert block',
+          description: rejectionReason,
+        });
+      }
+      return { ok: false, reason };
+    }
+
+    this.setState((prev) => ({
+      ...prev,
+      ui: { ...prev.ui, selectedId: block.id, inspectorTab: 'block' },
+    }));
+    return { ok: true, blockId: block.id };
+  };
+
+  updateBlock = (id: string, patch: Partial<EditorComponent>): MutationFeedback => {
+    let validationError: string | undefined;
+    const existing = this.state.document.blockIndex.get(id);
+
+    if (patch.props !== undefined && existing) {
+      const mergedProps = { ...existing.props, ...patch.props };
+      const checked = validateBlockProps(existing.type, mergedProps);
+      if (!checked.ok) {
+        validationError = checked.error;
+        this.hooks.onNotify?.({
+          variant: 'destructive',
+          title: 'Invalid property value',
+          description: checked.error,
+        });
+        return { ok: false, reason: validationError };
+      }
+      patch = { ...patch, props: checked.value as EditorComponent['props'] };
+    }
+
+    return this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => updateBlockInTree(blocks, id, patch))
+    );
+  };
+
+  updateBlockProps = (id: string, propPatch: Record<string, unknown>): MutationFeedback => {
+    const existing = this.state.document.blockIndex.get(id);
+    if (!existing) return { ok: false, reason: `Block "${id}" not found.` };
+    return this.updateBlock(id, { props: { ...existing.props, ...propPatch } as EditorComponent['props'] });
+  };
+
+  updateBlockStyles = (id: string, stylePatch: ComponentStyle, deviceOverride?: PreviewDevice): MutationFeedback => {
+    const existing = this.state.document.blockIndex.get(id);
+    if (!existing) return { ok: false, reason: `Block "${id}" not found.` };
+    const targetDevice = deviceOverride ?? this.state.ui.device;
+    if (targetDevice === 'desktop') {
+      return this.updateBlock(id, { styles: { ...existing.styles, ...stylePatch } });
+    }
+    const currentResp = existing.responsive || {};
+    return this.updateBlock(id, {
+      responsive: {
+        ...currentResp,
+        [targetDevice]: { ...(currentResp[targetDevice] || {}), ...stylePatch },
+      },
+    });
+  };
+
+  removeBlock = (id: string): MutationFeedback => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot delete blocks.' };
+    const res = this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => removeBlockFromTree(blocks, id))
+    );
+    if (res.ok) {
+      this.setState((prev) =>
+        prev.ui.selectedId === id ? { ...prev, ui: { ...prev.ui, selectedId: null } } : prev
+      );
+    }
+    return res;
+  };
+
+  duplicateBlock = (id: string): MutationFeedback & { copyId?: string | null } => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot duplicate blocks.' };
+    let createdId: string | null = null;
+    const res = this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        const result = duplicateBlockInTree(blocks, id);
+        createdId = result.copyId;
+        return result.next;
+      })
+    );
+    if (res.ok && createdId) {
+      this.setState((prev) => ({ ...prev, ui: { ...prev.ui, selectedId: createdId } }));
+    }
+    return { ...res, copyId: createdId };
+  };
+
+  moveBlock = (id: string, toIndex: number, targetParentId?: string): MutationFeedback => {
+    if (!this.canEditStructure) return { ok: false, reason: 'Current role cannot move blocks.' };
+    let rejectionReason: string | undefined;
+    const res = this.commitDocument(
+      (current) =>
+        mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+          const result = moveBlockResult(blocks, id, toIndex, targetParentId);
+          if (result.status !== 'SUCCESS') {
+            rejectionReason = result.reason;
+            return blocks;
+          }
+          return result.blocks;
+        }),
+      { notifyOnReject: false }
+    );
+    if (!res.ok && rejectionReason) {
+      this.hooks.onNotify?.({
+        variant: 'destructive',
+        title: 'Invalid move',
+        description: rejectionReason,
+      });
+      return { ok: false, reason: rejectionReason };
+    }
+    return res;
+  };
+
+  // -------------------------------------------------------------------------
+  // Page & Theme & Project Actions
+  // -------------------------------------------------------------------------
+  addPage = (): void => {
+    if (!this.canEditStructure) return;
+    const id = uid('page');
+    const res = this.commitDocument((current) => {
+      const used = new Set(current.pages.map((page) => page.slug));
+      let slug = 'new-page';
+      let suffix = 2;
+      while (used.has(slug)) slug = `new-page-${suffix++}`;
+      const nav = current.globals?.headerBlock ? structuredClone(current.globals.headerBlock) : makeBlock('Navbar');
+      nav.id = uid('navbar');
+      const footer = current.globals?.footerBlock ? structuredClone(current.globals.footerBlock) : makeBlock('Footer');
+      footer.id = uid('footer');
+      const page: SitePage = {
+        id,
+        name: 'New page',
+        slug,
+        title: `New page | ${current.name}`,
+        description: '',
+        blocks: [nav, makeBlock('Heading'), makeBlock('Text'), footer],
+      };
+      return { ...current, pages: [...current.pages, page], activePageId: id };
+    });
+    if (res.ok) {
+      this.setState((prev) => ({
+        ...prev,
+        ui: { ...prev.ui, selectedId: null, inspectorTab: 'page' },
+      }));
+    }
+  };
+
+  updatePage = (id: string, patch: Partial<SitePage>): void => {
+    this.commitDocument((current) => ({
+      ...current,
+      pages: current.pages.map((page) => {
+        if (page.id !== id) return page;
+        const merged = { ...page, ...patch };
+        if (patch.name != null && patch.slug == null) merged.slug = slugify(patch.name);
+        return merged;
+      }),
+    }));
+  };
+
+  deletePage = (id: string): void => {
+    if (!this.canEditStructure) return;
+    const res = this.commitDocument((current) => {
+      if (current.pages.length <= 1) return current;
+      const pages = current.pages.filter((page) => page.id !== id);
+      return {
+        ...current,
+        pages,
+        activePageId: current.activePageId === id ? pages[0].id : current.activePageId,
+      };
+    });
+    if (res.ok) {
+      this.setState((prev) => ({ ...prev, ui: { ...prev.ui, selectedId: null } }));
+    }
+  };
+
+  setActivePage = (id: string): void => {
+    if (!this.state.document.project.pages.some((p) => p.id === id)) return;
+    this.setState((prev) => ({
+      ...prev,
+      ui: { ...prev.ui, activeVariant: 'A', selectedId: null, hoveredId: null },
+    }));
+    this.commitDocument((current) => (current.activePageId === id ? current : { ...current, activePageId: id }));
+  };
+
+  reorderPage = (id: string, direction: -1 | 1): void => {
+    this.commitDocument((current) => {
+      const index = current.pages.findIndex((page) => page.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= current.pages.length) return current;
+      const pages = [...current.pages];
+      [pages[index], pages[target]] = [pages[target], pages[index]];
+      return { ...current, pages };
+    });
+  };
+
+  updateTheme = (patch: Partial<SiteTheme>): void => {
+    this.commitDocument((current) => ({ ...current, theme: { ...current.theme, ...patch } }));
+  };
+
+  renameProject = (name: string): void => {
+    this.commitDocument((current) => ({ ...current, name, subdomain: slugify(name) }));
+  };
+
+  // -------------------------------------------------------------------------
+  // History Actions
+  // -------------------------------------------------------------------------
+  undo = (): boolean => {
+    const { past, future } = this.state.history;
+    if (past.length === 0) return false;
+    const previous = past[past.length - 1];
+    const current = this.state.document.project;
+    const stamped: SiteProject = { ...previous, updatedAt: Date.now() };
+    const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+
+    this.setState((prev) => ({
+      ...prev,
+      document: { project: stamped, blockIndex: nextIndex },
+      ui: {
+        ...prev.ui,
+        selectedId: prev.ui.selectedId && nextIndex.has(prev.ui.selectedId) ? prev.ui.selectedId : null,
+        hoveredId: null,
+      },
+      history: {
+        past: prev.history.past.slice(0, -1),
+        future: [current, ...future],
+      },
+    }));
+
+    this.hooks.onUndoRedoApplied?.(stamped);
+    return true;
+  };
+
+  redo = (): boolean => {
+    const { past, future } = this.state.history;
+    if (future.length === 0) return false;
+    const next = future[0];
+    const current = this.state.document.project;
+    const stamped: SiteProject = { ...next, updatedAt: Date.now() };
+    const nextIndex = buildBlockIndex(getActivePageBlocks(stamped, this.state.ui.activeVariant));
+
+    this.setState((prev) => ({
+      ...prev,
+      document: { project: stamped, blockIndex: nextIndex },
+      ui: {
+        ...prev.ui,
+        selectedId: prev.ui.selectedId && nextIndex.has(prev.ui.selectedId) ? prev.ui.selectedId : null,
+        hoveredId: null,
+      },
+      history: {
+        past: [...past.slice(-(MAX_HISTORY_ENTRIES - 1)), current],
+        future: prev.history.future.slice(1),
+      },
+    }));
+
+    this.hooks.onUndoRedoApplied?.(stamped);
+    return true;
+  };
+
+  // -------------------------------------------------------------------------
+  // Project Load / Import / Reset / Recovery
+  // -------------------------------------------------------------------------
+  applyPublishedSnapshot = (published: SiteProject): void => {
+    const nextIndex = buildBlockIndex(getActivePageBlocks(published, this.state.ui.activeVariant));
+    this.setState((prev) => ({
+      ...prev,
+      document: { project: published, blockIndex: nextIndex },
+    }));
+  };
+
+  loadProjectClean = (project: SiteProject): void => {
+    const variant = this.state.ui.activeVariant;
+    const nextIndex = buildBlockIndex(getActivePageBlocks(project, variant));
+    this.activeTransactionBaseline = null;
+    this.setState((prev) => ({
+      ...prev,
+      document: { project, blockIndex: nextIndex },
+      ui: {
+        ...prev.ui,
+        selectedId: null,
+        hoveredId: null,
+        activeLang: project.languages?.defaultLang || 'en',
+      },
+      history: { past: [], future: [] },
+    }));
+  };
+
+  importProjectJson = (json: string, maxBytes = 15 * 1024 * 1024): boolean => {
+    if (typeof json !== 'string' || json.length === 0) {
+      this.hooks.onNotify?.({ variant: 'destructive', title: 'Import failed', description: 'File was empty.' });
+      return false;
+    }
+    if (json.length > maxBytes) {
+      this.hooks.onNotify?.({ variant: 'destructive', title: 'Import failed', description: 'Project file is too large.' });
+      return false;
+    }
+    try {
+      const parsed = JSON.parse(json);
+      const result = normalizeIncomingProject(parsed);
+      if (result.fatal) {
+        const firstIssue = result.issues[0];
+        const detail = firstIssue ? `${firstIssue.path || 'root'}: ${firstIssue.message}` : 'Invalid project data.';
+        this.hooks.onNotify?.({
+          variant: 'destructive',
+          title: 'Import rejected (project unchanged)',
+          description: detail,
+        });
+        return false;
+      }
+      this.commitDocument(() => result.project);
+      // Clear history across unrelated project import so undo doesn't mix projects
+      this.setState((prev) => ({
+        ...prev,
+        ui: { ...prev.ui, selectedId: null, hoveredId: null },
+        history: { past: [], future: [] },
+      }));
+      this.hooks.onNotify?.({
+        title: 'Project imported',
+        description: result.repairs.length
+          ? `Imported with ${result.repairs.length} non-destructive update${result.repairs.length === 1 ? '' : 's'}.`
+          : 'Your site is ready to edit.',
+      });
+      return true;
+    } catch {
+      this.hooks.onNotify?.({ variant: 'destructive', title: 'Import failed', description: 'Invalid CanvasCraft project JSON.' });
+      return false;
+    }
+  };
+
+  repairFromRawJson = (rawJson: string, siteId: string): { ok: boolean; project?: SiteProject; repairs?: string[] } => {
+    const parsed = JSON.parse(rawJson);
+    const fallback = starterProject('Recovered Site', siteId);
+    const repaired = repairProject(parsed, fallback);
+    if (repaired.fatal) {
+      return { ok: false, repairs: repaired.repairs };
+    }
+    this.loadProjectClean(repaired.project);
+    this.setOperationalState({ recoveryState: null });
+    return { ok: true, project: repaired.project, repairs: repaired.repairs };
+  };
+
+  // -------------------------------------------------------------------------
+  // Ephemeral UI State Actions (NEVER modify document, history, or autosave!)
+  // -------------------------------------------------------------------------
+  selectBlock = (id: string | null): void => {
+    if (id !== null && !this.state.document.blockIndex.has(id)) {
+      // Allow lookup fallback on deep trees just in case index lags during A/B switch
+      const found = findBlock(getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant), id);
+      if (!found) id = null;
+    }
+    this.setState((prev) => {
+      const nextTab = id ? 'block' : prev.ui.inspectorTab;
+      if (prev.ui.selectedId === id && prev.ui.inspectorTab === nextTab) return prev;
+      return {
+        ...prev,
+        ui: { ...prev.ui, selectedId: id, inspectorTab: nextTab },
+      };
+    });
+  };
+
+  setHoveredId = (id: string | null): void => {
+    this.setState((prev) =>
+      prev.ui.hoveredId === id ? prev : { ...prev, ui: { ...prev.ui, hoveredId: id } }
+    );
+  };
+
+  setDevice = (device: PreviewDevice): void => {
+    this.setState((prev) => (prev.ui.device === device ? prev : { ...prev, ui: { ...prev.ui, device } }));
+  };
+
+  setPreview = (preview: boolean): void => {
+    this.setState((prev) => (prev.ui.preview === preview ? prev : { ...prev, ui: { ...prev.ui, preview } }));
+  };
+
+  setInspectorTab = (inspectorTab: InspectorTab): void => {
+    this.setState((prev) =>
+      prev.ui.inspectorTab === inspectorTab ? prev : { ...prev, ui: { ...prev.ui, inspectorTab } }
+    );
+  };
+
+  setActiveVariant = (activeVariant: 'A' | 'B'): void => {
+    this.setState((prev) => {
+      if (prev.ui.activeVariant === activeVariant) return prev;
+      const nextIndex = buildBlockIndex(getActivePageBlocks(prev.document.project, activeVariant));
+      return {
+        ...prev,
+        document: { ...prev.document, blockIndex: nextIndex },
+        ui: { ...prev.ui, activeVariant, selectedId: null, hoveredId: null },
+      };
+    });
+  };
+
+  setActiveLang = (activeLang: string): void => {
+    this.setState((prev) =>
+      prev.ui.activeLang === activeLang ? prev : { ...prev, ui: { ...prev.ui, activeLang } }
+    );
+  };
+
+  setIsAiGeneratorOpen = (isAiGeneratorOpen: boolean): void => {
+    this.setState((prev) =>
+      prev.ui.isAiGeneratorOpen === isAiGeneratorOpen
+        ? prev
+        : { ...prev, ui: { ...prev.ui, isAiGeneratorOpen } }
+    );
+  };
+
+  setIsMediaOpen = (isMediaOpen: boolean): void => {
+    this.setState((prev) =>
+      prev.ui.isMediaOpen === isMediaOpen ? prev : { ...prev, ui: { ...prev.ui, isMediaOpen } }
+    );
+  };
+
+  // -------------------------------------------------------------------------
+  // Operational State Setters
+  // -------------------------------------------------------------------------
+  setOperationalState = (patch: Partial<OperationalState>): void => {
+    this.setState((prev) => ({
+      ...prev,
+      operational: { ...prev.operational, ...patch },
+    }));
+  };
+}

@@ -59,14 +59,19 @@ describe('preview side-effect isolation', () => {
     expect(saveSubSpy).not.toHaveBeenCalled();
   });
 
-  it('propagates sandbox prop into nested BlockRenderer children', () => {
-    const src = fs.readFileSync(
+  it('propagates sandbox prop into nested ModularBlockRenderer children', () => {
+    const facadeSrc = fs.readFileSync(
       path.join(process.cwd(), 'src/components/editor/block-renderer.tsx'),
       'utf8'
     );
-    const match = src.match(/const renderNestedChildren[\s\S]*?<BlockRenderer[\s\S]*?\/>/);
+    expect(facadeSrc).toContain('ModularBlockRenderer');
+    const engineSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/editor/rendering/renderer-registry.tsx'),
+      'utf8'
+    );
+    const match = engineSrc.match(/renderChild:\s*\(child\)\s*=>\s*\([\s\S]*?<ModularBlockRenderer[\s\S]*?\/>/);
     expect(match).toBeTruthy();
-    expect(match![0]).toContain('sandbox={sandbox}');
+    expect(match![0]).toContain('sandbox={effectiveSandbox}');
   });
 });
 
