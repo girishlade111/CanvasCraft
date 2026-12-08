@@ -4,6 +4,11 @@ import {
   sanitizeCssValue,
 } from '@/lib/sanitize';
 import { getCssPropertyDef } from '@/editor/styles/registry/css-property-registry';
+import {
+  isFluidCapableProperty,
+  isFluidMathFunctionCandidate,
+  validateFluidCssExpression,
+} from '@/editor/styles/validation/fluid-css';
 import type {
   BackgroundLayer,
   BoxShadowItem,
@@ -71,6 +76,9 @@ function validateLengthToken(
   }
   if (isTokenReference(token)) {
     return { ok: true, value: token.trim() };
+  }
+  if (isFluidMathFunctionCandidate(token)) {
+    return validateFluidCssExpression(token, def);
   }
   const parsed = parseCssNumberAndUnit(token);
   if (!parsed) {
@@ -377,10 +385,29 @@ export function validateStylePropertyValue(
       if (def.allowedKeywords.includes(str.toLowerCase())) {
         return { ok: true, value: str.toLowerCase() };
       }
-      if (propKey === 'padding' || propKey === 'margin') {
-        const parts = str.split(/\s+/).slice(0, 4);
+      if (propKey === 'padding' || propKey === 'margin' || propKey === 'borderRadius') {
+        if (isFluidMathFunctionCandidate(str) && isFluidCapableProperty(propKey)) {
+          const fluidRes = validateFluidCssExpression(str, def);
+          if (fluidRes.ok) return fluidRes;
+        }
+        // Split by whitespace outside parentheses so e.g. `clamp(...) 24px` works safely
+        const parts: string[] = [];
+        let depth = 0;
+        let start = 0;
+        for (let i = 0; i < str.length; i += 1) {
+          const ch = str[i];
+          if (ch === '(') depth += 1;
+          else if (ch === ')') depth = Math.max(0, depth - 1);
+          else if (/\s/.test(ch) && depth === 0) {
+            const p = str.slice(start, i).trim();
+            if (p) parts.push(p);
+            start = i + 1;
+          }
+        }
+        const tail = str.slice(start).trim();
+        if (tail) parts.push(tail);
         const checked: string[] = [];
-        for (const part of parts) {
+        for (const part of parts.slice(0, 4)) {
           const r = validateLengthToken(part, def);
           if (!r.ok) return r;
           if (r.value) checked.push(r.value);

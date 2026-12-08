@@ -10,13 +10,17 @@ export function ProjectStylesheet({
   scopeSelector = '.cc-site-root',
   includeForcedStates = false,
   activeDevice,
+  activeBreakpointId,
+  useMediaQueries,
   inlineFallback = false,
 }: {
   project: SiteProject;
   blocks: EditorComponent[];
   scopeSelector?: string;
   includeForcedStates?: boolean;
-  activeDevice?: PreviewDevice;
+  activeDevice?: PreviewDevice | string;
+  activeBreakpointId?: string;
+  useMediaQueries?: boolean;
   inlineFallback?: boolean;
 }) {
   const css = useMemo(
@@ -25,9 +29,11 @@ export function ProjectStylesheet({
         scopeSelector,
         includeForcedStates,
         activeDevice,
+        activeBreakpointId,
+        useMediaQueries,
         inlineFallback,
       }),
-    [project, blocks, scopeSelector, includeForcedStates, activeDevice, inlineFallback]
+    [project, blocks, scopeSelector, includeForcedStates, activeDevice, activeBreakpointId, useMediaQueries, inlineFallback]
   );
 
   if (!css) return null;

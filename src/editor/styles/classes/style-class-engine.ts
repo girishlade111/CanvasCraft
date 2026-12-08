@@ -1,4 +1,4 @@
-import type { EditorComponent, PreviewDevice, SiteProject } from '@/lib/editor-types';
+import type { EditorComponent, ResponsiveBreakpoint, SiteProject } from '@/lib/editor-types';
 import { safeCssId } from '@/lib/sanitize';
 import type {
   InteractivePseudoState,
@@ -6,6 +6,11 @@ import type {
   StyleRecord,
 } from '@/editor/styles/types/style-types';
 import { sanitizeStyleObject } from '@/editor/styles/validation/style-validator';
+import {
+  getBreakpointCascadeChain,
+  getProjectBreakpoints,
+  isBaseBreakpointId,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
 
 export function makeStyleClassCssName(classId: string): string {
   return `cc-cls-${safeCssId(classId, 'cls')}`;
@@ -54,33 +59,41 @@ export function countClassAssignments(project: SiteProject, classId: string): nu
 
 /**
  * Resolves merged style declarations from an ordered list of assigned classes
- * for the active device and optional pseudo-state.
+ * for the active breakpoint ID (e.g. `'desktop'`, `'tablet'`, `'mobile'`, or a custom ID)
+ * and optional pseudo-state.
  */
 export function resolveClassStylesForBlock(
   block: EditorComponent,
   classMap: Map<string, StyleClassDefinition>,
-  device: PreviewDevice,
-  state?: InteractivePseudoState
+  breakpointId: string,
+  state?: InteractivePseudoState,
+  breakpoints?: readonly ResponsiveBreakpoint[]
 ): StyleRecord {
   const out: StyleRecord = {};
   const ids = block.classNames || [];
+  const bps = breakpoints ?? getProjectBreakpoints(undefined);
+  const chain = isBaseBreakpointId(breakpointId)
+    ? []
+    : getBreakpointCascadeChain(bps, breakpointId);
+  // Fallback if custom breakpoint isn't in default breakpoints when caller omitted `breakpoints`
+  const effectiveChain =
+    chain.length > 0 || isBaseBreakpointId(breakpointId) ? chain : [breakpointId];
+
   for (const clsId of ids) {
     const cls = classMap.get(clsId);
     if (!cls) continue;
     Object.assign(out, cls.styles || {});
-    if (device === 'tablet' || device === 'mobile') {
-      Object.assign(out, cls.responsive?.tablet || {});
-    }
-    if (device === 'mobile') {
-      Object.assign(out, cls.responsive?.mobile || {});
+    for (const bpId of effectiveChain) {
+      if (cls.responsive?.[bpId]) {
+        Object.assign(out, cls.responsive[bpId]);
+      }
     }
     if (state) {
       Object.assign(out, cls.states?.[state] || {});
-      if (device === 'tablet' || device === 'mobile') {
-        Object.assign(out, cls.responsiveStates?.tablet?.[state] || {});
-      }
-      if (device === 'mobile') {
-        Object.assign(out, cls.responsiveStates?.mobile?.[state] || {});
+      for (const bpId of effectiveChain) {
+        if (cls.responsiveStates?.[bpId]?.[state]) {
+          Object.assign(out, cls.responsiveStates[bpId]![state]);
+        }
       }
     }
   }
@@ -105,18 +118,22 @@ export function deleteStyleClassFromProject(
       const nextClassNames = (b.classNames || []).filter((id) => id !== classId);
       if (mode === 'detach') {
         const mergedLocal = { ...(cls.styles || {}), ...(b.styles || {}) };
-        const nextTablet = cls.responsive?.tablet
-          ? { ...cls.responsive.tablet, ...(b.responsive?.tablet || {}) }
-          : b.responsive?.tablet;
-        const nextMobile = cls.responsive?.mobile
-          ? { ...cls.responsive.mobile, ...(b.responsive?.mobile || {}) }
-          : b.responsive?.mobile;
+        const nextResponsive: Record<string, StyleRecord | undefined> = {
+          ...((b.responsive || {}) as Record<string, StyleRecord | undefined>),
+        };
+        for (const [bpId, clsBucket] of Object.entries(cls.responsive || {})) {
+          if (!clsBucket) continue;
+          nextResponsive[bpId] = {
+            ...clsBucket,
+            ...(nextResponsive[bpId] || {}),
+          };
+        }
         return {
           ...b,
           classNames: nextClassNames,
           styles: mergedLocal as EditorComponent['styles'],
-          responsive: nextTablet || nextMobile
-            ? { ...(b.responsive || {}), ...(nextTablet ? { tablet: nextTablet } : {}), ...(nextMobile ? { mobile: nextMobile } : {}) }
+          responsive: Object.keys(nextResponsive).length > 0
+            ? (nextResponsive as EditorComponent['responsive'])
             : b.responsive,
           children: nextChild,
         };

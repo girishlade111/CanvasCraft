@@ -180,6 +180,8 @@ export interface ModularBlockRendererProps {
   theme: SiteTheme;
   project?: SiteProject;
   device?: PreviewDevice;
+  breakpointId?: string;
+  useMediaQueries?: boolean;
   lang?: string;
   mode?: 'editor' | 'site' | RenderMode;
   sandbox?: boolean;
@@ -210,6 +212,8 @@ export function ModularBlockRenderer({
   theme,
   project,
   device = 'desktop',
+  breakpointId,
+  useMediaQueries = false,
   lang = 'en',
   mode = 'site',
   sandbox = false,
@@ -267,10 +271,12 @@ export function ModularBlockRenderer({
     theme,
     project,
     device,
+    breakpointId,
     mode: normalizedMode,
     isVisible,
     forcedState: activeForcedState,
     inlineFallback,
+    useMediaQueries,
   });
 
   const { editable: modeEditable, canPersist } = createRenderPolicyFlags(normalizedMode, effectiveSandbox);
@@ -281,6 +287,8 @@ export function ModularBlockRenderer({
     theme,
     project,
     device,
+    breakpointId,
+    useMediaQueries,
     lang,
     mode: normalizedMode,
     sandbox: effectiveSandbox,
@@ -306,12 +314,14 @@ export function ModularBlockRenderer({
     onOpenCart,
     onTrackEvent,
     onMemberAuth,
-    renderChild: (child) => (
+      renderChild: (child) => (
       <ModularBlockRenderer
         block={child}
         theme={theme}
         project={project}
         device={device}
+        breakpointId={breakpointId}
+        useMediaQueries={useMediaQueries}
         lang={lang}
         mode={normalizedMode}
         sandbox={effectiveSandbox}
@@ -342,7 +352,10 @@ export function ModularBlockRenderer({
   const Renderer = hasBlockRenderer(block.type) ? BLOCK_RENDERERS[block.type] : null;
 
   const hasItemWrap = Object.keys(resolved.itemWrap).length > 0;
-  const isSiteHidden = normalizedMode !== 'editor' && (resolved.hidden || resolved.wrap.display === 'none');
+  const isSiteHidden =
+    normalizedMode !== 'editor' &&
+    !useMediaQueries &&
+    (resolved.hidden || resolved.wrap.display === 'none');
   if (isSiteHidden) return null;
 
   return (

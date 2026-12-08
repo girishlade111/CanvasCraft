@@ -6,6 +6,21 @@ import {
   makeTokenReference,
   validateStylePropertyValue,
 } from '@/editor/styles/validation/style-validator';
+import {
+  getBreakpointCascadeChain,
+  getProjectBreakpoints,
+  isBaseBreakpointId,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
+
+export const RESPONSIVE_TOKEN_CATEGORIES = new Set<DesignTokenCategory>([
+  'fontSize',
+  'spacing',
+  'radius',
+]);
+
+export function isResponsiveTokenCategory(category: DesignTokenCategory): boolean {
+  return RESPONSIVE_TOKEN_CATEGORIES.has(category);
+}
 
 export function buildTokenCssVar(id: string): string {
   return `--cc-tok-${safeCssId(id, 'tok')}`;
@@ -39,14 +54,37 @@ export function buildTokenLookup(project?: SiteProject | null): Map<string, Desi
 }
 
 /**
+ * Resolves a token's effective authored value at a target breakpoint along the
+ * project's responsive cascade chain.
+ */
+export function getTokenAuthoredValueForBreakpoint(
+  tok: DesignToken,
+  breakpointId?: string,
+  cascadeChain: string[] = []
+): string {
+  let effective = tok.value;
+  if (breakpointId && !isBaseBreakpointId(breakpointId) && tok.responsiveValues) {
+    for (const bpId of cascadeChain) {
+      const override = tok.responsiveValues[bpId];
+      if (override !== undefined && override !== '') {
+        effective = override;
+      }
+    }
+  }
+  return effective;
+}
+
+/**
  * Resolves token references (`var(--cc-tok-xxx)`) recursively up to max depth 8,
- * guarding against circular references.
+ * guarding against circular references and honoring responsive token overrides.
  */
 export function resolveTokenValue(
   rawValue: string,
   tokenMap: Map<string, DesignToken>,
   visited = new Set<string>(),
-  depth = 0
+  depth = 0,
+  breakpointId?: string,
+  cascadeChain: string[] = []
 ): string {
   if (depth > 8) return rawValue;
   const tokId = extractTokenIdFromReference(rawValue);
@@ -55,7 +93,8 @@ export function resolveTokenValue(
   const tok = tokenMap.get(tokId);
   if (!tok) return '';
   visited.add(tokId);
-  return resolveTokenValue(tok.value, tokenMap, visited, depth + 1);
+  const authored = getTokenAuthoredValueForBreakpoint(tok, breakpointId, cascadeChain);
+  return resolveTokenValue(authored, tokenMap, visited, depth + 1, breakpointId, cascadeChain);
 }
 
 export function isTokenReferenceCompatible(
@@ -99,14 +138,23 @@ export function countTokenReferences(project: SiteProject, tokenId: string): num
   const walkBlocks = (blocks: EditorComponent[]) => {
     for (const b of blocks) {
       scanStyle(b.styles as StyleRecord);
-      scanStyle(b.responsive?.tablet as StyleRecord);
-      scanStyle(b.responsive?.mobile as StyleRecord);
+      if (b.responsive) {
+        for (const bucket of Object.values(b.responsive)) {
+          scanStyle(bucket as StyleRecord);
+        }
+      }
       if (b.stateStyles) {
         scanStyle(b.stateStyles.hover);
         scanStyle(b.stateStyles.focus);
         scanStyle(b.stateStyles['focus-visible']);
         scanStyle(b.stateStyles.active);
         scanStyle(b.stateStyles.disabled);
+        if (b.stateStyles.responsive) {
+          for (const stMap of Object.values(b.stateStyles.responsive)) {
+            if (!stMap) continue;
+            for (const stRec of Object.values(stMap)) scanStyle(stRec);
+          }
+        }
       }
       if (b.children?.length) walkBlocks(b.children);
     }
@@ -118,8 +166,17 @@ export function countTokenReferences(project: SiteProject, tokenId: string): num
   }
   for (const cls of project.styleClasses || []) {
     scanStyle(cls.styles);
-    scanStyle(cls.responsive?.tablet);
-    scanStyle(cls.responsive?.mobile);
+    if (cls.responsive) {
+      for (const bucket of Object.values(cls.responsive)) {
+        scanStyle(bucket);
+      }
+    }
+    if (cls.responsiveStates) {
+      for (const stMap of Object.values(cls.responsiveStates)) {
+        if (!stMap) continue;
+        for (const stRec of Object.values(stMap)) scanStyle(stRec);
+      }
+    }
   }
   return count;
 }
@@ -159,17 +216,22 @@ export function removeDesignTokenFromProject(
     return changed ? next : s;
   };
 
+  const mapStyleMap = (
+    rec?: Record<string, StyleRecord | undefined>
+  ): Record<string, StyleRecord | undefined> | undefined => {
+    if (!rec) return rec;
+    const out: Record<string, StyleRecord | undefined> = {};
+    for (const [bpId, bucket] of Object.entries(rec)) {
+      out[bpId] = replaceInStyle(bucket);
+    }
+    return out;
+  };
+
   const mapBlocks = (blocks: EditorComponent[]): EditorComponent[] =>
     blocks.map((b) => ({
       ...b,
       styles: (replaceInStyle(b.styles as StyleRecord) || {}) as EditorComponent['styles'],
-      responsive: b.responsive
-        ? {
-            ...b.responsive,
-            tablet: replaceInStyle(b.responsive.tablet as StyleRecord) as EditorComponent['styles'],
-            mobile: replaceInStyle(b.responsive.mobile as StyleRecord) as EditorComponent['styles'],
-          }
-        : b.responsive,
+      responsive: mapStyleMap(b.responsive as Record<string, StyleRecord | undefined> | undefined) as EditorComponent['responsive'],
       stateStyles: b.stateStyles
         ? {
             ...b.stateStyles,
@@ -178,6 +240,18 @@ export function removeDesignTokenFromProject(
             'focus-visible': replaceInStyle(b.stateStyles['focus-visible']),
             active: replaceInStyle(b.stateStyles.active),
             disabled: replaceInStyle(b.stateStyles.disabled),
+            responsive: b.stateStyles.responsive
+              ? Object.fromEntries(
+                  Object.entries(b.stateStyles.responsive).map(([bpId, stMap]) => [
+                    bpId,
+                    stMap
+                      ? Object.fromEntries(
+                          Object.entries(stMap).map(([st, rec]) => [st, replaceInStyle(rec)])
+                        )
+                      : stMap,
+                  ])
+                )
+              : b.stateStyles.responsive,
           }
         : b.stateStyles,
       children: b.children?.length ? mapBlocks(b.children) : b.children,
@@ -189,12 +263,7 @@ export function removeDesignTokenFromProject(
     styleClasses: (project.styleClasses || []).map((cls) => ({
       ...cls,
       styles: replaceInStyle(cls.styles) || {},
-      responsive: cls.responsive
-        ? {
-            tablet: replaceInStyle(cls.responsive.tablet),
-            mobile: replaceInStyle(cls.responsive.mobile),
-          }
-        : cls.responsive,
+      responsive: mapStyleMap(cls.responsive),
     })),
     pages: project.pages.map((p) => ({
       ...p,
@@ -206,16 +275,51 @@ export function removeDesignTokenFromProject(
   };
 }
 
-export function generateTokensCssDeclarations(project?: SiteProject | null): string {
+export function generateTokensCssDeclarations(
+  project?: SiteProject | null,
+  breakpointId?: string
+): string {
   const tokens = project?.designTokens || [];
   if (!tokens.length) return '';
   const map = buildTokenLookup(project);
+  const bps = getProjectBreakpoints(project);
+  const cascadeChain = breakpointId ? getBreakpointCascadeChain(bps, breakpointId) : [];
   const lines: string[] = [];
   for (const tok of tokens) {
     const varName = buildTokenCssVar(tok.id);
-    const resolved = resolveTokenValue(tok.value, map) || tok.value;
+    const resolved =
+      resolveTokenValue(
+        getTokenAuthoredValueForBreakpoint(tok, breakpointId, cascadeChain),
+        map,
+        new Set([tok.id]),
+        0,
+        breakpointId,
+        cascadeChain
+      ) || tok.value;
     const safeVal = sanitizeCssValue(resolved, '');
     if (safeVal) lines.push(`${varName}:${safeVal}`);
+  }
+  return lines.join(';');
+}
+
+export function generateBreakpointTokenOverrideCssDeclarations(
+  project: SiteProject | null | undefined,
+  breakpointId: string
+): string {
+  const tokens = project?.designTokens || [];
+  if (!tokens.length || isBaseBreakpointId(breakpointId)) return '';
+  const map = buildTokenLookup(project);
+  const bps = getProjectBreakpoints(project);
+  const cascadeChain = getBreakpointCascadeChain(bps, breakpointId);
+  const lines: string[] = [];
+  for (const tok of tokens) {
+    const overrideVal = tok.responsiveValues?.[breakpointId];
+    if (!overrideVal) continue;
+    const resolved =
+      resolveTokenValue(overrideVal, map, new Set([tok.id]), 0, breakpointId, cascadeChain) ||
+      overrideVal;
+    const safeVal = sanitizeCssValue(resolved, '');
+    if (safeVal) lines.push(`${buildTokenCssVar(tok.id)}:${safeVal}`);
   }
   return lines.join(';');
 }

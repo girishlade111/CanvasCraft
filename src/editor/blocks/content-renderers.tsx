@@ -26,6 +26,7 @@ import {
   sanitizeLinkUrl,
 } from '@/lib/sanitize';
 import type { TypedBlockRenderProps } from '@/editor/rendering/render-contract';
+import { getProjectBreakpoints, sortBreakpointsDescending } from '@/editor/responsive/breakpoints/breakpoint-engine';
 import { EditableText, pickTypographyStyles } from './shared';
 
 export function HeadingRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<HeadingProps>) {
@@ -33,18 +34,19 @@ export function HeadingRenderer({ block, props: p, resolved, ctx }: TypedBlockRe
   const editProp = (key: string) => (next: string) =>
     onUpdateBlock?.(block.id, { props: { ...block.props, [key]: next } });
   const Tag = (p.level === 'h1' && mode !== 'editor' ? 'h1' : p.level === 'h3' ? 'h3' : 'h2') as 'h1' | 'h2' | 'h3';
-  const size = p.level === 'h1' ? (device === 'mobile' ? 28 : 42) : p.level === 'h3' ? 20 : 30;
+  const size = p.level === 'h1' ? (device === 'mobile' && !ctx.useMediaQueries ? 28 : 42) : p.level === 'h3' ? 20 : 30;
   const typo = pickTypographyStyles(resolved.domWrap);
 
   return (
     <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <EditableText
         tag={Tag}
+        className="cc-typo-target"
         value={p.text || ''}
         editable={editable}
         onCommit={editProp('text')}
         style={{
-          fontSize: size,
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('fontSize') ? { fontSize: size } : {}),
           lineHeight: 1.15,
           letterSpacing: '-0.02em',
           fontWeight: 600,
@@ -67,10 +69,19 @@ export function TextRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
     <div className={resolved.surfaceClassName} style={{ maxWidth: theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
       <EditableText
         tag="p"
+        className="cc-typo-target"
         value={p.text || ''}
         editable={editable}
         onCommit={editProp('text')}
-        style={{ fontSize: theme.baseFontSize || 16, lineHeight: 1.65, maxWidth: '68ch', margin: 0, ...typo }}
+        style={{
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('fontSize')
+            ? { fontSize: theme.baseFontSize || 16 }
+            : {}),
+          lineHeight: 1.65,
+          maxWidth: '68ch',
+          margin: 0,
+          ...typo,
+        }}
       />
     </div>
   );
@@ -84,26 +95,68 @@ export function RichTextRenderer({ props: p, resolved, ctx }: TypedBlockRenderPr
   );
 }
 
-export function ImageRenderer({ props: p, resolved, ctx }: TypedBlockRenderProps<ImageProps>) {
-  const imgSrc = sanitizeImageUrl(p.src);
+export function ImageRenderer({ block, props: p, resolved, ctx }: TypedBlockRenderProps<ImageProps>) {
+  const activeBpId = ctx.breakpointId ?? ctx.device;
+  const bpMedia = !ctx.useMediaQueries ? block.responsiveMedia?.[activeBpId] : undefined;
+  const imgSrc = sanitizeImageUrl(bpMedia?.src || p.src);
   const hasExplicitHeight = Boolean(resolved.wrap.height);
+
+  // Build <picture><source> entries from configured breakpoints (smallest maxWidth first per HTML <picture> matching)
+  const pictureSources = (() => {
+    if (!block.responsiveMedia || !ctx.useMediaQueries) return [];
+    const bps = sortBreakpointsDescending(getProjectBreakpoints(ctx.project))
+      .filter((bp) => bp.enabled !== false)
+      .slice()
+      .reverse();
+    const out: Array<{ bpId: string; maxWidth: number; srcSet: string; sizes?: string }> = [];
+    for (const bp of bps) {
+      const entry = block.responsiveMedia[bp.id];
+      if (!entry) continue;
+      const safeSrc = entry.src ? sanitizeImageUrl(entry.src) : '';
+      const rawSrcset = entry.srcset?.trim();
+      const srcSet = rawSrcset || safeSrc;
+      if (srcSet) {
+        out.push({
+          bpId: bp.id,
+          maxWidth: Math.round(bp.maxWidth),
+          srcSet,
+          sizes: entry.sizes?.trim() || undefined,
+        });
+      }
+    }
+    return out;
+  })();
+
+  const imgEl = imgSrc ? (
+    <img
+      src={imgSrc}
+      alt={p.alt || ''}
+      srcSet={!ctx.useMediaQueries && bpMedia?.srcset ? bpMedia.srcset : undefined}
+      sizes={!ctx.useMediaQueries && bpMedia?.sizes ? bpMedia.sizes : undefined}
+      className="cc-media-target"
+      style={{
+        width: '100%',
+        height: hasExplicitHeight ? (p.caption ? 'calc(100% - 26px)' : '100%') : undefined,
+        aspectRatio: resolved.wrap.aspectRatio,
+        objectFit: resolved.wrap.objectFit ?? (hasExplicitHeight || resolved.wrap.aspectRatio ? 'cover' : undefined),
+        objectPosition: resolved.wrap.objectPosition,
+        borderRadius: resolved.wrap.borderRadius ?? resolved.radius,
+        display: 'block',
+      }}
+    />
+  ) : null;
+
   return (
     <div className={resolved.surfaceClassName} style={{ maxWidth: ctx.theme.maxWidth, margin: '0 auto', ...resolved.domWrap }}>
-      {imgSrc && (
-        <img
-          src={imgSrc}
-          alt={p.alt || ''}
-          className="cc-media-target"
-          style={{
-            width: '100%',
-            height: hasExplicitHeight ? (p.caption ? 'calc(100% - 26px)' : '100%') : undefined,
-            aspectRatio: resolved.wrap.aspectRatio,
-            objectFit: resolved.wrap.objectFit ?? (hasExplicitHeight || resolved.wrap.aspectRatio ? 'cover' : undefined),
-            objectPosition: resolved.wrap.objectPosition,
-            borderRadius: resolved.wrap.borderRadius ?? resolved.radius,
-            display: 'block',
-          }}
-        />
+      {imgEl && pictureSources.length > 0 ? (
+        <picture>
+          {pictureSources.map((s) => (
+            <source key={s.bpId} media={`(max-width: ${s.maxWidth}px)`} srcSet={s.srcSet} sizes={s.sizes} />
+          ))}
+          {imgEl}
+        </picture>
+      ) : (
+        imgEl
       )}
       {p.caption && <p style={{ fontSize: 12, opacity: 0.7, marginTop: 10 }}>{p.caption}</p>}
     </div>

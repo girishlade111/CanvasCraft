@@ -4,6 +4,7 @@ import type {
   EditorComponent,
   PreviewDevice,
   RenderMode,
+  ResponsiveBreakpoint,
   SiteProject,
   SiteTheme,
 } from '@/lib/editor-types';
@@ -19,6 +20,13 @@ import {
   INLINE_FALLBACK_MAX_ZINDEX,
   styleObjectToCssText,
 } from '@/editor/styles/css-generation/css-generator';
+import {
+  getBreakpointCascadeChain,
+  getBreakpointLabel,
+  getProjectBreakpoints,
+  isBaseBreakpointId,
+  sortBreakpointsDescending,
+} from '@/editor/responsive/breakpoints/breakpoint-engine';
 import type {
   InteractivePseudoState,
   StylePseudoState,
@@ -28,7 +36,7 @@ import type {
 
 export interface ResolvedBlockStyle {
   wrap: CSSProperties;
-  /** Safe inline style omitting properties overridden by interactive pseudo-states so CSS :hover/:focus wins. */
+  /** Safe inline style omitting properties overridden by interactive pseudo-states (and responsive rules in media-query mode). */
   domWrap: CSSProperties;
   /** Layout item properties applied to the direct child wrapper inside Flex/Grid containers. */
   itemWrap: CSSProperties;
@@ -36,6 +44,8 @@ export interface ResolvedBlockStyle {
   surfaceClassName: string;
   /** Keys overridden in any interactive pseudo-state (for target routing). */
   stateOverriddenKeys: Set<string>;
+  /** Keys overridden in any enabled breakpoint (for media-query CSS cascade). */
+  responsiveOverriddenKeys: Set<string>;
   radius: number;
   btnRadius: number;
   shadowValue: string | undefined;
@@ -85,49 +95,145 @@ export function deduplicateShorthandsForReact(style: StyleRecord): CSSProperties
   return out as CSSProperties;
 }
 
-export function isBlockHiddenOnDevice(block: EditorComponent, device: PreviewDevice): boolean {
-  if (device === 'mobile' && block.hiddenOnMobile) return true;
-  if (device === 'tablet' && block.hiddenOnTablet) return true;
-  if (device === 'desktop' && block.hiddenOnDesktop) return true;
-  return false;
+export interface ResolvedVisibilityInfo {
+  hidden: boolean;
+  explicit: 'inherit' | 'visible' | 'hidden';
+  sourceBreakpointId: string;
+  sourceLabel: string;
+}
+
+export function resolveResponsiveVisibility(
+  block: EditorComponent,
+  breakpointId: string,
+  project?: SiteProject | null
+): ResolvedVisibilityInfo {
+  const bps = getProjectBreakpoints(project);
+  const desktopExplicit =
+    block.responsiveVisibility?.desktop ??
+    (block.hiddenOnDesktop ? 'hidden' : 'inherit');
+
+  let currHidden = desktopExplicit === 'hidden';
+  let sourceBp = 'desktop';
+
+  if (isBaseBreakpointId(breakpointId)) {
+    return {
+      hidden: currHidden,
+      explicit: desktopExplicit,
+      sourceBreakpointId: 'desktop',
+      sourceLabel: 'Desktop (Base)',
+    };
+  }
+
+  const chain = getBreakpointCascadeChain(bps, breakpointId);
+  const effectiveChain = chain.length > 0 ? chain : [breakpointId];
+  let targetExplicit: 'inherit' | 'visible' | 'hidden' = 'inherit';
+
+  for (const bpId of effectiveChain) {
+    const rawExplicit = block.responsiveVisibility?.[bpId];
+    const legacyHidden =
+      (bpId === 'tablet' && Boolean(block.hiddenOnTablet)) ||
+      (bpId === 'mobile' && Boolean(block.hiddenOnMobile));
+    const resolvedExplicit: 'inherit' | 'visible' | 'hidden' =
+      rawExplicit === 'visible' || rawExplicit === 'hidden'
+        ? rawExplicit
+        : legacyHidden
+          ? 'hidden'
+          : 'inherit';
+
+    if (bpId === breakpointId) {
+      targetExplicit = resolvedExplicit;
+    }
+    if (resolvedExplicit === 'hidden') {
+      currHidden = true;
+      sourceBp = bpId;
+    } else if (resolvedExplicit === 'visible') {
+      currHidden = false;
+      sourceBp = bpId;
+    }
+  }
+
+  return {
+    hidden: currHidden,
+    explicit: targetExplicit,
+    sourceBreakpointId: sourceBp,
+    sourceLabel: getBreakpointLabel(bps, sourceBp),
+  };
+}
+
+export function isBlockHiddenOnDevice(
+  block: EditorComponent,
+  deviceOrBreakpointId: PreviewDevice | string,
+  project?: SiteProject | null
+): boolean {
+  return resolveResponsiveVisibility(block, deviceOrBreakpointId, project).hidden;
+}
+
+function getBlockStateBucketForBreakpoint(
+  block: EditorComponent,
+  breakpointId: string
+): Partial<Record<InteractivePseudoState, StyleRecord>> | undefined {
+  return (
+    block.stateStyles?.responsive?.[breakpointId] ??
+    (breakpointId === 'tablet'
+      ? block.stateStyles?.tablet
+      : breakpointId === 'mobile'
+        ? block.stateStyles?.mobile
+        : undefined)
+  );
 }
 
 /**
- * Pure, non-mutating responsive style inheritance:
- * Assigned style classes (desktop -> tablet -> mobile) ->
- * Block local base styles -> Tablet overrides -> Mobile overrides.
+ * Pure, non-mutating responsive style inheritance across arbitrary breakpoints:
+ * Assigned style classes (base -> cascade chain) ->
+ * Block local base styles -> Block responsive overrides (cascade chain) ->
+ * Pseudo-states (class base/responsive -> local base/responsive).
  */
 export function resolveResponsiveStyles(
   block: EditorComponent,
-  device: PreviewDevice,
+  deviceOrBreakpointId: PreviewDevice | string,
   project?: SiteProject | null,
   pseudoState: StylePseudoState = 'normal'
 ): ComponentStyle {
+  const breakpoints = getProjectBreakpoints(project);
+  const chain = isBaseBreakpointId(deviceOrBreakpointId)
+    ? []
+    : getBreakpointCascadeChain(breakpoints, deviceOrBreakpointId);
+  const effectiveChain =
+    chain.length > 0 || isBaseBreakpointId(deviceOrBreakpointId)
+      ? chain
+      : [deviceOrBreakpointId];
+
   const classMap = project ? buildStyleClassLookup(project) : null;
-  const classBase = classMap ? resolveClassStylesForBlock(block, classMap, device) : {};
+  const classBase = classMap
+    ? resolveClassStylesForBlock(block, classMap, deviceOrBreakpointId, undefined, breakpoints)
+    : {};
 
   const localBase = block.styles || {};
   const merged: StyleRecord = {
     ...classBase,
     ...localBase,
   };
-  if (device === 'tablet' || device === 'mobile') {
-    Object.assign(merged, block.responsive?.tablet || {});
-  }
-  if (device === 'mobile') {
-    Object.assign(merged, block.responsive?.mobile || {});
+
+  for (const bpId of effectiveChain) {
+    const bpStyles = block.responsive?.[bpId];
+    if (bpStyles) {
+      Object.assign(merged, bpStyles);
+    }
   }
 
   if (pseudoState !== 'normal') {
     if (classMap) {
-      Object.assign(merged, resolveClassStylesForBlock(block, classMap, device, pseudoState));
+      Object.assign(
+        merged,
+        resolveClassStylesForBlock(block, classMap, deviceOrBreakpointId, pseudoState, breakpoints)
+      );
     }
     Object.assign(merged, block.stateStyles?.[pseudoState] || {});
-    if (device === 'tablet' || device === 'mobile') {
-      Object.assign(merged, block.stateStyles?.tablet?.[pseudoState] || {});
-    }
-    if (device === 'mobile') {
-      Object.assign(merged, block.stateStyles?.mobile?.[pseudoState] || {});
+    for (const bpId of effectiveChain) {
+      const bpState = getBlockStateBucketForBreakpoint(block, bpId)?.[pseudoState];
+      if (bpState) {
+        Object.assign(merged, bpState);
+      }
     }
   }
 
@@ -137,68 +243,96 @@ export function resolveResponsiveStyles(
 export function resolveBlockStyleSource(
   block: EditorComponent,
   propKey: string,
-  device: PreviewDevice,
+  deviceOrBreakpointId: PreviewDevice | string,
   project?: SiteProject | null,
   pseudoState: StylePseudoState = 'normal',
   themeDefault?: string | number
 ): StyleSourceInfo {
+  const breakpoints = getProjectBreakpoints(project);
+  const chain = isBaseBreakpointId(deviceOrBreakpointId)
+    ? []
+    : getBreakpointCascadeChain(breakpoints, deviceOrBreakpointId);
+  const effectiveChain =
+    chain.length > 0 || isBaseBreakpointId(deviceOrBreakpointId)
+      ? chain
+      : [deviceOrBreakpointId];
+
   const classMap = project ? buildStyleClassLookup(project) : new Map();
   const tokenMap = project ? buildTokenLookup(project) : new Map();
 
   const resolveRaw = (val: unknown): string | number | undefined => {
     if (val === undefined || val === null || val === '') return undefined;
     if (typeof val === 'string') {
-      const resolved = resolveTokenValue(val, tokenMap);
+      const resolved = resolveTokenValue(
+        val,
+        tokenMap,
+        new Set(),
+        0,
+        deviceOrBreakpointId,
+        effectiveChain
+      );
       return resolved || val;
     }
     return val as string | number;
   };
 
   if (pseudoState !== 'normal') {
-    const stateMob = device === 'mobile' ? block.stateStyles?.mobile?.[pseudoState]?.[propKey] : undefined;
-    const stateTab = (device === 'tablet' || device === 'mobile') ? block.stateStyles?.tablet?.[pseudoState]?.[propKey] : undefined;
+    for (let i = effectiveChain.length - 1; i >= 0; i -= 1) {
+      const bpId = effectiveChain[i];
+      const stVal = getBlockStateBucketForBreakpoint(block, bpId)?.[pseudoState]?.[propKey];
+      if (stVal !== undefined && stVal !== '') {
+        const bpName = getBreakpointLabel(breakpoints, bpId);
+        return {
+          value: resolveRaw(stVal),
+          authoredValue: stVal,
+          source: 'state',
+          sourceLabel: `${bpName} :${pseudoState}`,
+          isLocalOverride: true,
+          isDeviceOverride: bpId === deviceOrBreakpointId,
+          isStateOverride: true,
+          breakpointId: bpId,
+          inheritedFrom: bpId !== deviceOrBreakpointId ? `${bpName} :${pseudoState}` : undefined,
+        };
+      }
+    }
+
     const stateBase = block.stateStyles?.[pseudoState]?.[propKey];
-    const authoredState = stateMob ?? stateTab ?? stateBase;
-    if (authoredState !== undefined && authoredState !== '') {
+    if (stateBase !== undefined && stateBase !== '') {
       return {
-        value: resolveRaw(authoredState),
-        authoredValue: authoredState,
+        value: resolveRaw(stateBase),
+        authoredValue: stateBase,
         source: 'state',
         sourceLabel: `:${pseudoState}`,
         isLocalOverride: true,
-        isDeviceOverride: Boolean(stateMob !== undefined || stateTab !== undefined),
+        isDeviceOverride: false,
         isStateOverride: true,
+        breakpointId: 'desktop',
+        inheritedFrom: !isBaseBreakpointId(deviceOrBreakpointId) ? `Base :${pseudoState}` : undefined,
       };
     }
   }
 
-  const mobVal = device === 'mobile' ? (block.responsive?.mobile as StyleRecord | undefined)?.[propKey] : undefined;
-  if (mobVal !== undefined && mobVal !== '') {
-    return {
-      value: resolveRaw(mobVal),
-      authoredValue: mobVal,
-      source: 'mobile',
-      sourceLabel: 'Mobile',
-      isLocalOverride: true,
-      isDeviceOverride: true,
-      isStateOverride: false,
-    };
-  }
-
-  const tabVal = (device === 'tablet' || device === 'mobile')
-    ? (block.responsive?.tablet as StyleRecord | undefined)?.[propKey]
-    : undefined;
-  if (tabVal !== undefined && tabVal !== '') {
-    return {
-      value: resolveRaw(tabVal),
-      authoredValue: tabVal,
-      source: 'tablet',
-      sourceLabel: 'Tablet',
-      isLocalOverride: true,
-      isDeviceOverride: device === 'tablet',
-      isStateOverride: false,
-      inheritedFrom: device === 'mobile' ? 'Tablet' : undefined,
-    };
+  // Local responsive override walking most-specific -> least-specific along cascade chain
+  for (let i = effectiveChain.length - 1; i >= 0; i -= 1) {
+    const bpId = effectiveChain[i];
+    const bpVal = (block.responsive?.[bpId] as StyleRecord | undefined)?.[propKey];
+    if (bpVal !== undefined && bpVal !== '') {
+      const bpName = getBreakpointLabel(breakpoints, bpId);
+      const isDirect = bpId === deviceOrBreakpointId;
+      const legacyKind =
+        bpId === 'mobile' ? 'mobile' : bpId === 'tablet' ? 'tablet' : 'breakpoint';
+      return {
+        value: resolveRaw(bpVal),
+        authoredValue: bpVal,
+        source: legacyKind,
+        sourceLabel: bpName,
+        isLocalOverride: true,
+        isDeviceOverride: isDirect,
+        isStateOverride: false,
+        breakpointId: bpId,
+        inheritedFrom: !isDirect ? bpName : undefined,
+      };
+    }
   }
 
   const localVal = (block.styles as StyleRecord | undefined)?.[propKey];
@@ -209,34 +343,89 @@ export function resolveBlockStyleSource(
       source: 'local',
       sourceLabel: 'Local',
       isLocalOverride: true,
-      isDeviceOverride: false,
+      isDeviceOverride: isBaseBreakpointId(deviceOrBreakpointId),
       isStateOverride: false,
-      inheritedFrom: device !== 'desktop' ? 'Desktop' : undefined,
+      breakpointId: 'desktop',
+      inheritedFrom: !isBaseBreakpointId(deviceOrBreakpointId) ? 'Desktop' : undefined,
     };
   }
 
-  // Class cascade
+  // Class cascade (last assigned class wins; within class, cascade chain -> base)
   const classIds = block.classNames || [];
   for (let i = classIds.length - 1; i >= 0; i -= 1) {
     const cls = classMap.get(classIds[i]);
     if (!cls) continue;
-    const clsResolved = resolveClassStylesForBlock(
-      { ...block, classNames: [cls.id] },
-      classMap,
-      device,
-      pseudoState === 'normal' ? undefined : pseudoState
-    );
-    const cv = clsResolved[propKey];
-    if (cv !== undefined && cv !== '') {
+
+    if (pseudoState !== 'normal') {
+      for (let j = effectiveChain.length - 1; j >= 0; j -= 1) {
+        const bpId = effectiveChain[j];
+        const csv = cls.responsiveStates?.[bpId]?.[pseudoState]?.[propKey];
+        if (csv !== undefined && csv !== '') {
+          const bpName = getBreakpointLabel(breakpoints, bpId);
+          return {
+            value: resolveRaw(csv),
+            authoredValue: csv,
+            source: 'class',
+            sourceLabel: `.${cls.name}`,
+            className: cls.name,
+            breakpointId: bpId,
+            isLocalOverride: false,
+            isDeviceOverride: false,
+            isStateOverride: true,
+            inheritedFrom: `.${cls.name} (${bpName} :${pseudoState})`,
+          };
+        }
+      }
+      const baseSt = cls.states?.[pseudoState]?.[propKey];
+      if (baseSt !== undefined && baseSt !== '') {
+        return {
+          value: resolveRaw(baseSt),
+          authoredValue: baseSt,
+          source: 'class',
+          sourceLabel: `.${cls.name}`,
+          className: cls.name,
+          breakpointId: 'desktop',
+          isLocalOverride: false,
+          isDeviceOverride: false,
+          isStateOverride: true,
+          inheritedFrom: `.${cls.name} (:${pseudoState})`,
+        };
+      }
+    }
+
+    for (let j = effectiveChain.length - 1; j >= 0; j -= 1) {
+      const bpId = effectiveChain[j];
+      const crv = cls.responsive?.[bpId]?.[propKey];
+      if (crv !== undefined && crv !== '') {
+        const bpName = getBreakpointLabel(breakpoints, bpId);
+        return {
+          value: resolveRaw(crv),
+          authoredValue: crv,
+          source: 'class',
+          sourceLabel: `.${cls.name}`,
+          className: cls.name,
+          breakpointId: bpId,
+          isLocalOverride: false,
+          isDeviceOverride: false,
+          isStateOverride: false,
+          inheritedFrom: `.${cls.name} (${bpName})`,
+        };
+      }
+    }
+
+    const baseCv = cls.styles?.[propKey];
+    if (baseCv !== undefined && baseCv !== '') {
       return {
-        value: resolveRaw(cv),
-        authoredValue: cv,
+        value: resolveRaw(baseCv),
+        authoredValue: baseCv,
         source: 'class',
         sourceLabel: `.${cls.name}`,
+        className: cls.name,
+        breakpointId: 'desktop',
         isLocalOverride: false,
         isDeviceOverride: false,
         isStateOverride: false,
-        inheritedFrom: cls.name,
+        inheritedFrom: `.${cls.name}`,
       };
     }
   }
@@ -282,6 +471,11 @@ function collectStateOverriddenKeys(
       scan(block.stateStyles[st]);
       scan(block.stateStyles.tablet?.[st]);
       scan(block.stateStyles.mobile?.[st]);
+      if (block.stateStyles.responsive) {
+        for (const bpBucket of Object.values(block.stateStyles.responsive)) {
+          scan(bpBucket?.[st]);
+        }
+      }
     }
   }
   if (project && block.classNames?.length) {
@@ -291,8 +485,40 @@ function collectStateOverriddenKeys(
       if (!cls) continue;
       for (const st of states) {
         scan(cls.states?.[st]);
-        scan(cls.responsiveStates?.tablet?.[st]);
-        scan(cls.responsiveStates?.mobile?.[st]);
+        if (cls.responsiveStates) {
+          for (const bpBucket of Object.values(cls.responsiveStates)) {
+            scan(bpBucket?.[st]);
+          }
+        }
+      }
+    }
+  }
+  return keys;
+}
+
+export function collectResponsiveOverriddenKeys(
+  block: EditorComponent,
+  project?: SiteProject | null
+): Set<string> {
+  const keys = new Set<string>();
+  const scan = (rec?: StyleRecord) => {
+    if (!rec) return;
+    for (const [k, v] of Object.entries(rec)) {
+      if (v !== undefined && v !== null && v !== '') keys.add(k);
+    }
+  };
+  if (block.responsive) {
+    for (const bucket of Object.values(block.responsive)) {
+      scan(bucket as StyleRecord);
+    }
+  }
+  if (project && block.classNames?.length) {
+    const map = buildStyleClassLookup(project);
+    for (const cid of block.classNames) {
+      const cls = map.get(cid);
+      if (!cls?.responsive) continue;
+      for (const bucket of Object.values(cls.responsive)) {
+        scan(bucket);
       }
     }
   }
@@ -304,29 +530,33 @@ export function resolveBlockStyle({
   theme,
   project,
   device,
+  breakpointId,
   mode,
   isVisible = true,
   forcedState = 'normal',
   inlineFallback = false,
+  useMediaQueries = false,
 }: {
   block: EditorComponent;
   theme: SiteTheme;
   project?: SiteProject;
   device: PreviewDevice;
+  breakpointId?: string;
   mode: RenderMode;
   isVisible?: boolean;
   forcedState?: StylePseudoState;
   inlineFallback?: boolean;
+  useMediaQueries?: boolean;
 }): ResolvedBlockStyle {
+  const targetBp = breakpointId ?? device;
   const mergedRaw = resolveResponsiveStyles(
     block,
-    device,
+    targetBp,
     project,
     mode === 'editor' ? forcedState : 'normal'
   );
   const { clean } = sanitizeStyleObject(mergedRaw as Record<string, unknown>);
 
-  // Apply safe inline-fallback constraints if rendering directly in editor DOM
   if (inlineFallback) {
     if (clean.position === 'fixed') {
       clean.position = 'sticky';
@@ -394,7 +624,6 @@ export function resolveBlockStyle({
     }
   }
 
-  // Note: fallback theme color/fontFamily/boxShadow applied when not explicitly set
   const fullWrapRecord: StyleRecord = {
     ...surfaceStyles,
     color: (surfaceStyles.color as string | undefined) || sanitizeCssColor(theme.text, '#131416'),
@@ -403,18 +632,22 @@ export function resolveBlockStyle({
     ...animCss,
   };
 
-  // In editor mode, display:none blocks stay subtly outlined via wrapper unless in site mode
   if (mode === 'editor' && fullWrapRecord.display === 'none') {
     delete fullWrapRecord.display;
   }
 
   const wrap = deduplicateShorthandsForReact(fullWrapRecord);
 
-  // Build domWrap omitting props overridden by interactive pseudo-states (so CSS :hover/:focus wins!)
+  // Omit properties overridden by pseudo-states (and responsive rules in media-query mode)
+  // so stylesheet rules and @media queries win cleanly without !important.
   const stateOverriddenKeys = collectStateOverriddenKeys(block, project);
+  const responsiveOverriddenKeys = collectResponsiveOverriddenKeys(block, project);
   const domRecord: StyleRecord = { ...fullWrapRecord };
-  if (stateOverriddenKeys.size > 0) {
-    for (const k of stateOverriddenKeys) {
+  for (const k of stateOverriddenKeys) {
+    delete domRecord[k];
+  }
+  if (useMediaQueries) {
+    for (const k of responsiveOverriddenKeys) {
       delete domRecord[k];
     }
   }
@@ -436,11 +669,12 @@ export function resolveBlockStyle({
     itemWrap: itemWrap as CSSProperties,
     surfaceClassName: classList.join(' '),
     stateOverriddenKeys,
+    responsiveOverriddenKeys,
     radius,
     btnRadius,
     shadowValue,
     hoverClass,
-    hidden: isBlockHiddenOnDevice(block, device),
+    hidden: isBlockHiddenOnDevice(block, targetBp, project),
   };
 }
 
@@ -448,33 +682,47 @@ export function cssObjectToDeclarationString(value: CSSProperties): string {
   return styleObjectToCssText(value as StyleRecord);
 }
 
-export function resolveExportWrapCss(block: EditorComponent, theme: SiteTheme): string {
+export function resolveExportWrapCss(block: EditorComponent, theme: SiteTheme, project?: SiteProject): string {
   const s = (block.styles || {}) as StyleRecord;
-  const stateKeys = collectStateOverriddenKeys(block, undefined);
+  const stateKeys = collectStateOverriddenKeys(block, project);
+  const respKeys = collectResponsiveOverriddenKeys(block, project);
+  const excludeKeys = new Set<string>([...stateKeys, ...respKeys]);
   const filtered: StyleRecord = {
     ...s,
     color: (s.color as string | undefined) || sanitizeCssColor(theme.text, '#131416'),
     fontFamily: (s.fontFamily as string | undefined) || sanitizeCssValue(theme.font, 'Inter'),
   };
   return styleObjectToCssText(filtered, {
-    excludeKeys: stateKeys.size > 0 ? stateKeys : undefined,
+    excludeKeys: excludeKeys.size > 0 ? excludeKeys : undefined,
   });
 }
 
-export function collectResponsiveExportCss(blocks: EditorComponent[]): string {
+export function collectResponsiveExportCss(blocks: EditorComponent[], project?: SiteProject): string {
+  const breakpoints = sortBreakpointsDescending(getProjectBreakpoints(project)).filter(
+    (bp) => bp.enabled !== false
+  );
   const lines: string[] = [];
-  for (const b of blocks) {
-    const idClass = safeCssId(b.id);
-    if (b.responsive?.tablet && Object.keys(b.responsive.tablet).length) {
-      const rules = cssObjectToDeclarationString(b.responsive.tablet);
-      if (rules) lines.push(`@media (max-width:1024px){ .cc-b-${idClass}{ ${rules} } }`);
+  const flat: EditorComponent[] = [];
+  const walk = (list: EditorComponent[]) => {
+    for (const b of list) {
+      flat.push(b);
+      if (b.children?.length) walk(b.children);
     }
-    if (b.responsive?.mobile && Object.keys(b.responsive.mobile).length) {
-      const rules = cssObjectToDeclarationString(b.responsive.mobile);
-      if (rules) lines.push(`@media (max-width:720px){ .cc-b-${idClass}{ ${rules} } }`);
+  };
+  walk(blocks);
+
+  for (const bp of breakpoints) {
+    const inner: string[] = [];
+    for (const b of flat) {
+      const idClass = safeCssId(b.id);
+      const bucket = b.responsive?.[bp.id];
+      if (bucket && Object.keys(bucket).length) {
+        const rules = cssObjectToDeclarationString(bucket);
+        if (rules) inner.push(`.cc-b-${idClass}{ ${rules} }`);
+      }
     }
-    if (b.children?.length) {
-      lines.push(collectResponsiveExportCss(b.children));
+    if (inner.length) {
+      lines.push(`@media (max-width:${Math.round(bp.maxWidth)}px){ ${inner.join(' ')} }`);
     }
   }
   return lines.join('\n');

@@ -1,4 +1,10 @@
 import type { CanvasViewportState, PreviewDevice } from '@/lib/editor-types';
+import {
+  BASE_BREAKPOINT_ID,
+  DEFAULT_DESKTOP_VIEWPORT_HEIGHT,
+  DEFAULT_DESKTOP_VIEWPORT_WIDTH,
+} from '@/editor/responsive/types/responsive-types';
+import { clampViewportHeight, clampViewportWidth } from '@/editor/responsive/presets/device-presets';
 
 export const ZOOM_MIN = 0.1;
 export const ZOOM_MAX = 4.0;
@@ -31,6 +37,8 @@ export interface CanvasVisualPreferences {
   showGuides: boolean;
   showDimensions: boolean;
   snappingEnabled: boolean;
+  showRuler: boolean;
+  showBreakpointMarkers: boolean;
 }
 
 export const DEFAULT_CANVAS_PREFERENCES: CanvasVisualPreferences = {
@@ -38,6 +46,8 @@ export const DEFAULT_CANVAS_PREFERENCES: CanvasVisualPreferences = {
   showGuides: true,
   showDimensions: true,
   snappingEnabled: true,
+  showRuler: true,
+  showBreakpointMarkers: true,
 };
 
 export function createDefaultViewportState(prefs: Partial<CanvasVisualPreferences> = {}): CanvasViewportState {
@@ -50,6 +60,15 @@ export function createDefaultViewportState(prefs: Partial<CanvasVisualPreference
     showGuides: prefs.showGuides ?? DEFAULT_CANVAS_PREFERENCES.showGuides,
     showDimensions: prefs.showDimensions ?? DEFAULT_CANVAS_PREFERENCES.showDimensions,
     snappingEnabled: prefs.snappingEnabled ?? DEFAULT_CANVAS_PREFERENCES.snappingEnabled,
+    viewportWidth: clampViewportWidth(DEFAULT_DESKTOP_VIEWPORT_WIDTH),
+    viewportHeight: clampViewportHeight(DEFAULT_DESKTOP_VIEWPORT_HEIGHT),
+    viewportHeightMode: 'auto',
+    selectedDevicePresetId: 'laptop',
+    activeBreakpointId: BASE_BREAKPOINT_ID,
+    breakpointEditingMode: 'auto',
+    orientation: 'landscape',
+    showRuler: prefs.showRuler ?? DEFAULT_CANVAS_PREFERENCES.showRuler,
+    showBreakpointMarkers: prefs.showBreakpointMarkers ?? DEFAULT_CANVAS_PREFERENCES.showBreakpointMarkers,
   };
 }
 
@@ -119,7 +138,6 @@ export function computeFitToScreen(opts: {
 
   const scaleW = availW / contentW;
   const scaleH = availH / contentH;
-  // Fit width primarily for tall scrolling pages so text stays readable, unless page fits vertically too
   const rawScale = Math.min(scaleW, Math.max(scaleW * 0.65, scaleH));
   const zoom = clampZoom(Math.min(maxFitZoom, rawScale));
   const scaledW = contentW * zoom;
@@ -143,6 +161,12 @@ export function loadCanvasPreferences(): CanvasVisualPreferences {
         typeof parsed.showDimensions === 'boolean' ? parsed.showDimensions : DEFAULT_CANVAS_PREFERENCES.showDimensions,
       snappingEnabled:
         typeof parsed.snappingEnabled === 'boolean' ? parsed.snappingEnabled : DEFAULT_CANVAS_PREFERENCES.snappingEnabled,
+      showRuler:
+        typeof parsed.showRuler === 'boolean' ? parsed.showRuler : DEFAULT_CANVAS_PREFERENCES.showRuler,
+      showBreakpointMarkers:
+        typeof parsed.showBreakpointMarkers === 'boolean'
+          ? parsed.showBreakpointMarkers
+          : DEFAULT_CANVAS_PREFERENCES.showBreakpointMarkers,
     };
   } catch {
     return { ...DEFAULT_CANVAS_PREFERENCES };

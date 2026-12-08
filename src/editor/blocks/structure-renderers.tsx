@@ -222,10 +222,18 @@ export function ContainerRenderer({ block, props: p, resolved, ctx }: TypedBlock
           maxWidth: p.maxWidth || theme.maxWidth,
           margin: '0 auto',
           display: 'flex',
-          flexDirection: device === 'mobile' ? 'column' : p.direction || 'column',
-          gap: p.gap || '16px',
-          alignItems: p.align || 'stretch',
-          justifyContent: p.justify || 'flex-start',
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('flexDirection')
+            ? { flexDirection: device === 'mobile' && !ctx.useMediaQueries ? 'column' : p.direction || 'column' }
+            : {}),
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('gap')
+            ? { gap: p.gap || '16px' }
+            : {}),
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('alignItems')
+            ? { alignItems: p.align || 'stretch' }
+            : {}),
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('justifyContent')
+            ? { justifyContent: p.justify || 'flex-start' }
+            : {}),
           ...innerLayout,
         }}
       >
@@ -262,8 +270,12 @@ export function GridRenderer({ block, props: p, resolved, ctx }: TypedBlockRende
           maxWidth: theme.maxWidth,
           margin: '0 auto',
           display: 'grid',
-          gridTemplateColumns: device === 'mobile' ? '1fr' : `repeat(${Number(p.columns) || 3}, minmax(0, 1fr))`,
-          gap: p.gap || '20px',
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('gridTemplateColumns')
+            ? { gridTemplateColumns: device === 'mobile' && !ctx.useMediaQueries ? '1fr' : `repeat(${Number(p.columns) || 3}, minmax(0, 1fr))` }
+            : {}),
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('gap')
+            ? { gap: p.gap || '20px' }
+            : {}),
           ...innerLayout,
         }}
       >
@@ -301,8 +313,12 @@ export function ColumnsRenderer({ block, props: p, resolved, ctx }: TypedBlockRe
           maxWidth: theme.maxWidth,
           margin: '0 auto',
           display: 'grid',
-          gridTemplateColumns: device === 'mobile' && p.stackOnMobile !== false ? '1fr' : cols,
-          gap: p.gap || '24px',
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('gridTemplateColumns')
+            ? { gridTemplateColumns: device === 'mobile' && !ctx.useMediaQueries && p.stackOnMobile !== false ? '1fr' : cols }
+            : {}),
+          ...(!ctx.useMediaQueries || !resolved.responsiveOverriddenKeys.has('gap')
+            ? { gap: p.gap || '24px' }
+            : {}),
           ...innerLayout,
         }}
       >

@@ -16,6 +16,8 @@ export interface RenderRuntimeContext {
   theme: SiteTheme;
   project?: SiteProject;
   device: PreviewDevice;
+  breakpointId?: string;
+  useMediaQueries?: boolean;
   lang: string;
   mode: RenderMode;
   sandbox: boolean;

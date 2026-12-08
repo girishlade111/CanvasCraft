@@ -1,4 +1,5 @@
 import type {
+  ComponentStyle,
   EditorComponent,
   ResponsiveBreakpoint,
   SiteProject,
