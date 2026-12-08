@@ -233,5 +233,33 @@ Phase 07 introduces a unified, non-destructive website export compiler (`src/edi
 5. **Adding a Preflight Check**: Append typed `ExportDiagnostic` checks (`PREFLIGHT_*`) in `runExportPreflight` (`src/editor/export/core/export-preflight.ts`) with severity (`error` | `warning` | `info`), affected page/block/asset context, and a clear `recommendedAction`.
 6. **Testing Export Parity & Running Independent Build Verification**: Add block/template/security/packaging assertions in `tests/phase07-export-engine.test.ts`, serve generated static ZIP bundles over HTTP with headless Chrome verification, and extract generated Next.js projects to verify independent `npm install`, `npm run typecheck`, `npm run build`, and `npm run start`.
 
+## Phase 08 — Backend, Authentication & Cloud Storage
+
+Phase 08 adds an optional, local-first multi-tenant cloud SaaS foundation on top of Firebase Authentication (client), Next.js App Router API routes (`src/app/api/`), Firebase Admin SDK verification (`src/server/auth/`), Firestore + private Cloud Storage repositories (`src/server/repositories/`), and IndexedDB v3 (`cloudSyncQueue`) without disabling offline/guest editing or altering canonical `SiteProject` document ownership.
+
+### Phase 08 Architecture Layers
+
+1. **Environment & Security Boundaries (`src/lib/env/client-env.ts`, `src/server/config/server-env.ts`, `firestore.rules`, `storage.rules`)**
+   - Separates browser-safe `NEXT_PUBLIC_FIREBASE_*` keys (`LOCAL_ONLY` vs `CLOUD_CONFIGURED`) from `server-only` Admin credentials (`FIREBASE_SERVICE_ACCOUNT_KEY` / `GOOGLE_APPLICATION_CREDENTIALS`). Missing credentials fail closed with `503 PROVIDER_UNAVAILABLE` on cloud API routes while keeping Guest/local editing operational.
+   - `firestore.rules` and `storage.rules` lock down direct client reads and writes (`allow read, write: if false;`), routing all persistence, quota accounting, and revision concurrency through authenticated server API endpoints.
+
+2. **Authentication, Verification & Workspace Authorization (`src/features/auth/`, `src/server/auth/`, `src/server/authorization/`)**
+   - `AuthProvider` (`auth-provider.tsx`) manages Firebase Auth state (`loading`, `unauthenticated`, `authenticated`, `verificationRequired`, `configurationUnavailable`, `authenticationError`), token refresh, verification/password-reset flows (`/login`, `/signup`, `/forgot-password`, `/verify-email`, `/account`), multi-tab logout sync (`canvascraft_account_events`), and guest fallback.
+   - `verifyAuthenticatedCaller` verifies `Authorization: Bearer <token>` via Firebase Admin `verifyIdToken` (rejecting query-string tokens and client-supplied owner claims); `authorizeWorkspaceOperation` & `authorizeProjectAccess` enforce workspace membership roles (`owner`, `admin`, `editor`, `viewer`) and cross-tenant isolation.
+
+3. **Cloud Projects, Revisions, Private Assets & Local-First Sync (`src/app/api/`, `src/server/repositories/`, `src/features/cloud-sync/`, `src/features/migration/`)**
+   - Server-mediated API endpoints (`/api/account`, `/api/workspaces`, `/api/projects`, `/api/projects/[id]/revisions`, `/duplicate`, `/archive`, `/trash`, `/restore`, `/versions`, `/versions/[vid]/restore`, `/api/folders`, `/api/assets`, `/api/assets/upload`, `/api/assets/[id]`, `/content`) enforce Zod allowlist schemas, request body bounds, magic-byte + SVG signature verification, RFC 6234 SHA-256 checksums (`src/lib/crypto-hash.ts`), workspace quota enforcement, and atomic Firestore CAS revision transactions (storing payloads > 400 KB in private Cloud Storage).
+   - `CloudSyncCoordinator` works beside `AutosaveCoordinator`, persisting queued mutations in IDB v3 `cloudSyncQueue` scoped per `(accountId, projectId)` with idempotent `operationId` retries, offline survival, `409 REVISION_CONFLICT` detection (`CloudConflictDialog`), account cache isolation (`isProjectVisibleForSession`), explicit migration (`CloudMigrationDialog`), and cloud-aware export asset loading (`buildCloudAssetLoader`).
+
+### Phase 08 Developer Guides
+
+1. **Adding a Protected Backend Endpoint**: Create a route under `src/app/api/.../route.ts`, call `assertSameOriginForMutation` + `verifyAuthenticatedCaller` + `enforceRateLimit` + `authorizeWorkspaceOperation` (+ `authorizeProjectAccess` for project-scoped paths), validate payloads with `.strict()` Zod schemas (`src/server/validation/cloud-schemas.ts`), and return `jsonOk`/`jsonError` with `PRIVATE_SECURITY_HEADERS`.
+2. **Adding an Authorized Repository Operation**: Declare the typed method on `CloudBackendRepositories` (`src/server/repositories/contracts.ts`) and implement both `FirestoreCloudRepositories` (enforcing workspace path scoping and transactions) and `MemoryTestRepositories` (`VITEST` test runtime only).
+3. **Adding a Cloud Asset Type**: Register its MIME type & size cap in `ALLOWED_CLOUD_ASSET_MIME` and magic-byte header check in `checkBinaryMagicBytes` (`src/server/assets/server-asset-validation.ts`), keeping server object paths strictly generated as `workspaces/<wsId>/assets/<assetId>/...`.
+4. **Adding a Synchronized Document Operation**: Extend `PendingSyncOperation['operationType']` in `src/lib/cloud-types.ts`, persist queued entries cleanly via `storage.saveCloudSyncOp` inside `CloudSyncCoordinator` (`src/features/cloud-sync/cloud-sync-coordinator.ts`), and include deterministic `operationId` keys for idempotent server replay.
+5. **Testing Ownership Isolation**: Invoke route handlers directly inside Vitest with `setTestTokenVerifierForTests` and `MemoryTestRepositories` using distinct accounts (`acct-a`, `acct-b`), asserting cross-tenant `403`/`404` rejections across reads, writes, deletes, assets, folders, and versions.
+6. **Configuring Firebase Provider Safely**: Copy `.env.example` to `.env.local` (never commit secrets or real service account keys), configure Firebase Auth (Email/Password and optional Google), create Firestore & private Cloud Storage buckets matching `FIREBASE_PROJECT_ID` / `FIREBASE_STORAGE_BUCKET`, and review `firestore.rules` + `storage.rules` prior to any manual deployment.
+
+
 
 

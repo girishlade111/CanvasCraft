@@ -7,6 +7,9 @@ import {
   Archive,
   ArrowLeft,
   Clock,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
   Database,
   Folder,
   HardDrive,
@@ -20,7 +23,12 @@ import {
   Star,
   Trash2,
   TrendingUp,
+  User,
 } from 'lucide-react';
+import type { CloudProjectMetadata } from '@/lib/cloud-types';
+import { useOptionalAuth } from '@/features/auth/auth-provider';
+import { isProjectVisibleForSession } from '@/features/cloud-sync/account-cache-scope';
+import { CloudMigrationDialog } from '@/features/migration/cloud-migration-dialog';
 import type {
   CustomSiteTemplate,
   ProjectFolder,
@@ -78,11 +86,15 @@ const siteSuiteNav: { id: DashboardTab; label: string; icon: typeof Database }[]
 
 export default function DashboardPage() {
   const { toast } = useToast();
+  const auth = useOptionalAuth();
+  const activeUid = auth?.user?.uid ?? null;
   const router = useRouter();
   const [sites, setSites] = useState<SiteProject[]>([]);
   const [metas, setMetas] = useState<ProjectMetadataRecord[]>([]);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
   const [customTemplates, setCustomTemplates] = useState<CustomSiteTemplate[]>([]);
+  const [cloudProjects, setCloudProjects] = useState<CloudProjectMetadata[]>([]);
+  const [migrateOpen, setMigrateOpen] = useState(false);
   const [activeSiteId, setActiveSiteId] = useState<string>('');
   const [tab, setTab] = useState<DashboardTab>('all');
   const [loaded, setLoaded] = useState(false);
@@ -130,23 +142,42 @@ export default function DashboardPage() {
       }
 
       const syncedMetas = await syncDashboardProjectMetadata(all, existingMetas);
-      setSites(all);
-      setMetas(syncedMetas);
+      const metaMap = new Map(syncedMetas.map((m) => [m.id, m]));
+      const visibleSites = all.filter((s) => isProjectVisibleForSession(metaMap.get(s.id), activeUid));
+      const visibleMetas = syncedMetas.filter((m) => isProjectVisibleForSession(m, activeUid));
+      setSites(visibleSites);
+      setMetas(visibleMetas);
       setFolders(rawFolders);
       setCustomTemplates(rawCustomTpls.sort((a, b) => b.updatedAt - a.updatedAt));
 
       const savedId = storage.getActiveSiteId();
-      const valid = all.find((s) => s.id === savedId) || all[0];
+      const valid = visibleSites.find((s) => s.id === savedId) || visibleSites[0];
       if (valid) {
         setActiveSiteId(valid.id);
         storage.setActiveSiteId(valid.id);
+      }
+
+      if (auth?.status === 'authenticated' && auth.envStatus.cloudConfigured) {
+        const tok = await auth.getIdToken(false);
+        if (tok) {
+          const resp = await fetch('/api/projects?status=all', {
+            headers: { Authorization: `Bearer ${tok}` },
+            cache: 'no-store',
+          }).catch(() => null);
+          if (resp && resp.ok) {
+            const data = (await resp.json()) as { items?: CloudProjectMetadata[] };
+            setCloudProjects(data.items || []);
+          }
+        }
+      } else {
+        setCloudProjects([]);
       }
       setLoaded(true);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Failed to load workspace from IndexedDB.');
       setLoaded(true);
     }
-  }, [toast]);
+  }, [toast, activeUid, auth]);
 
   useEffect(() => {
     void reloadWorkspace();
@@ -191,7 +222,9 @@ export default function DashboardPage() {
             <strong className="text-[15px] font-semibold">CanvasCraft Studio</strong>
           </Link>
           <span className="hidden rounded-md border border-line bg-raised px-2 py-0.5 text-[11px] text-subtle md:inline">
-            Local Browser Workspace (IndexedDB)
+            {auth?.user && auth.envStatus.cloudConfigured
+              ? `Cloud + Local (${auth.workspace?.name || auth.user.displayName})`
+              : 'Local Browser Workspace (IndexedDB)'}
           </span>
           {activeSite && (
             <span className="hidden rounded-md border border-line bg-raised px-2.5 py-1 text-[12px] text-subtle lg:inline">
@@ -201,6 +234,31 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {auth?.user ? (
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-[12px]" asChild>
+              <Link href="/account">
+                <User className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{auth.user.displayName}</span>
+              </Link>
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-[12px]" asChild>
+              <Link href="/login">
+                <User className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign In</span>
+              </Link>
+            </Button>
+          )}
+          {activeSite && auth?.user && auth.envStatus.cloudConfigured && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setMigrateOpen(true)}
+              className="hidden h-8 gap-1.5 text-[12px] md:inline-flex"
+            >
+              <CloudUpload className="h-3.5 w-3.5" /> Sync to Cloud
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -303,22 +361,62 @@ export default function DashboardPage() {
                 tab === 'folders' ||
                 tab === 'archived' ||
                 tab === 'trash') && (
-                <ProjectsWorkspace
-                  metas={metas}
-                  folders={folders}
-                  customTemplates={customTemplates}
-                  activeSiteId={activeSite?.id || ''}
-                  section={tab}
-                  onSelectSite={(id) => {
-                    setActiveSiteId(id);
-                    storage.setActiveSiteId(id);
-                  }}
-                  onReload={reloadWorkspace}
-                  onOpenWizard={(fid) => {
-                    setWizardFolderId(fid ?? null);
-                    setWizardOpen(true);
-                  }}
-                />
+                <div className="space-y-6">
+                  {cloudProjects.length > 0 && tab === 'all' && (
+                    <section className="rounded-xl border border-line bg-surface p-4">
+                      <div className="mb-3 flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                          <Cloud className="h-4 w-4 text-brand" />
+                          <span>Cloud Workspace Projects ({cloudProjects.length})</span>
+                        </div>
+                        <span className="text-[11px] text-subtle">Synced across authorized devices</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {cloudProjects.map((cp) => (
+                          <div
+                            key={cp.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-ink">{cp.name}</div>
+                              <div className="text-[11px] text-subtle">
+                                r{cp.currentRevision} ({cp.status})
+                              </div>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                              onClick={() => {
+                                storage.setActiveSiteId(cp.id);
+                                router.push(`/editor?site=${encodeURIComponent(cp.id)}`);
+                              }}
+                            >
+                              <CloudDownload className="h-3 w-3" /> Open
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  <ProjectsWorkspace
+                    metas={metas}
+                    folders={folders}
+                    customTemplates={customTemplates}
+                    activeSiteId={activeSite?.id || ''}
+                    section={tab}
+                    onSelectSite={(id) => {
+                      setActiveSiteId(id);
+                      storage.setActiveSiteId(id);
+                    }}
+                    onReload={reloadWorkspace}
+                    onOpenWizard={(fid) => {
+                      setWizardFolderId(fid ?? null);
+                      setWizardOpen(true);
+                    }}
+                  />
+                </div>
               )}
 
               {tab === 'templates' && (
@@ -359,6 +457,15 @@ export default function DashboardPage() {
           }
         }}
       />
+
+      {activeSite && (
+        <CloudMigrationDialog
+          open={migrateOpen}
+          onOpenChange={setMigrateOpen}
+          project={activeSite}
+          onMigrated={() => void reloadWorkspace()}
+        />
+      )}
     </div>
   );
 }

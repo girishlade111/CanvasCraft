@@ -4,7 +4,10 @@ import { useContext, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
+  AlertTriangle,
   ChevronDown,
+  Cloud,
+  CloudOff,
   Code,
   Download,
   Eye,
@@ -19,6 +22,7 @@ import {
   Sparkles,
   Tablet,
   Undo2,
+  User,
   Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -34,8 +38,20 @@ import { EditorContext } from '@/contexts/editor-context';
 import type { PreviewDevice, TeamRole } from '@/lib/editor-types';
 import type { ExportTarget } from '@/editor/export/core/export-types';
 import { useToast } from '@/hooks/use-toast';
+import { useOptionalAuth } from '@/features/auth/auth-provider';
+import { useOptionalCloudSync } from '@/features/cloud-sync/cloud-sync-context';
+import { buildCloudAssetLoader } from '@/features/cloud-assets/cloud-asset-client';
 
 const ExportDialog = dynamic(() => import('@/editor/export/ui/export-dialog'), {
+  ssr: false,
+});
+const AuthDialog = dynamic(() => import('@/components/editor/auth-dialog'), {
+  ssr: false,
+});
+const CloudMigrationDialog = dynamic(() => import('@/features/migration/cloud-migration-dialog'), {
+  ssr: false,
+});
+const CloudConflictDialog = dynamic(() => import('@/features/cloud-sync/conflict-dialog'), {
   ssr: false,
 });
 
@@ -50,8 +66,13 @@ const roles: TeamRole[] = ['admin', 'editor', 'designer', 'client'];
 export default function EditorHeader() {
   const context = useContext(EditorContext);
   const { toast } = useToast();
+  const auth = useOptionalAuth();
+  const cloudSync = useOptionalCloudSync();
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [exportInitialTarget, setExportInitialTarget] = useState<ExportTarget>('staticHtml');
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [migrationDialogOpen, setMigrationDialogOpen] = useState(false);
+  const [conflictDialogOpen, setConflictDialogOpen] = useState(false);
 
   if (!context) return null;
   const {
@@ -94,7 +115,12 @@ export default function EditorHeader() {
       import('@/lib/storage/idb'),
     ]);
     const mediaAssets = await storage.listMedia().catch(() => []);
-    const res = await compileWebsiteExport(project, { target }, { loaders: { mediaAssets }, generateZip: true });
+    const cloudAssetLoader = auth ? buildCloudAssetLoader(() => auth.getIdToken(false)) : undefined;
+    const res = await compileWebsiteExport(
+      project,
+      { target },
+      { loaders: { mediaAssets, cloudAssetLoader }, generateZip: true }
+    );
     if (!res.ok || !res.zipBlob || !res.zipFileName) {
       toast({ variant: 'destructive', title: 'Export failed', description: res.error || 'Open Export Studio to inspect preflight diagnostics.' });
       setExportInitialTarget(target);
@@ -237,6 +263,71 @@ export default function EditorHeader() {
           )}
         </div>
 
+        {cloudSync && (
+          <div className="hidden items-center gap-1 md:flex">
+            {cloudSync.cloudStatus.storageMode === 'CLOUD_CONFLICT' ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setConflictDialogOpen(true)}
+                className="h-7 gap-1 border-amber-500/60 px-2 text-[11px] text-amber-700"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" /> Conflict
+              </Button>
+            ) : cloudSync.cloudStatus.storageMode === 'CLOUD_SYNC_ERROR' || cloudSync.cloudStatus.storageMode === 'CLOUD_UNAVAILABLE' ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void cloudSync.retryCloudSync()}
+                title={cloudSync.cloudStatus.lastError || 'Cloud unavailable; changes saved locally'}
+                className="h-7 gap-1 px-2 text-[11px] text-subtle"
+              >
+                <CloudOff className="h-3.5 w-3.5 text-amber-600" />
+                {cloudSync.cloudStatus.storageMode === 'CLOUD_UNAVAILABLE' ? 'Offline' : 'Retry Sync'}
+              </Button>
+            ) : cloudSync.cloudStatus.storageMode === 'CLOUD_PENDING' ? (
+              <span className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] text-subtle">
+                <Cloud className="h-3.5 w-3.5 animate-pulse text-brand" /> Syncing...
+              </span>
+            ) : cloudSync.cloudStatus.storageMode === 'CLOUD_SYNCED' ? (
+              <span
+                className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] text-subtle"
+                title={cloudSync.cloudStatus.lastSyncedAt ? `Last synced ${new Date(cloudSync.cloudStatus.lastSyncedAt).toLocaleTimeString()}` : 'Synced to cloud'}
+              >
+                <Cloud className="h-3.5 w-3.5 text-emerald-600" /> Cloud r{cloudSync.cloudStatus.cloudRevision}
+              </span>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  if (auth?.user) setMigrationDialogOpen(true);
+                  else setAuthDialogOpen(true);
+                }}
+                title="Stored locally on this device. Click to configure or enable cloud backup."
+                className="h-7 gap-1 px-2 text-[11px] text-subtle hover:text-ink"
+              >
+                <Cloud className="h-3.5 w-3.5" /> Local Only
+              </Button>
+            )}
+          </div>
+        )}
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setAuthDialogOpen(true)}
+          title={auth?.user ? `Signed in as ${auth.user.email}` : 'Cloud Account'}
+          className="h-8 gap-1 px-2 text-[11px] text-subtle hover:text-ink"
+        >
+          <User className="h-3.5 w-3.5" />
+          <span className="hidden xl:inline">{auth?.user ? auth.user.displayName : 'Account'}</span>
+        </Button>
+
         {peers.length > 0 && (
           <span
             className="hidden items-center gap-1 rounded-full border border-line bg-soft px-2 py-0.5 text-[11px] text-brand md:inline-flex"
@@ -329,6 +420,35 @@ export default function EditorHeader() {
             initialTarget={exportInitialTarget}
             onDownloadPortableBackup={downloadPortableBackup}
             onDownloadProjectJson={downloadProjectJson}
+          />
+        )}
+
+        {authDialogOpen && (
+          <AuthDialog open={authDialogOpen} onOpenChange={setAuthDialogOpen} />
+        )}
+
+        {migrationDialogOpen && (
+          <CloudMigrationDialog
+            open={migrationDialogOpen}
+            onOpenChange={setMigrationDialogOpen}
+            project={project}
+            onExportBackup={downloadPortableBackup}
+            onMigrated={(_cid, rev) => {
+              void cloudSync?.markProjectSynced(project, rev);
+            }}
+          />
+        )}
+
+        {conflictDialogOpen && cloudSync?.cloudStatus.conflict && (
+          <CloudConflictDialog
+            open={conflictDialogOpen}
+            onOpenChange={setConflictDialogOpen}
+            conflict={cloudSync.cloudStatus.conflict}
+            onResolve={async (choice) => {
+              await cloudSync.resolveConflict(project, choice, (remoteProj) => {
+                context.updateProject(() => remoteProj);
+              });
+            }}
           />
         )}
 

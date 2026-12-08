@@ -44,6 +44,8 @@ import type { SiteProject, SiteVersion } from '@/lib/editor-types';
 import { storage } from '@/lib/storage/idb';
 import { getProjectHomepage } from '@/features/pages/page-hierarchy';
 import { useToast } from '@/hooks/use-toast';
+import { useOptionalAuth } from '@/features/auth/auth-provider';
+import { buildCloudAssetLoader } from '@/features/cloud-assets/cloud-asset-client';
 import { compileWebsiteExport, runExportPreflightPipeline } from '../core/export-compiler';
 import {
   createDefaultExportConfig,
@@ -82,6 +84,7 @@ export function ExportDialog({
   onDownloadProjectJson,
 }: ExportDialogProps) {
   const { toast } = useToast();
+  const auth = useOptionalAuth();
   const [config, setConfig] = useState<ExportConfig>(() => ({
     ...createDefaultExportConfig(project),
     ...(initialTarget ? { target: initialTarget } : {}),
@@ -178,8 +181,9 @@ export function ExportDialog({
 
     try {
       const mediaAssets = await storage.listMedia().catch(() => []);
+      const cloudAssetLoader = auth ? buildCloudAssetLoader(() => auth.getIdToken(false)) : undefined;
       const res = await compileWebsiteExport(project, config, {
-        loaders: { mediaAssets, versions },
+        loaders: { mediaAssets, versions, cloudAssetLoader },
         onProgress: (ev) => setProgress(ev),
         signal: controller.signal,
         generateZip: downloadZip,
@@ -530,7 +534,7 @@ export function ExportDialog({
                       />
                     </label>
                     <label className="flex items-center justify-between gap-2 rounded border border-border px-2.5 py-1.5">
-                      <span>SEO & Redirects</span>
+                      <span>SEO &amp; Redirects</span>
                       <Switch
                         checked={config.includeSeoFiles && config.includeRedirects}
                         onCheckedChange={(checked) =>
@@ -539,6 +543,15 @@ export function ExportDialog({
                             includeSeoFiles: checked,
                             includeRedirects: checked,
                           }))
+                        }
+                      />
+                    </label>
+                    <label className="col-span-2 flex items-center justify-between gap-2 rounded border border-border px-2.5 py-1.5">
+                      <span>Allow degraded export if referenced assets are missing</span>
+                      <Switch
+                        checked={Boolean(config.allowDegradedMissingAssets)}
+                        onCheckedChange={(checked) =>
+                          setConfig((c) => ({ ...c, allowDegradedMissingAssets: checked }))
                         }
                       />
                     </label>

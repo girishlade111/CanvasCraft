@@ -14,6 +14,9 @@ import { evaluateSyncConflict, parseTabSyncMessage } from '@/lib/tab-sync';
 import { EditorEngineStore, getActivePageBlocks, normalizeIncomingProject } from '@/editor/store/editor-store';
 import { recordProjectOpened, buildProjectMetadata } from '@/features/projects/metadata';
 import { createProjectVersionSnapshot } from '@/features/versions/version-manager';
+import { useOptionalAuth } from '@/features/auth/auth-provider';
+import { useOptionalCloudSync } from '@/features/cloud-sync/cloud-sync-context';
+import { isProjectVisibleForSession } from '@/features/cloud-sync/account-cache-scope';
 import {
   buildStableEditorActions,
   EditorStoreContext,
@@ -27,6 +30,13 @@ export function EditorProvider({
   initialSiteId?: string | null;
 }) {
   const { toast } = useToast();
+  const auth = useOptionalAuth();
+  const cloudSync = useOptionalCloudSync();
+  const authRef = useRef(auth);
+  authRef.current = auth;
+  const cloudSyncRef = useRef(cloudSync);
+  cloudSyncRef.current = cloudSync;
+
   const clientIdRef = useRef(uid('tab'));
   const channelRef = useRef<BroadcastChannel | null>(null);
   const conflictNoticeAtRef = useRef(0);
@@ -75,6 +85,7 @@ export function EditorProvider({
       },
       onPersisted: (savedProject) => {
         storage.setActiveSiteId(savedProject.id);
+        void cloudSyncRef.current?.notifyLocalSaved(savedProject);
       },
     });
   }
@@ -119,9 +130,11 @@ export function EditorProvider({
         let target: SiteProject | null = null;
         let corruptedRecord: { siteId: string; raw: unknown; result: NormalizeResult } | null = null;
 
+        const activeUid = authRef.current?.user?.uid ?? null;
         if (paramId) {
           const stored = await storage.getSite(paramId);
-          if (stored) {
+          const storedMeta = await storage.getProjectMeta(paramId).catch(() => null);
+          if (stored && isProjectVisibleForSession(storedMeta || undefined, activeUid)) {
             const result = normalizeIncomingProject(stored);
             if (result.fatal) {
               corruptedRecord = { siteId: paramId, raw: stored, result };
@@ -131,14 +144,47 @@ export function EditorProvider({
                 console.warn('[CanvasCraft] Normalized stored project:', result.repairs);
               }
             }
+          } else if (activeUid && authRef.current?.envStatus.cloudConfigured) {
+            const tok = await authRef.current.getIdToken(false);
+            if (tok) {
+              const resp = await fetch(`/api/projects/${encodeURIComponent(paramId)}`, {
+                headers: { Authorization: `Bearer ${tok}` },
+                cache: 'no-store',
+              }).catch(() => null);
+              if (resp && resp.ok) {
+                const remote = (await resp.json()) as {
+                  project: { currentRevision: number };
+                  document: SiteProject;
+                };
+                const norm = normalizeIncomingProject(remote.document);
+                if (!norm.fatal) {
+                  target = norm.project;
+                  await storage.saveSiteWithMeta(target, {
+                    ...buildProjectMetadata(target),
+                    storageMode: 'CLOUD_SYNCED',
+                    ownerId: activeUid,
+                    workspaceId: authRef.current.workspace?.id ?? null,
+                    cloudRevision: remote.project.currentRevision,
+                    lastSyncedAt: Date.now(),
+                  });
+                }
+              }
+            }
           }
         }
 
         if (!target && !corruptedRecord) {
-          const all = await storage.listSites();
-          if (all.length > 0) {
-            all.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-            const firstStored = all[0];
+          const [allRaw, allMetas] = await Promise.all([
+            storage.listSites(),
+            storage.listProjectMeta().catch(() => []),
+          ]);
+          const metaMap = new Map(allMetas.map((m) => [m.id, m]));
+          const visibleList = allRaw.filter((s) =>
+            isProjectVisibleForSession(metaMap.get(s.id), activeUid)
+          );
+          if (visibleList.length > 0) {
+            visibleList.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+            const firstStored = visibleList[0];
             const result = normalizeIncomingProject(firstStored);
             if (result.fatal) {
               corruptedRecord = { siteId: firstStored.id || paramId || 'unknown', raw: firstStored, result };
@@ -201,6 +247,7 @@ export function EditorProvider({
         store.loadProjectClean(target);
         autosaveRef.current?.setPaused(false);
         autosaveRef.current?.loadProject(target, true);
+        void cloudSyncRef.current?.bindLoadedProject(target);
         void recordProjectOpened(target.id, target);
 
         const siteVersions = await storage.listVersions(target.id);
