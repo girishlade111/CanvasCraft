@@ -7,6 +7,44 @@ export const CANVAS_BRIDGE_VERSION = 1 as const;
 
 const SafeIdSchema = z.string().min(1).max(200);
 const DeviceSchema = z.enum(['desktop', 'tablet', 'mobile']);
+const FiniteCoordSchema = z.number().finite().min(-100_000).max(100_000);
+const FiniteDimSchema = z.number().finite().min(0).max(100_000);
+
+export const BridgeRectSchema = z.object({
+  left: FiniteCoordSchema,
+  top: FiniteCoordSchema,
+  right: FiniteCoordSchema,
+  bottom: FiniteCoordSchema,
+  width: FiniteDimSchema,
+  height: FiniteDimSchema,
+});
+
+const RectsMapSchema = z
+  .record(SafeIdSchema, BridgeRectSchema)
+  .refine((obj) => Object.keys(obj).length <= 2000, 'Too many geometry entries');
+
+export const BridgeDragSourceSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('new'),
+    blockType: z.string().refine((val) => blockRegistry.has(val), 'Unknown block type'),
+  }),
+  z.object({
+    kind: z.literal('existing'),
+    blockId: SafeIdSchema,
+  }),
+]);
+
+export const BridgeDropTargetSchema = z.object({
+  valid: z.boolean(),
+  kind: z.enum(['before', 'after', 'inside-empty', 'inside-append', 'invalid']),
+  parentId: SafeIdSchema.optional(),
+  index: z.number().int().min(0).max(5000),
+  orientation: z.enum(['horizontal', 'vertical']),
+  indicatorRect: BridgeRectSchema.optional(),
+  containerRect: BridgeRectSchema.optional(),
+  targetBlockId: SafeIdSchema.optional(),
+  reason: z.string().max(300).optional(),
+});
 
 const BaseEnvelope = z.object({
   protocol: z.literal(CANVAS_BRIDGE_PROTOCOL),
@@ -29,6 +67,7 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
     activeLang: z.string().min(1).max(20),
     device: DeviceSchema,
     selectedId: SafeIdSchema.nullable(),
+    selectedIds: z.array(SafeIdSchema).max(500).optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('UPDATE_THEME'),
@@ -42,10 +81,32 @@ export const EditorToCanvasMessageSchema = z.discriminatedUnion('type', [
   BaseEnvelope.extend({
     type: z.literal('UPDATE_SELECTION'),
     selectedId: SafeIdSchema.nullable(),
+    selectedIds: z.array(SafeIdSchema).max(500).optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('UPDATE_HOVER'),
     hoveredId: SafeIdSchema.nullable(),
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('UPDATE_TOOL'),
+    activeTool: z.enum(['select', 'hand']),
+    interactionDisabled: z.boolean().optional(),
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('UPDATE_ACTIVE_DRAG'),
+    dragSource: BridgeDragSourceSchema.nullable(),
+    label: z.string().max(120).optional(),
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('PREVIEW_BLOCK_STYLE'),
+    projectId: SafeIdSchema,
+    blockId: SafeIdSchema,
+    device: DeviceSchema,
+    stylePatch: z.record(z.string(), z.union([z.string().max(120), z.number().finite()])).nullable(),
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('REQUEST_MEASUREMENTS'),
+    projectId: SafeIdSchema,
   }),
 ]);
 
@@ -62,6 +123,9 @@ export const CanvasToEditorMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('SELECT_ELEMENT'),
     projectId: SafeIdSchema,
     blockId: SafeIdSchema.nullable(),
+    shiftKey: z.boolean().optional(),
+    metaKey: z.boolean().optional(),
+    ctrlKey: z.boolean().optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('HOVER_ELEMENT'),
@@ -82,6 +146,7 @@ export const CanvasToEditorMessageSchema = z.discriminatedUnion('type', [
     blockType: z.string().refine((val) => blockRegistry.has(val), 'Unknown block type'),
     index: z.number().int().min(0).max(5000).optional(),
     parentId: SafeIdSchema.optional(),
+    interactionId: z.string().max(120).optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('REQUEST_ELEMENT_MOVE'),
@@ -89,6 +154,7 @@ export const CanvasToEditorMessageSchema = z.discriminatedUnion('type', [
     blockId: SafeIdSchema,
     toIndex: z.number().int().min(0).max(5000),
     targetParentId: SafeIdSchema.optional(),
+    interactionId: z.string().max(120).optional(),
   }),
   BaseEnvelope.extend({
     type: z.literal('REQUEST_ELEMENT_DELETE'),
@@ -103,11 +169,52 @@ export const CanvasToEditorMessageSchema = z.discriminatedUnion('type', [
   BaseEnvelope.extend({
     type: z.literal('KEY_ACTION'),
     projectId: SafeIdSchema,
-    action: z.enum(['undo', 'redo', 'save', 'escape', 'delete']),
+    action: z.enum([
+      'undo',
+      'redo',
+      'save',
+      'escape',
+      'delete',
+      'duplicate',
+      'copy',
+      'paste',
+      'tool_select',
+      'tool_hand',
+      'fit',
+      'zoom_in',
+      'zoom_out',
+      'zoom_reset',
+      'move_up',
+      'move_down',
+      'help',
+    ]),
   }),
   BaseEnvelope.extend({
     type: z.literal('CONTENT_SIZE_CHANGED'),
-    height: z.number().finite().min(0).max(100_000),
+    height: FiniteDimSchema,
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('ELEMENT_GEOMETRY_UPDATE'),
+    projectId: SafeIdSchema,
+    revision: z.number().int().min(0),
+    stageWidth: FiniteDimSchema,
+    stageHeight: FiniteDimSchema,
+    rects: RectsMapSchema,
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('CONTEXT_MENU_REQUEST'),
+    projectId: SafeIdSchema,
+    blockId: SafeIdSchema.nullable(),
+    clientX: FiniteCoordSchema,
+    clientY: FiniteCoordSchema,
+  }),
+  BaseEnvelope.extend({
+    type: z.literal('DROP_TARGET_CHANGED'),
+    projectId: SafeIdSchema,
+    target: BridgeDropTargetSchema.nullable(),
+    clientX: FiniteCoordSchema.optional(),
+    clientY: FiniteCoordSchema.optional(),
+    dragLabel: z.string().max(120).optional(),
   }),
 ]);
 
@@ -132,6 +239,7 @@ export type EditorToCanvasMessage =
       activeLang: string;
       device: PreviewDevice;
       selectedId: string | null;
+      selectedIds?: string[];
     }
   | {
       protocol: typeof CANVAS_BRIDGE_PROTOCOL;
@@ -154,6 +262,7 @@ export type EditorToCanvasMessage =
       sessionId: string;
       type: 'UPDATE_SELECTION';
       selectedId: string | null;
+      selectedIds?: string[];
     }
   | {
       protocol: typeof CANVAS_BRIDGE_PROTOCOL;
@@ -161,6 +270,39 @@ export type EditorToCanvasMessage =
       sessionId: string;
       type: 'UPDATE_HOVER';
       hoveredId: string | null;
+    }
+  | {
+      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+      version: typeof CANVAS_BRIDGE_VERSION;
+      sessionId: string;
+      type: 'UPDATE_TOOL';
+      activeTool: 'select' | 'hand';
+      interactionDisabled?: boolean;
+    }
+  | {
+      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+      version: typeof CANVAS_BRIDGE_VERSION;
+      sessionId: string;
+      type: 'UPDATE_ACTIVE_DRAG';
+      dragSource: z.infer<typeof BridgeDragSourceSchema> | null;
+      label?: string;
+    }
+  | {
+      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+      version: typeof CANVAS_BRIDGE_VERSION;
+      sessionId: string;
+      type: 'PREVIEW_BLOCK_STYLE';
+      projectId: string;
+      blockId: string;
+      device: PreviewDevice;
+      stylePatch: Record<string, string | number> | null;
+    }
+  | {
+      protocol: typeof CANVAS_BRIDGE_PROTOCOL;
+      version: typeof CANVAS_BRIDGE_VERSION;
+      sessionId: string;
+      type: 'REQUEST_MEASUREMENTS';
+      projectId: string;
     };
 
 export type CanvasToEditorMessage = z.infer<typeof CanvasToEditorMessageSchema>;

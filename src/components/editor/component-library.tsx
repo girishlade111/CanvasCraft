@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { blockRegistry, type BlockCategory } from '@/editor/registry';
 import { useEditorActions } from '@/editor/selectors/use-editor-selectors';
+import { setActiveDragSession } from '@/editor/canvas/drag-drop/drag-session';
 
 const groups: BlockCategory[] = ['Structure', 'Content', 'Conversion', 'Business'];
 
@@ -50,7 +51,13 @@ export default function ComponentLibrary() {
                     onDragStart={(event) => {
                       event.dataTransfer.setData('application/x-canvascraft-type', definition.type);
                       event.dataTransfer.effectAllowed = 'copy';
+                      setActiveDragSession({
+                        source: { kind: 'new', blockType: definition.type },
+                        label: definition.displayName,
+                        startedAt: Date.now(),
+                      });
                     }}
+                    onDragEnd={() => setActiveDragSession(null)}
                     onClick={() => addBlock(definition.type)}
                     title={definition.description}
                     className="flex h-9 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-raised active:bg-active"
