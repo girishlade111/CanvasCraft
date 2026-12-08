@@ -1,0 +1,2011 @@
+{
+ "url": "http://localhost:9002/",
+ "at": "2026-12-07T17:02:55.588Z",
+ "allow": [],
+ "viewports": [
+  {
+   "width": 1440,
+   "height": 900,
+   "load": "load",
+   "screens": 5,
+   "filled": [
+    0.5,
+    0.59,
+    0.4,
+    0.7,
+    0.42
+   ],
+   "motion": {
+    "elements": 0,
+    "css": 0,
+    "transitions": 0,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 1440,
+     "h": 900
+    },
+    "page": {
+     "height": 3928,
+     "screens": 4.4,
+     "words": 191,
+     "img": 5,
+     "video": 0,
+     "canvas": 0,
+     "svg": 9,
+     "sections": 4,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 0,
+     "uiAbuse": false,
+     "realPictures": 5,
+     "videoCount": 0,
+     "uiPictures": 0,
+     "pictureSamples": [
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph"
+     ],
+     "blendText": 0,
+     "sideScrollers": 0,
+     "brokenImages": [],
+     "emoji": [],
+     "videosNoPoster": 0
+    },
+    "hero": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "chars": 32,
+     "lines": 1,
+     "size": 72,
+     "vw": 5,
+     "font": "GeistSans",
+     "weight": 700,
+     "tracking": -0.05,
+     "leading": 1,
+     "top": 217,
+     "tag": "h1",
+     "kind": "heading",
+     "align": "left",
+     "position": "left"
+    },
+    "h1": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "lines": 1,
+     "size": 72,
+     "font": "GeistSans"
+    },
+    "headings": [
+     {
+      "text": "Build modern websites, visually.",
+      "words": 4,
+      "chars": 32,
+      "lines": 1,
+      "size": 72,
+      "vw": 5,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "left",
+      "widthRatio": 0.71,
+      "top": 217,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Features",
+      "words": 1,
+      "chars": 8,
+      "lines": 1,
+      "size": 48,
+      "vw": 3.3,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 0.13,
+      "top": 1688,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Start with a Template",
+      "words": 4,
+      "chars": 21,
+      "lines": 1,
+      "size": 48,
+      "vw": 3.3,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 0.32,
+      "top": 2609,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Build it your way",
+      "words": 4,
+      "chars": 17,
+      "lines": 1,
+      "size": 48,
+      "vw": 3.3,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.43,
+      "top": 3447,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 4,
+     "maxLines": 1,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 3,
+     "medianWords": 4,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "GeistSans",
+       "share": 1,
+       "mono": false
+      }
+     ],
+     "familyCount": 1,
+     "sizes": [
+      12,
+      14,
+      16,
+      18,
+      20,
+      48,
+      72
+     ],
+     "sizeCount": 7,
+     "notLoaded": [],
+     "body": {
+      "font": "GeistSans",
+      "size": 14,
+      "leading": 1.63,
+      "weight": 400,
+      "tracking": 0,
+      "contrast": 7.9
+     },
+     "measureChars": 68,
+     "max": {
+      "size": 72,
+      "vw": 5,
+      "font": "GeistSans",
+      "text": "Build modern websites, visually."
+     },
+     "monoShare": 0,
+     "monoProseShare": 0,
+     "monoFamilies": [],
+     "monoSamples": [],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0,
+     "centerShare": 0.74,
+     "smallText": 1
+    },
+    "eyebrows": [
+     {
+      "text": "Powerful by Design",
+      "above": "Build it your way",
+      "upper": false,
+      "tracked": false,
+      "mono": false,
+      "pill": true,
+      "size": 12,
+      "top": 3409
+     }
+    ],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#030712",
+     "bodyBgHsl": {
+      "h": 224,
+      "s": 0.71,
+      "l": 0.04
+     },
+     "dark": true,
+     "sectionBgs": [
+      {
+       "color": "#030712",
+       "top": 57,
+       "hsl": {
+        "h": 224,
+        "s": 0.71,
+        "l": 0.04
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#9ca3af",
+       "share": 0.78
+      },
+      {
+       "color": "#f9fafb",
+       "share": 0.22
+      }
+     ],
+     "button": {
+      "bg": "#3b82f6",
+      "hsl": {
+       "h": 217,
+       "s": 0.91,
+       "l": 0.6
+      },
+      "fg": "#f9fafb"
+     },
+     "lowContrast": [
+      {
+       "text": "Start Building for Free",
+       "ratio": 3.5,
+       "need": 4.5,
+       "size": 18,
+       "fg": "#f9fafb",
+       "bg": "#3b82f6"
+      },
+      {
+       "text": "Explore the Editor",
+       "ratio": 3.5,
+       "need": 4.5,
+       "size": 14,
+       "fg": "#f9fafb",
+       "bg": "#3b82f6"
+      }
+     ]
+    },
+    "buttons": {
+     "count": 2,
+     "inHero": 1,
+     "radius": 8,
+     "height": 48,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Start Building for Free"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 5,
+     "shadowOverlay": 0,
+     "shadowSamples": [
+      "div.relative.rounded-xl → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(59, 130",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0"
+     ],
+     "gradients": 0,
+     "scrims": 3,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 2,
+     "hairlineSamples": [
+      "header.sticky.top-0 1440px",
+      "div.rounded-b-lg.border-t 1278px"
+     ],
+     "outlinedBoxes": 10,
+     "dashed": 0,
+     "blurred": 1,
+     "roundedBoxes": 11,
+     "boxRadius": 8,
+     "squareMedia": 0,
+     "roundedMedia": 5,
+     "mediaRadius": 8,
+     "textShadow": 0,
+     "cardRows": [
+      {
+       "count": 5,
+       "iconTopped": true,
+       "rounded": true,
+       "top": 1856
+      }
+     ]
+    },
+    "heroMedia": [
+     {
+      "type": "img",
+      "ratio": 0.28
+     }
+    ],
+    "nav": {
+     "links": 2,
+     "fixed": true,
+     "height": 57,
+     "floatingPill": false,
+     "blur": true
+    },
+    "fontsLoaded": [
+     "geistsans",
+     "geistsans fallback"
+    ]
+   },
+   "layout": {
+    "viewport": {
+     "w": 1440,
+     "h": 900
+    },
+    "pageH": 3928,
+    "margins": {
+     "left": 0,
+     "right": 159
+    },
+    "sections": [
+     {
+      "sel": "div.absolute.top-0",
+      "tag": "div",
+      "top": 57,
+      "height": 1535,
+      "words": 0,
+      "media": 0,
+      "middle": 0,
+      "heading": null,
+      "left": null,
+      "right": null,
+      "textLeft": null,
+      "textRight": null,
+      "fullBleed": false,
+      "footer": false,
+      "hero": true,
+      "continues": true,
+      "pinned": false
+     },
+     {
+      "sel": "div.container.relative",
+      "tag": "div",
+      "top": 217,
+      "height": 288,
+      "words": 27,
+      "media": 0,
+      "middle": 0,
+      "heading": null,
+      "left": 199,
+      "right": 615,
+      "textLeft": 199,
+      "textRight": 615,
+      "fullBleed": false,
+      "footer": false,
+      "hero": true,
+      "continues": true,
+      "pinned": false
+     },
+     {
+      "sel": "div.container.max-w-screen-xl",
+      "tag": "div",
+      "top": 601,
+      "height": 831,
+      "words": 0,
+      "media": 1,
+      "middle": 0,
+      "heading": null,
+      "left": 81,
+      "right": 159,
+      "textLeft": null,
+      "textRight": null,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": true,
+      "pinned": false
+     },
+     {
+      "sel": "section#features.container.space-y-12",
+      "tag": "section",
+      "top": 1592,
+      "height": 889,
+      "words": 100,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Features",
+       "size": 48,
+       "tag": "h2"
+      },
+      "left": 218,
+      "right": 387,
+      "textLeft": 218,
+      "textRight": 387,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#templates.bg-secondary/30.py-16",
+      "tag": "section",
+      "top": 2481,
+      "height": 749,
+      "words": 20,
+      "media": 3,
+      "middle": 0,
+      "heading": {
+       "text": "Start with a Template",
+       "size": 48,
+       "tag": "h2"
+      },
+      "left": 1,
+      "right": 161,
+      "textLeft": 17,
+      "textRight": 438,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#showcase.py-16.md:py-24",
+      "tag": "section",
+      "top": 3229,
+      "height": 603,
+      "words": 39,
+      "media": 1,
+      "middle": 73,
+      "heading": {
+       "text": "Build it your way",
+       "size": 48,
+       "tag": "h2"
+      },
+      "left": 0,
+      "right": 161,
+      "textLeft": 0,
+      "textRight": 848,
+      "fullBleed": false,
+      "footer": true,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     }
+    ],
+    "gaps": [],
+    "h1s": [
+     {
+      "text": "Build modern websites, visually.",
+      "size": 72,
+      "top": 217,
+      "firstScreen": true
+     }
+    ],
+    "edgeText": [
+     {
+      "text": "Powerful by Design",
+      "side": "left",
+      "px": 11
+     },
+     {
+      "text": "Combine components to create unique layouts. From ",
+      "side": "left",
+      "px": 0
+     }
+    ],
+    "edges": [
+     {
+      "x": 0,
+      "n": 2
+     },
+     {
+      "x": 17,
+      "n": 1
+     },
+     {
+      "x": 454,
+      "n": 1
+     },
+     {
+      "x": 892,
+      "n": 1
+     }
+    ],
+    "leftBlocks": 5,
+    "bodySize": 14,
+    "stage": false,
+    "explains": true,
+    "slivers": [],
+    "voidShare": 0.16,
+    "voidBox": {
+     "x": 1020,
+     "y": 120,
+     "w": 420,
+     "h": 480
+    }
+   },
+   "app": {
+    "viewport": {
+     "w": 1440,
+     "h": 900
+    },
+    "dark": true,
+    "ground": "#030712",
+    "sidebar": null,
+    "topbar": {
+     "h": 57
+    },
+    "canvas": {
+     "left": 0,
+     "right": 16
+    },
+    "hero": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "chars": 32,
+     "lines": 1,
+     "size": 72,
+     "vw": 5,
+     "font": "GeistSans",
+     "weight": 700,
+     "tracking": -0.05,
+     "leading": 1,
+     "top": 217,
+     "tag": "h1",
+     "kind": "heading",
+     "align": "left",
+     "position": "left"
+    },
+    "charts": 0,
+    "layout": {
+     "panels": 8,
+     "firstScreen": 0,
+     "ragged": [],
+     "voids": [
+      {
+       "gap": 80,
+       "at": 2979,
+       "panel": "Portfolio"
+      }
+     ]
+    },
+    "tiles": 0,
+    "panels": {
+     "count": 8,
+     "radii": [
+      [
+       8,
+       8
+      ]
+     ],
+     "heavyBorders": 0,
+     "borderSamples": [],
+     "heavyShadows": 0,
+     "softShadows": 3,
+     "shadowSamples": [],
+     "glass": 0
+    },
+    "chips": {
+     "count": 5,
+     "hues": 1,
+     "samples": [
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      }
+     ]
+    },
+    "numbers": {
+     "cells": 0,
+     "leftAligned": 0,
+     "figures": 0,
+     "tabularShare": null,
+     "kpiMax": null
+    },
+    "rows": null,
+    "chartHues": 0,
+    "placeholders": [],
+    "type": {
+     "under13": 0.01,
+     "tiny": 0,
+     "tinySamples": [],
+     "sizes": [
+      12,
+      14,
+      16,
+      18,
+      20,
+      48,
+      72
+     ]
+    },
+    "title": {
+     "text": "Build modern websites, visually.",
+     "size": 72,
+     "top": 217
+    },
+    "colourShare": 0.011
+   },
+   "consoleErrors": []
+  },
+  {
+   "width": 768,
+   "height": 1024,
+   "load": "load",
+   "screens": 4,
+   "filled": [
+    0.64,
+    0.36,
+    0.89,
+    0.58
+   ],
+   "motion": {
+    "elements": 0,
+    "css": 0,
+    "transitions": 0,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 768,
+     "h": 1024
+    },
+    "page": {
+     "height": 3728,
+     "screens": 3.6,
+     "words": 191,
+     "img": 5,
+     "video": 0,
+     "canvas": 0,
+     "svg": 9,
+     "sections": 4,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 0,
+     "uiAbuse": false,
+     "realPictures": 5,
+     "videoCount": 0,
+     "uiPictures": 0,
+     "pictureSamples": [
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph"
+     ],
+     "blendText": 0,
+     "sideScrollers": 0,
+     "brokenImages": [],
+     "emoji": [],
+     "videosNoPoster": 0
+    },
+    "hero": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "chars": 32,
+     "lines": 2,
+     "size": 72,
+     "vw": 9.4,
+     "font": "GeistSans",
+     "weight": 700,
+     "tracking": -0.05,
+     "leading": 1,
+     "top": 185,
+     "tag": "h1",
+     "kind": "heading",
+     "align": "left",
+     "position": "left"
+    },
+    "h1": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "lines": 2,
+     "size": 72,
+     "font": "GeistSans"
+    },
+    "headings": [
+     {
+      "text": "Build modern websites, visually.",
+      "words": 4,
+      "chars": 32,
+      "lines": 2,
+      "size": 72,
+      "vw": 9.4,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 1,
+      "top": 185,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Features",
+      "words": 1,
+      "chars": 8,
+      "lines": 1,
+      "size": 48,
+      "vw": 6.3,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 0.25,
+      "top": 1327,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Start with a Template",
+      "words": 4,
+      "chars": 21,
+      "lines": 1,
+      "size": 48,
+      "vw": 6.3,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 0.6,
+      "top": 2337,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Build it your way",
+      "words": 4,
+      "chars": 17,
+      "lines": 1,
+      "size": 48,
+      "vw": 6.3,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.48,
+      "top": 3272,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 4,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 3,
+     "medianWords": 4,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "GeistSans",
+       "share": 1,
+       "mono": false
+      }
+     ],
+     "familyCount": 1,
+     "sizes": [
+      12,
+      14,
+      16,
+      18,
+      20,
+      48,
+      72
+     ],
+     "sizeCount": 7,
+     "notLoaded": [],
+     "body": {
+      "font": "GeistSans",
+      "size": 14,
+      "leading": 1.63,
+      "weight": 400,
+      "tracking": 0,
+      "contrast": 7.9
+     },
+     "measureChars": 41,
+     "max": {
+      "size": 72,
+      "vw": 9.4,
+      "font": "GeistSans",
+      "text": "Build modern websites, visually."
+     },
+     "monoShare": 0,
+     "monoProseShare": 0,
+     "monoFamilies": [],
+     "monoSamples": [],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0,
+     "centerShare": 0.74,
+     "smallText": 1
+    },
+    "eyebrows": [
+     {
+      "text": "Powerful by Design",
+      "above": "Build it your way",
+      "upper": false,
+      "tracked": false,
+      "mono": false,
+      "pill": true,
+      "size": 12,
+      "top": 3234
+     }
+    ],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#030712",
+     "bodyBgHsl": {
+      "h": 224,
+      "s": 0.71,
+      "l": 0.04
+     },
+     "dark": true,
+     "sectionBgs": [
+      {
+       "color": "#030712",
+       "top": 57,
+       "hsl": {
+        "h": 224,
+        "s": 0.71,
+        "l": 0.04
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#9ca3af",
+       "share": 0.78
+      },
+      {
+       "color": "#f9fafb",
+       "share": 0.22
+      }
+     ],
+     "button": {
+      "bg": "#3b82f6",
+      "hsl": {
+       "h": 217,
+       "s": 0.91,
+       "l": 0.6
+      },
+      "fg": "#f9fafb"
+     },
+     "lowContrast": [
+      {
+       "text": "Start Building for Free",
+       "ratio": 3.5,
+       "need": 4.5,
+       "size": 18,
+       "fg": "#f9fafb",
+       "bg": "#3b82f6"
+      },
+      {
+       "text": "Explore the Editor",
+       "ratio": 3.5,
+       "need": 4.5,
+       "size": 14,
+       "fg": "#f9fafb",
+       "bg": "#3b82f6"
+      }
+     ]
+    },
+    "buttons": {
+     "count": 2,
+     "inHero": 1,
+     "radius": 8,
+     "height": 48,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Start Building for Free"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 5,
+     "shadowOverlay": 0,
+     "shadowSamples": [
+      "div.relative.rounded-xl → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(59, 130",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0"
+     ],
+     "gradients": 0,
+     "scrims": 3,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 2,
+     "hairlineSamples": [
+      "header.sticky.top-0 768px",
+      "div.rounded-b-lg.border-t 766px"
+     ],
+     "outlinedBoxes": 10,
+     "dashed": 0,
+     "blurred": 1,
+     "roundedBoxes": 11,
+     "boxRadius": 8,
+     "squareMedia": 0,
+     "roundedMedia": 5,
+     "mediaRadius": 8,
+     "textShadow": 0,
+     "cardRows": [
+      {
+       "count": 5,
+       "iconTopped": true,
+       "rounded": true,
+       "top": 1495
+      }
+     ]
+    },
+    "heroMedia": [
+     {
+      "type": "img",
+      "ratio": 0.4
+     }
+    ],
+    "nav": {
+     "links": 2,
+     "fixed": true,
+     "height": 57,
+     "floatingPill": false,
+     "blur": true
+    },
+    "fontsLoaded": [
+     "geistsans"
+    ]
+   },
+   "layout": {
+    "viewport": {
+     "w": 768,
+     "h": 1024
+    },
+    "pageH": 3728,
+    "margins": {
+     "left": 0,
+     "right": 1
+    },
+    "sections": [
+     {
+      "sel": "section.relative.py-24",
+      "tag": "section",
+      "top": 57,
+      "height": 1222,
+      "words": 31,
+      "media": 1,
+      "middle": 0,
+      "heading": {
+       "text": "Build modern websites, visually.",
+       "size": 72,
+       "tag": "h1"
+      },
+      "left": 12,
+      "right": 12,
+      "textLeft": 12,
+      "textRight": 12,
+      "fullBleed": true,
+      "footer": false,
+      "hero": true,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#features.container.space-y-12",
+      "tag": "section",
+      "top": 1279,
+      "height": 963,
+      "words": 100,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Features",
+       "size": 48,
+       "tag": "h2"
+      },
+      "left": 28,
+      "right": 28,
+      "textLeft": 28,
+      "textRight": 28,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#templates.bg-secondary/30.py-16",
+      "tag": "section",
+      "top": 2241,
+      "height": 895,
+      "words": 20,
+      "media": 3,
+      "middle": 0,
+      "heading": {
+       "text": "Start with a Template",
+       "size": 48,
+       "tag": "h2"
+      },
+      "left": 1,
+      "right": 1,
+      "textLeft": 17,
+      "textRight": 77,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#showcase.py-16.md:py-24",
+      "tag": "section",
+      "top": 3136,
+      "height": 496,
+      "words": 39,
+      "media": 1,
+      "middle": 35,
+      "heading": {
+       "text": "Build it your way",
+       "size": 48,
+       "tag": "h2"
+      },
+      "left": 0,
+      "right": 1,
+      "textLeft": 0,
+      "textRight": 402,
+      "fullBleed": false,
+      "footer": true,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     }
+    ],
+    "gaps": [],
+    "h1s": [
+     {
+      "text": "Build modern websites, visually.",
+      "size": 72,
+      "top": 185,
+      "firstScreen": true
+     }
+    ],
+    "edgeText": [
+     {
+      "text": "Powerful by Design",
+      "side": "left",
+      "px": 11
+     },
+     {
+      "text": "Combine components to create unique layouts. From ",
+      "side": "left",
+      "px": 0
+     }
+    ],
+    "edges": [
+     {
+      "x": 0,
+      "n": 2
+     },
+     {
+      "x": 17,
+      "n": 2
+     },
+     {
+      "x": 417,
+      "n": 1
+     }
+    ],
+    "leftBlocks": 5,
+    "bodySize": 14,
+    "stage": false,
+    "explains": true,
+    "slivers": [],
+    "voidShare": 0,
+    "voidBox": null
+   },
+   "app": {
+    "viewport": {
+     "w": 768,
+     "h": 1024
+    },
+    "dark": true,
+    "ground": "#030712",
+    "sidebar": null,
+    "topbar": {
+     "h": 57
+    },
+    "canvas": {
+     "left": 0,
+     "right": 1
+    },
+    "hero": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "chars": 32,
+     "lines": 2,
+     "size": 72,
+     "vw": 9.4,
+     "font": "GeistSans",
+     "weight": 700,
+     "tracking": -0.05,
+     "leading": 1,
+     "top": 185,
+     "tag": "h1",
+     "kind": "heading",
+     "align": "left",
+     "position": "left"
+    },
+    "charts": 0,
+    "layout": {
+     "panels": 8,
+     "firstScreen": 0,
+     "ragged": [],
+     "voids": [
+      {
+       "gap": 69,
+       "at": 2689,
+       "panel": "Portfolio"
+      }
+     ]
+    },
+    "tiles": 0,
+    "panels": {
+     "count": 8,
+     "radii": [
+      [
+       8,
+       8
+      ]
+     ],
+     "heavyBorders": 0,
+     "borderSamples": [],
+     "heavyShadows": 0,
+     "softShadows": 3,
+     "shadowSamples": [],
+     "glass": 0
+    },
+    "chips": {
+     "count": 5,
+     "hues": 1,
+     "samples": [
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      }
+     ]
+    },
+    "numbers": {
+     "cells": 0,
+     "leftAligned": 0,
+     "figures": 0,
+     "tabularShare": null,
+     "kpiMax": null
+    },
+    "rows": null,
+    "chartHues": 0,
+    "placeholders": [],
+    "type": {
+     "under13": 0.01,
+     "tiny": 0,
+     "tinySamples": [],
+     "sizes": [
+      12,
+      14,
+      16,
+      18,
+      20,
+      48,
+      72
+     ]
+    },
+    "title": {
+     "text": "Build modern websites, visually.",
+     "size": 72,
+     "top": 185
+    },
+    "colourShare": 0.026
+   },
+   "consoleErrors": []
+  },
+  {
+   "width": 390,
+   "height": 844,
+   "load": "load",
+   "screens": 5,
+   "filled": [
+    0.64,
+    0.26,
+    0.44,
+    0.99,
+    0.59
+   ],
+   "motion": {
+    "elements": 0,
+    "css": 0,
+    "transitions": 0,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 390,
+     "h": 844
+    },
+    "page": {
+     "height": 4073,
+     "screens": 4.8,
+     "words": 191,
+     "img": 5,
+     "video": 0,
+     "canvas": 0,
+     "svg": 9,
+     "sections": 4,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 0,
+     "uiAbuse": false,
+     "realPictures": 5,
+     "videoCount": 0,
+     "uiPictures": 0,
+     "pictureSamples": [
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph",
+      "image?url=https%3A%2F%2Fimages.unsplash.com%2Fph"
+     ],
+     "blendText": 0,
+     "sideScrollers": 0,
+     "brokenImages": [],
+     "emoji": [],
+     "videosNoPoster": 0
+    },
+    "hero": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "chars": 32,
+     "lines": 2,
+     "size": 48,
+     "vw": 12.3,
+     "font": "GeistSans",
+     "weight": 700,
+     "tracking": -0.05,
+     "leading": 1,
+     "top": 153,
+     "tag": "h1",
+     "kind": "heading",
+     "align": "left",
+     "position": "left"
+    },
+    "h1": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "lines": 2,
+     "size": 48,
+     "font": "GeistSans"
+    },
+    "headings": [
+     {
+      "text": "Build modern websites, visually.",
+      "words": 4,
+      "chars": 32,
+      "lines": 2,
+      "size": 48,
+      "vw": 12.3,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 1,
+      "top": 153,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Features",
+      "words": 1,
+      "chars": 8,
+      "lines": 1,
+      "size": 36,
+      "vw": 9.2,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1.11,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 0.37,
+      "top": 923,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Start with a Template",
+      "words": 4,
+      "chars": 21,
+      "lines": 1,
+      "size": 36,
+      "vw": 9.2,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1.11,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "center",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 2356,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Build it your way",
+      "words": 4,
+      "chars": 17,
+      "lines": 1,
+      "size": 36,
+      "vw": 9.2,
+      "font": "GeistSans",
+      "weight": 700,
+      "tracking": -0.05,
+      "leading": 1.11,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 1,
+      "top": 3469,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 4,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 3,
+     "medianWords": 4,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "GeistSans",
+       "share": 1,
+       "mono": false
+      }
+     ],
+     "familyCount": 1,
+     "sizes": [
+      12,
+      14,
+      16,
+      18,
+      20,
+      36,
+      48
+     ],
+     "sizeCount": 7,
+     "notLoaded": [],
+     "body": {
+      "font": "GeistSans",
+      "size": 16,
+      "leading": 1.5,
+      "weight": 400,
+      "tracking": 0,
+      "contrast": 7.9
+     },
+     "measureChars": 49,
+     "max": {
+      "size": 48,
+      "vw": 12.3,
+      "font": "GeistSans",
+      "text": "Build modern websites, visually."
+     },
+     "monoShare": 0,
+     "monoProseShare": 0,
+     "monoFamilies": [],
+     "monoSamples": [],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0,
+     "centerShare": 0.77,
+     "smallText": 1
+    },
+    "eyebrows": [
+     {
+      "text": "Powerful by Design",
+      "above": "Build it your way",
+      "upper": false,
+      "tracked": false,
+      "mono": false,
+      "pill": true,
+      "size": 12,
+      "top": 3431
+     }
+    ],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#030712",
+     "bodyBgHsl": {
+      "h": 224,
+      "s": 0.71,
+      "l": 0.04
+     },
+     "dark": true,
+     "sectionBgs": [
+      {
+       "color": "#030712",
+       "top": 57,
+       "hsl": {
+        "h": 224,
+        "s": 0.71,
+        "l": 0.04
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#9ca3af",
+       "share": 0.78
+      },
+      {
+       "color": "#f9fafb",
+       "share": 0.22
+      }
+     ],
+     "button": {
+      "bg": "#3b82f6",
+      "hsl": {
+       "h": 217,
+       "s": 0.91,
+       "l": 0.6
+      },
+      "fg": "#f9fafb"
+     },
+     "lowContrast": [
+      {
+       "text": "Start Building for Free",
+       "ratio": 3.5,
+       "need": 4.5,
+       "size": 18,
+       "fg": "#f9fafb",
+       "bg": "#3b82f6"
+      },
+      {
+       "text": "Explore the Editor",
+       "ratio": 3.5,
+       "need": 4.5,
+       "size": 14,
+       "fg": "#f9fafb",
+       "bg": "#3b82f6"
+      }
+     ]
+    },
+    "buttons": {
+     "count": 2,
+     "inHero": 1,
+     "radius": 8,
+     "height": 48,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Start Building for Free"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 5,
+     "shadowOverlay": 0,
+     "shadowSamples": [
+      "div.relative.rounded-xl → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(59, 130",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+      "div.group.relative → rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0"
+     ],
+     "gradients": 0,
+     "scrims": 3,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 2,
+     "hairlineSamples": [
+      "header.sticky.top-0 390px",
+      "div.rounded-b-lg.border-t 388px"
+     ],
+     "outlinedBoxes": 10,
+     "dashed": 0,
+     "blurred": 1,
+     "roundedBoxes": 11,
+     "boxRadius": 8,
+     "squareMedia": 0,
+     "roundedMedia": 5,
+     "mediaRadius": 8,
+     "textShadow": 0,
+     "cardRows": []
+    },
+    "heroMedia": [
+     {
+      "type": "img",
+      "ratio": 0.3
+     }
+    ],
+    "nav": {
+     "links": 2,
+     "fixed": true,
+     "height": 57,
+     "floatingPill": false,
+     "blur": true
+    },
+    "fontsLoaded": [
+     "geistsans"
+    ]
+   },
+   "layout": {
+    "viewport": {
+     "w": 390,
+     "h": 844
+    },
+    "pageH": 4073,
+    "margins": {
+     "left": 0,
+     "right": 14
+    },
+    "sections": [
+     {
+      "sel": "section.relative.py-24",
+      "tag": "section",
+      "top": 57,
+      "height": 834,
+      "words": 31,
+      "media": 1,
+      "middle": 0,
+      "heading": {
+       "text": "Build modern websites, visually.",
+       "size": 48,
+       "tag": "h1"
+      },
+      "left": 83,
+      "right": 115,
+      "textLeft": 2,
+      "textRight": 2,
+      "fullBleed": true,
+      "footer": false,
+      "hero": true,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#features.container.space-y-12",
+      "tag": "section",
+      "top": 891,
+      "height": 1402,
+      "words": 100,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Features",
+       "size": 36,
+       "tag": "h2"
+      },
+      "left": 25,
+      "right": 25,
+      "textLeft": 0,
+      "textRight": 0,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#templates.bg-secondary/30.py-16",
+      "tag": "section",
+      "top": 2292,
+      "height": 1073,
+      "words": 20,
+      "media": 3,
+      "middle": 0,
+      "heading": {
+       "text": "Start with a Template",
+       "size": 36,
+       "tag": "h2"
+      },
+      "left": 14,
+      "right": 14,
+      "textLeft": 14,
+      "textRight": 14,
+      "fullBleed": true,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#showcase.py-16.md:py-24",
+      "tag": "section",
+      "top": 3365,
+      "height": 632,
+      "words": 39,
+      "media": 1,
+      "middle": 0,
+      "heading": {
+       "text": "Build it your way",
+       "size": 36,
+       "tag": "h2"
+      },
+      "left": 0,
+      "right": 129,
+      "textLeft": 0,
+      "textRight": 0,
+      "fullBleed": true,
+      "footer": true,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     }
+    ],
+    "gaps": [],
+    "h1s": [
+     {
+      "text": "Build modern websites, visually.",
+      "size": 48,
+      "top": 153,
+      "firstScreen": true
+     }
+    ],
+    "edgeText": [
+     {
+      "text": "CanvasCraft is a no-code website builder that help",
+      "side": "left",
+      "px": 3
+     },
+     {
+      "text": "Everything you need to turn your idea into a stunn",
+      "side": "left",
+      "px": 0
+     },
+     {
+      "text": "Choose from a variety of professionally designed t",
+      "side": "left",
+      "px": 14
+     },
+     {
+      "text": "Powerful by Design",
+      "side": "left",
+      "px": 11
+     },
+     {
+      "text": "Build it your way",
+      "side": "left",
+      "px": 0
+     },
+     {
+      "text": "Combine components to create unique layouts. From ",
+      "side": "left",
+      "px": 0
+     }
+    ],
+    "edges": [
+     {
+      "x": 17,
+      "n": 3
+     },
+     {
+      "x": 0,
+      "n": 2
+     }
+    ],
+    "leftBlocks": 5,
+    "bodySize": 16,
+    "stage": false,
+    "explains": false,
+    "slivers": [],
+    "voidShare": 0,
+    "voidBox": null
+   },
+   "app": {
+    "viewport": {
+     "w": 390,
+     "h": 844
+    },
+    "dark": true,
+    "ground": "#030712",
+    "sidebar": null,
+    "topbar": {
+     "h": 57
+    },
+    "canvas": {
+     "left": 0,
+     "right": 0
+    },
+    "hero": {
+     "text": "Build modern websites, visually.",
+     "words": 4,
+     "chars": 32,
+     "lines": 2,
+     "size": 48,
+     "vw": 12.3,
+     "font": "GeistSans",
+     "weight": 700,
+     "tracking": -0.05,
+     "leading": 1,
+     "top": 153,
+     "tag": "h1",
+     "kind": "heading",
+     "align": "left",
+     "position": "left"
+    },
+    "charts": 0,
+    "layout": {
+     "panels": 0,
+     "firstScreen": 0,
+     "ragged": [],
+     "voids": []
+    },
+    "tiles": 0,
+    "panels": {
+     "count": 0,
+     "radii": [],
+     "heavyBorders": 0,
+     "borderSamples": [],
+     "heavyShadows": 0,
+     "softShadows": 0,
+     "shadowSamples": [],
+     "glass": 0
+    },
+    "chips": {
+     "count": 5,
+     "hues": 1,
+     "samples": [
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      },
+      {
+       "hue": 215,
+       "size": 64,
+       "radius": "9999px"
+      }
+     ]
+    },
+    "numbers": {
+     "cells": 0,
+     "leftAligned": 0,
+     "figures": 0,
+     "tabularShare": null,
+     "kpiMax": null
+    },
+    "rows": null,
+    "chartHues": 0,
+    "placeholders": [],
+    "type": {
+     "under13": 0.01,
+     "tiny": 0,
+     "tinySamples": [],
+     "sizes": [
+      12,
+      14,
+      16,
+      18,
+      20,
+      36,
+      48
+     ]
+    },
+    "title": {
+     "text": "Build modern websites, visually.",
+     "size": 48,
+     "top": 153
+    },
+    "colourShare": 0.047
+   },
+   "consoleErrors": []
+  }
+ ],
+ "findings": [
+  {
+   "level": "WARN",
+   "id": "contrast",
+   "width": 1440,
+   "message": "Low-contrast text: \"Start Building for Free\" 3.5:1 needs 4.5:1; \"Explore the Editor\" 3.5:1 needs 4.5:1",
+   "fix": "Darken or lighten the text colour.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "FAIL",
+   "id": "font-not-dealt",
+   "width": 1440,
+   "message": "The sheet dealt IBM Plex Sans, but the page renders GeistSans.",
+   "fix": "Load the dealt face (the link on the sheet) and put it first in font-family. A build that falls back to a default face lands on the default look."
+  },
+  {
+   "level": "FAIL",
+   "id": "edge-text",
+   "width": 1440,
+   "message": "2 text block(s) sit within 16px of the screen edge: \"Powerful by Design\" (11px from the left); \"Combine components to create u\" (0px from the left)",
+   "fix": "Keep text inside the page margin (16–32px or more). Only display type deliberately bled past the edge may touch it.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "icon-chips",
+   "width": 1440,
+   "message": "5 icons sit in tinted squares or circles.",
+   "fix": "This is the commonest tell of a generated dashboard. Drop the tinted square: a KPI is a label and a number; an icon, if it helps, is plain and in the text colour.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "below-fold",
+   "width": 1440,
+   "message": "Only 0 of 8 blocks start on the first 1440px screen.",
+   "fix": "Every block the brief names shows its header and first rows on the first desktop screen: size the headline block to its question, cap long lists with \"View all\", and put time-sensitive blocks before long tables."
+  },
+  {
+   "level": "WARN",
+   "id": "panel-void",
+   "width": 1440,
+   "message": "1 card(s) hold a blank band inside: 80px in \"Portfolio\".",
+   "fix": "A card stretches to its neighbour only when it has content to fill. Keep a legend or a note directly under its chart (only an action or a total may sit at a stretched card's foot), let a short card keep its own height (align-items: start), and let a filtered block shrink to its rows."
+  },
+  {
+   "level": "WARN",
+   "id": "app-title-size",
+   "width": 1440,
+   "message": "The h1 is 72px (\"Build modern websites, visually.\").",
+   "fix": "An app screen is not a landing page: the title is 18-32px (20-24px on a phone).",
+   "alsoAt": [
+    768,
+    390
+   ]
+  }
+ ],
+ "images": [
+  {
+   "viewport": "desktop",
+   "width": 1440,
+   "fold": "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\before-home\\desktop-fold.jpg",
+   "pages": [
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\before-home\\desktop-page-01.jpg",
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\before-home\\desktop-page-02.jpg"
+   ],
+   "film": []
+  },
+  {
+   "viewport": "tablet",
+   "width": 768,
+   "fold": "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\before-home\\tablet-fold.jpg",
+   "pages": [
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\before-home\\tablet-page-01.jpg"
+   ],
+   "film": []
+  },
+  {
+   "viewport": "mobile",
+   "width": 390,
+   "fold": "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\before-home\\mobile-fold.jpg",
+   "pages": [
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\before-home\\mobile-page-01.jpg"
+   ],
+   "film": []
+  }
+ ]
+}

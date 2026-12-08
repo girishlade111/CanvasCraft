@@ -1,100 +1,88 @@
 "use client";
 
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { PanelLeft, PanelRight, X } from 'lucide-react';
-
+import { useEffect, useState } from 'react';
+import { PanelLeft, PanelRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import EditorHeader from './editor-header';
 import ComponentLibrary from './component-library';
 import StylePanel from './style-panel';
-import { Button } from '@/components/ui/button';
 import AiTemplateGenerator from './ai-template-generator';
 
 export default function EditorLayout({ children }: { children: React.ReactNode }) {
-  const [leftPanelOpen, setLeftPanelOpen] = useState(true);
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [mobilePanel, setMobilePanel] = useState<'none' | 'left' | 'right'>('none');
 
-  const panelVariants = {
-    hidden: { width: 0, opacity: 0, transition: { duration: 0.3 } },
-    visible: { width: '280px', opacity: 1, transition: { duration: 0.3 } },
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setLeftOpen(false);
+      setRightOpen(false);
+    }
+  }, []);
+
+  const toggleLeft = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobilePanel((p) => (p === 'left' ? 'none' : 'left'));
+    } else {
+      setLeftOpen((open) => !open);
+    }
+  };
+
+  const toggleRight = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobilePanel((p) => (p === 'right' ? 'none' : 'right'));
+    } else {
+      setRightOpen((open) => !open);
+    }
   };
 
   return (
-    <div className="h-screen w-screen bg-muted flex flex-col overflow-hidden">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-ground">
       <EditorHeader />
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Panel Toggle */}
-        {!leftPanelOpen && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute top-1/2 left-2 z-10 -translate-y-1/2 bg-background"
-            onClick={() => setLeftPanelOpen(true)}
-          >
+      <div className="relative flex min-h-0 flex-1 gap-3 p-2">
+        {!leftOpen && (
+          <Button variant="ghost" size="icon" className="absolute left-3 top-1/2 z-20 h-8 w-8 -translate-y-1/2 rounded-md border border-line bg-surface text-subtle" onClick={toggleLeft} aria-label="Show components">
             <PanelRight className="h-4 w-4" />
           </Button>
         )}
 
-        {/* Left Panel */}
-        <AnimatePresence>
-          {leftPanelOpen && (
-            <motion.div
-              initial="visible"
-              animate="visible"
-              exit="hidden"
-              variants={panelVariants}
-              className="bg-background border-r flex-shrink-0"
-            >
-              <div className="flex items-center justify-between p-2 border-b">
-                 <h2 className="font-semibold text-lg px-2">Components</h2>
-                 <Button variant="ghost" size="icon" onClick={() => setLeftPanelOpen(false)}>
-                    <PanelLeft className="h-4 w-4" />
-                </Button>
-              </div>
-              <ComponentLibrary />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Main Canvas */}
-        <main className="flex-1 flex flex-col bg-background shadow-inner-lg overflow-auto">
-            <div className="flex-1 w-full h-full">
-                {children}
+        {(leftOpen || mobilePanel === 'left') && (
+          <aside className={`flex w-[232px] shrink-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface max-lg:hidden ${mobilePanel === 'left' ? 'max-lg:absolute max-lg:inset-2 max-lg:z-30 max-lg:block max-lg:w-auto' : ''}`}>
+            <div className="flex h-11 shrink-0 items-center justify-between px-4">
+              <h2 className="text-[14px] font-medium text-ink">Components</h2>
+              <Button variant="ghost" size="icon" className="h-7 w-7 text-subtle" onClick={toggleLeft} aria-label="Hide components">
+                <PanelLeft className="h-4 w-4" />
+              </Button>
             </div>
+            <ComponentLibrary />
+          </aside>
+        )}
+
+        <main className="min-w-0 flex-1 overflow-auto rounded-2xl border border-line bg-raised">
+          {children}
         </main>
 
-        {/* Right Panel Toggle */}
-        {!rightPanelOpen && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute top-1/2 right-2 z-10 -translate-y-1/2 bg-background"
-            onClick={() => setRightPanelOpen(true)}
-          >
+        {!rightOpen && (
+          <Button variant="ghost" size="icon" className="absolute right-3 top-1/2 z-20 h-8 w-8 -translate-y-1/2 rounded-md border border-line bg-surface text-subtle" onClick={toggleRight} aria-label="Show styles">
             <PanelLeft className="h-4 w-4" />
           </Button>
         )}
 
-        {/* Right Panel */}
-        <AnimatePresence>
-          {rightPanelOpen && (
-            <motion.div
-              initial="visible"
-              animate="visible"
-              exit="hidden"
-              variants={panelVariants}
-              className="bg-background border-l flex-shrink-0"
-            >
-              <div className="flex items-center justify-between p-2 border-b">
-                 <h2 className="font-semibold text-lg px-2">Styles</h2>
-                 <Button variant="ghost" size="icon" onClick={() => setRightPanelOpen(false)}>
-                    <PanelRight className="h-4 w-4" />
-                </Button>
-              </div>
-              <StylePanel />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {(rightOpen || mobilePanel === 'right') && (
+          <aside className={`flex w-[260px] shrink-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface max-lg:hidden ${mobilePanel === 'right' ? 'max-lg:absolute max-lg:inset-2 max-lg:z-30 max-lg:block max-lg:w-auto' : ''}`}>
+            <div className="flex h-11 shrink-0 items-center justify-between px-4">
+              <h2 className="text-[14px] font-medium text-ink">Styles</h2>
+              <Button variant="ghost" size="icon" className="h-7 w-7 text-subtle" onClick={toggleRight} aria-label="Hide styles">
+                <PanelRight className="h-4 w-4" />
+              </Button>
+            </div>
+            <StylePanel />
+          </aside>
+        )}
+
+        {mobilePanel !== 'none' && (
+          <button type="button" aria-label="Close panel" onClick={() => setMobilePanel('none')} className="absolute inset-0 z-20 bg-ink/10 lg:hidden" />
+        )}
       </div>
       <AiTemplateGenerator />
     </div>

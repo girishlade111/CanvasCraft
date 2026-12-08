@@ -10,13 +10,22 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-geist-sans)', 'Inter', 'sans-serif'],
-        mono: ['var(--font-geist-mono)', 'monospace'],
-        body: ['var(--font-geist-sans)', 'Inter', 'sans-serif'],
-        headline: ['var(--font-geist-sans)', 'Inter', 'sans-serif'],
-        code: ['var(--font-geist-mono)', 'monospace'],
+        sans: ['var(--font)', 'Inter', 'sans-serif'],
+        mono: ['var(--font-mono)', 'monospace'],
+        body: ['var(--font)', 'Inter', 'sans-serif'],
+        headline: ['var(--font)', 'Inter', 'sans-serif'],
+        code: ['var(--font-mono)', 'monospace'],
       },
       colors: {
+        ground: 'var(--ground)',
+        surface: 'var(--surface)',
+        raised: 'var(--raised)',
+        line: 'var(--line)',
+        rule: 'var(--rule)',
+        ink: 'var(--ink)',
+        subtle: 'var(--muted)',
+        brand: 'var(--accent)',
+        soft: 'var(--accent-soft)',
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {

@@ -1,103 +1,115 @@
-
 "use client";
 
 import Link from 'next/link';
+import { useContext, useEffect, useState } from 'react';
+import { ArrowLeft, Code, Download, Monitor, Tablet, Smartphone, LogOut, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Icons } from '@/components/icons';
-import { ArrowLeft, Code, Download, Tablet, Smartphone, Monitor, LogOut, User as UserIcon } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu"
+} from '@/components/ui/dropdown-menu';
 import { useAuth, useUser } from '@/firebase';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import AuthDialog from './auth-dialog';
-import { useState } from 'react';
+import { EditorContext, type PreviewDevice } from '@/contexts/editor-context';
 
+const devices: { id: PreviewDevice; label: string; icon: typeof Monitor }[] = [
+  { id: 'desktop', label: 'Desktop', icon: Monitor },
+  { id: 'tablet', label: 'Tablet', icon: Tablet },
+  { id: 'mobile', label: 'Mobile', icon: Smartphone },
+];
 
 export default function EditorHeader() {
   const auth = useAuth();
   const { user, isUserLoading } = useUser();
+  const context = useContext(EditorContext);
   const [isAuthDialogOpen, setIsAuthDialogOpen] = useState(false);
+  const [siteName, setSiteName] = useState('Untitled site');
 
-  const handleLogout = () => {
-    if (auth) {
-      auth.signOut();
-    }
-  };
+  useEffect(() => {
+    const name = new URLSearchParams(window.location.search).get('name');
+    if (name) setSiteName(name);
+  }, []);
 
-  const getInitials = (name: string | null | undefined) => {
-    return name?.split(' ').map(n => n[0]).join('') || 'U';
-  }
+  const initials = (value: string | null | undefined) =>
+    value?.split(' ').map((part) => part[0]).join('') || 'U';
 
   return (
-    <header className="flex-shrink-0 bg-background border-b h-14 flex items-center px-4 justify-between z-10">
-      <div className="flex items-center gap-4">
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Home
-          </Link>
+    <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <Button variant="ghost" size="icon" className="h-8 w-8 text-subtle hover:text-ink" asChild>
+          <Link href="/" aria-label="Back to home"><ArrowLeft className="h-4 w-4" /></Link>
         </Button>
-        <div className="hidden md:flex items-center gap-2">
-            <Icons.logo className="h-6 w-6" />
-            <span className="font-semibold">CanvasCraft</span>
-        </div>
+        <Icons.logo className="h-5 w-5 shrink-0 text-brand" />
+        <span className="truncate text-[15px] font-medium text-ink">{siteName}</span>
+        <span className="ui-mono rounded bg-active px-1.5 py-0.5 text-[10px] text-subtle">draft</span>
+      </div>
+
+      <div className="flex items-center gap-1" role="group" aria-label="Preview device">
+        {devices.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            title={label}
+            aria-label={label}
+            aria-pressed={context?.device === id}
+            onClick={() => context?.setDevice(id)}
+            className={`flex h-8 w-9 items-center justify-center rounded-t border-b-2 transition-colors ${
+              context?.device === id ? 'border-brand text-ink' : 'border-transparent text-subtle hover:text-ink'
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+          </button>
+        ))}
       </div>
 
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon"><Monitor className="h-5 w-5"/></Button>
-        <Button variant="ghost" size="icon"><Tablet className="h-5 w-5"/></Button>
-        <Button variant="ghost" size="icon"><Smartphone className="h-5 w-5"/></Button>
-      </div>
-
-      <div className="flex items-center gap-4">
+        <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-[13px]" onClick={() => context?.setIsAiGeneratorOpen(true)}>
+          <Sparkles className="h-4 w-4" /> <span className="hidden lg:inline">Generate</span>
+        </Button>
+        <span className="h-5 w-px bg-line" aria-hidden="true" />
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="outline">
-                    <Code className="h-4 w-4 mr-2"/>
-                    Export
-                </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-                <DropdownMenuItem>
-                    <Download className="h-4 w-4 mr-2"/>
-                    Download as ZIP
-                </DropdownMenuItem>
-            </DropdownMenuContent>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-[13px]">
+              <Code className="h-4 w-4" /> Export
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem><Download className="mr-2 h-4 w-4" /> Download as ZIP</DropdownMenuItem>
+          </DropdownMenuContent>
         </DropdownMenu>
-
-        <Button>Publish</Button>
-        
-        <div className="w-px h-6 bg-border" />
+        <Button size="sm" className="h-8 px-3 text-[13px]">Publish</Button>
+        <span className="h-5 w-px bg-line" aria-hidden="true" />
 
         {isUserLoading ? (
-            <div className="w-10 h-10 rounded-full bg-muted animate-pulse" />
+          <div className="loading-skeleton h-8 w-8 rounded-full bg-active" aria-label="Loading account" />
         ) : user ? (
           <DropdownMenu>
-            <DropdownMenuTrigger>
-              <Avatar>
-                <AvatarImage src={user.photoURL ?? undefined} />
-                <AvatarFallback>{getInitials(user.displayName || user.email)}</AvatarFallback>
-              </Avatar>
+            <DropdownMenuTrigger asChild>
+              <button type="button" aria-label="Account menu" className="rounded-full">
+                <Avatar className="h-8 w-8">
+                  <AvatarImage src={user.photoURL ?? undefined} />
+                  <AvatarFallback className="text-[11px]">{initials(user.displayName || user.email)}</AvatarFallback>
+                </Avatar>
+              </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-               <DropdownMenuItem className="flex flex-col items-start gap-1">
-                  <p className="font-medium">{user.displayName || 'User'}</p>
-                  <p className="text-xs text-muted-foreground">{user.email}</p>
-               </DropdownMenuItem>
-               <DropdownMenuSeparator />
-               <DropdownMenuItem onClick={handleLogout}>
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Logout
-               </DropdownMenuItem>
+              <DropdownMenuItem className="flex flex-col items-start gap-0.5">
+                <span className="text-[13px] font-medium">{user.displayName || 'User'}</span>
+                <span className="text-[11px] text-subtle">{user.email}</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => auth?.signOut()}>
+                <LogOut className="mr-2 h-4 w-4" /> Logout
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <Button onClick={() => setIsAuthDialogOpen(true)}>Login</Button>
+          <Button variant="outline" size="sm" className="h-8 px-3 text-[13px]" onClick={() => setIsAuthDialogOpen(true)}>Login</Button>
         )}
       </div>
       <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} />

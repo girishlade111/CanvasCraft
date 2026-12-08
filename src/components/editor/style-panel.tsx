@@ -4,130 +4,109 @@ import { useContext } from 'react';
 import { EditorContext } from '@/contexts/editor-context';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion"
 
-
-function SpacingControl({
-  value,
-  onChange,
-}: {
-  value: string | number | undefined;
+function Field({ label, value, onChange, placeholder, type = 'text' }: {
+  label: string;
+  value: string;
   onChange: (value: string) => void;
+  placeholder?: string;
+  type?: string;
 }) {
-    return (
-        <div className="grid grid-cols-4 gap-2">
-            {['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].map(side => (
-                 <Input key={side} type="text" placeholder="-" className="w-full"
-                    // In a real app, you'd handle each side separately
-                    onChange={(e) => onChange(e.target.value)}
-                 />
-            ))}
-        </div>
-    )
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-[12px] font-normal text-subtle">{label}</Label>
+      <Input
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-8 rounded-md bg-surface text-[13px]"
+      />
+    </div>
+  );
+}
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="border-b border-rule px-4 py-4">
+      <h3 className="mb-3 text-[13px] font-medium text-ink">{title}</h3>
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
 }
 
 export default function StylePanel() {
   const context = useContext(EditorContext);
-
   if (!context) return null;
-
   const { selectedComponent, updateComponent } = context;
 
   if (!selectedComponent) {
     return (
-      <div className="p-4 text-sm text-muted-foreground text-center h-full flex items-center justify-center">
-        <p>Select a component on the canvas to edit its styles.</p>
+      <div className="flex flex-1 items-center justify-center px-6 text-center">
+        <p className="text-[13px] leading-[1.5] text-subtle">Select a block on the canvas to edit its content and style.</p>
       </div>
     );
   }
 
-  const handleStyleChange = (property: string, value: string) => {
-    if (selectedComponent) {
-      updateComponent(selectedComponent.id, {
-        styles: {
-          ...selectedComponent.styles,
-          [property]: value,
-        },
-      });
-    }
-  };
+  const setStyle = (property: string, value: string) =>
+    updateComponent(selectedComponent.id, { styles: { ...selectedComponent.styles, [property]: value } });
 
-  const handlePropChange = (property: string, value: string) => {
-    if (selectedComponent) {
-        updateComponent(selectedComponent.id, {
-            props: {
-                ...selectedComponent.props,
-                [property]: value
-            }
-        })
-    }
-  }
+  const setProp = (property: string, value: string) =>
+    updateComponent(selectedComponent.id, { props: { ...selectedComponent.props, [property]: value } });
+
+  const isText = selectedComponent.type === 'Text' || selectedComponent.type === 'Button';
 
   return (
-    <div className="p-4 space-y-4">
-      <div className="space-y-2">
-        <Label>Component: {selectedComponent.type}</Label>
-        <p className="text-xs text-muted-foreground">{selectedComponent.id}</p>
+    <div className="flex-1 overflow-auto">
+      <div className="flex items-center justify-between px-4 py-3">
+        <span className="text-[13px] font-medium text-ink">{selectedComponent.type}</span>
+        <span className="ui-mono max-w-[140px] truncate text-[10px] text-subtle">{selectedComponent.id}</span>
       </div>
-      
-      <Accordion type="multiple" defaultValue={['content', 'spacing', 'typography', 'background', 'image']} className="w-full">
-        { (selectedComponent.type === 'Text' || selectedComponent.type === 'Button') && (
-            <AccordionItem value="content">
-                <AccordionTrigger>Content</AccordionTrigger>
-                <AccordionContent className="px-1 space-y-2">
-                    <Label>Text</Label>
-                    <Input value={selectedComponent.props.text || ""} onChange={(e) => handlePropChange('text', e.target.value)} />
-                </AccordionContent>
-            </AccordionItem>
-        )}
 
-        { selectedComponent.type === 'Image' && (
-             <AccordionItem value="image">
-                <AccordionTrigger>Image</AccordionTrigger>
-                <AccordionContent className="px-1 space-y-2">
-                    <Label>Source URL</Label>
-                    <Input value={selectedComponent.props.src || ""} onChange={(e) => handlePropChange('src', e.target.value)} />
-                </AccordionContent>
-            </AccordionItem>
-        )}
+      {isText && (
+        <Group title="Content">
+          <Field label="Text" value={selectedComponent.props.text || ''} onChange={(value) => setProp('text', value)} />
+        </Group>
+      )}
 
-        <AccordionItem value="spacing">
-          <AccordionTrigger>Spacing</AccordionTrigger>
-          <AccordionContent className="px-1 space-y-2">
-            <Label>Padding</Label>
-            <Input type="text" value={selectedComponent.styles.padding?.toString() || ""} onChange={e => handleStyleChange('padding', e.target.value)} placeholder="16px" />
-          </AccordionContent>
-        </AccordionItem>
+      {selectedComponent.type === 'Image' && (
+        <Group title="Image">
+          <Field label="Source URL" value={selectedComponent.props.src || ''} onChange={(value) => setProp('src', value)} />
+        </Group>
+      )}
 
-        { (selectedComponent.type === 'Text' || selectedComponent.type === 'Button') && (
-            <AccordionItem value="typography">
-                <AccordionTrigger>Typography</AccordionTrigger>
-                <AccordionContent className="px-1 space-y-4">
-                    <div className='space-y-2'>
-                        <Label>Font Size</Label>
-                        <Input type="text" value={selectedComponent.styles.fontSize?.toString() || ""} onChange={e => handleStyleChange('fontSize', e.target.value)} placeholder="16px" />
-                    </div>
-                     <div className='space-y-2'>
-                        <Label>Color</Label>
-                        <Input type="color" value={selectedComponent.styles.color?.toString() || "#000000"} onChange={e => handleStyleChange('color', e.target.value)} className="p-1 h-10"/>
-                    </div>
-                </AccordionContent>
-            </AccordionItem>
-        )}
+      <Group title="Spacing">
+        <Field label="Padding" value={selectedComponent.styles.padding?.toString() || ''} placeholder="16px" onChange={(value) => setStyle('padding', value)} />
+      </Group>
 
-        <AccordionItem value="background">
-          <AccordionTrigger>Background</AccordionTrigger>
-          <AccordionContent className="px-1 space-y-2">
-             <Label>Color</Label>
-             <Input type="color" value={selectedComponent.styles.backgroundColor?.toString() || "#ffffff"} onChange={e => handleStyleChange('backgroundColor', e.target.value)} className="p-1 h-10" />
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+      {isText && (
+        <Group title="Typography">
+          <Field label="Font size" value={selectedComponent.styles.fontSize?.toString() || ''} placeholder="16px" onChange={(value) => setStyle('fontSize', value)} />
+          <div className="space-y-1.5">
+            <Label className="text-[12px] font-normal text-subtle">Colour</Label>
+            <input
+              type="color"
+              aria-label="Text colour"
+              value={selectedComponent.styles.color?.toString() || '#131416'}
+              onChange={(event) => setStyle('color', event.target.value)}
+              className="h-8 w-full cursor-pointer rounded-md border border-line bg-surface p-1"
+            />
+          </div>
+        </Group>
+      )}
+
+      <Group title="Background">
+        <div className="space-y-1.5">
+          <Label className="text-[12px] font-normal text-subtle">Colour</Label>
+          <input
+            type="color"
+            aria-label="Background colour"
+            value={selectedComponent.styles.backgroundColor?.toString() || '#ffffff'}
+            onChange={(event) => setStyle('backgroundColor', event.target.value)}
+            className="h-8 w-full cursor-pointer rounded-md border border-line bg-surface p-1"
+          />
+        </div>
+      </Group>
     </div>
   );
 }

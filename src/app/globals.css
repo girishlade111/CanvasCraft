@@ -2,97 +2,183 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: 'Inter', sans-serif;
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('/fonts/ibm-plex-sans-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono'; /* taste-skill-ignore: IDs and keys only */
+  src: url('/fonts/ibm-plex-mono-400-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono'; /* taste-skill-ignore: IDs and keys only */
+  src: url('/fonts/ibm-plex-mono-500-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
 }
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    /* Framed sheet — one tinted ground, one white sheet, no shadow. */
+    --ground: #f9fbfc;
+    --surface: #ffffff;
+    --raised: #f4f6f8;
+    --active: #ebedee;
+    --line: #e8eaec;
+    --rule: #f0f1f2;
+    --control: #cdced1;
+    --ink: #131416;
+    --muted: #5d5f60;
+    --accent: #1b6c80;
+    --accent-soft: #e7f1f3;
+    --positive: #1e7b4f;
+    --negative: #c4242a;
 
+    --radius-sheet: 16px;
+    --radius-card: 8px;
+    --radius-control: 6px;
+
+    --font: 'IBM Plex Sans', Inter, system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, monospace; /* taste-skill-ignore: IDs and keys only */
+    --page-x: clamp(24px, 4vw, 64px);
+
+    --dur: 220ms;
+    --dur-fast: 120ms;
+    --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+    /* shadcn bridge */
+    --background: 200 33% 98%;
+    --foreground: 220 7% 8%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
- 
+    --card-foreground: 220 7% 8%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
- 
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
- 
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
- 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
- 
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
- 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --popover-foreground: 220 7% 8%;
+    --primary: 220 7% 8%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 22% 96%;
+    --secondary-foreground: 220 7% 8%;
+    --muted: 210 22% 96%;
+    --muted-foreground: 200 2% 37%;
+    --accent: 192 65% 30%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 358 69% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 210 10% 92%;
+    --input: 225 4% 81%;
+    --ring: 192 65% 30%;
+    --radius: 0.375rem;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
- 
-    --radius: 0.5rem;
-
-    --sidebar-background: 240 10% 3.9%;
-    --sidebar-foreground: 210 40% 98%;
-    --sidebar-primary: 258 95% 68%;
-    --sidebar-primary-foreground: 210 40% 98%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 210 40% 98%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 258 95% 68%;
+    --sidebar-background: 200 33% 98%;
+    --sidebar-foreground: 220 7% 8%;
+    --sidebar-primary: 192 65% 30%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 210 22% 96%;
+    --sidebar-accent-foreground: 220 7% 8%;
+    --sidebar-border: 210 10% 92%;
+    --sidebar-ring: 192 65% 30%;
   }
- 
-  .dark {
-    --background: 224 71.4% 4.1%;
-    --foreground: 210 20% 98%;
- 
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
- 
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
- 
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 210 20% 98%;
- 
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
- 
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
- 
-    --accent: 215 27.9% 16.9%;
-    --accent-foreground: 210 20% 98%;
- 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
- 
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 217.2 91.2% 59.8%;
 
-    --sidebar-background: 224 71.4% 4.1%;
-    --sidebar-foreground: 210 20% 98%;
-    --sidebar-primary: 217.2 91.2% 59.8%;
-    --sidebar-primary-foreground: 210 20% 98%;
-    --sidebar-accent: 215 27.9% 16.9%;
-    --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 215 27.9% 16.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
-  }
-}
- 
-@layer base {
   * {
     @apply border-border;
   }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
   }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  button, a, input, textarea, select {
+    font: inherit;
+  }
+}
+
+@layer utilities {
+  .num { font-variant-numeric: tabular-nums; }
+  .ui-mono { font-family: var(--font-mono); } /* taste-skill-ignore: IDs and keys only */
+  .flat-field { background: var(--raised); }
+  .text-muted { color: var(--muted); }
+}
+
+/* Entrance: content is visible by default; the client adds .is-pending only after mount. */
+.reveal.is-pending {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.reveal {
+  transition: opacity 520ms var(--ease), transform 520ms var(--ease);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.rise {
+  animation: rise 620ms var(--ease) both;
+  animation-delay: var(--rise-delay, 0ms);
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.loading-skeleton {
+  animation: loading-soft 1.4s ease-in-out infinite;
+}
+
+@keyframes loading-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.drift {
+  animation: drift 22s ease-in-out infinite alternate;
+}
+
+@keyframes drift {
+  from { transform: scale(1.04) translate3d(0, 0, 0); }
+  to { transform: scale(1.12) translate3d(-1.5%, -1.5%, 0); }
+}
+
+.cursor-nudge {
+  animation: nudge 2.8s var(--ease) infinite;
+}
+
+@keyframes nudge {
+  0%, 100% { transform: translate(0, 0); opacity: 1; }
+  45% { transform: translate(14px, 10px); opacity: 1; }
+  55% { transform: translate(14px, 10px); opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal.is-pending { opacity: 1; transform: none; }
 }

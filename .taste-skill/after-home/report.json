@@ -1,0 +1,2207 @@
+{
+ "url": "http://localhost:9002/",
+ "at": "2026-12-08T06:51:12.476Z",
+ "allow": [],
+ "viewports": [
+  {
+   "width": 1440,
+   "height": 900,
+   "load": "load",
+   "screens": 7,
+   "filled": [
+    0.09,
+    0.38,
+    0.93,
+    0.35,
+    0.32,
+    0.2,
+    0.26
+   ],
+   "motion": {
+    "elements": 15,
+    "css": 7,
+    "transitions": 8,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 1440,
+     "h": 900
+    },
+    "page": {
+     "height": 5445,
+     "screens": 6.1,
+     "words": 303,
+     "img": 0,
+     "video": 0,
+     "canvas": 0,
+     "svg": 3,
+     "sections": 5,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 16,
+     "uiAbuse": false,
+     "realPictures": 0,
+     "videoCount": 0,
+     "uiPictures": 6,
+     "pictureSamples": [],
+     "blendText": 0,
+     "sideScrollers": 0,
+     "brokenImages": [],
+     "emoji": [],
+     "videosNoPoster": 0
+    },
+    "hero": {
+     "text": "Everything you need, one command away.",
+     "words": 6,
+     "chars": 38,
+     "lines": 1,
+     "size": 32,
+     "vw": 2.2,
+     "font": "IBM Plex Sans",
+     "weight": 500,
+     "tracking": -0.02,
+     "leading": 1.2,
+     "upper": false,
+     "italic": false,
+     "mono": false,
+     "align": "left",
+     "position": "center",
+     "widthRatio": 0.92,
+     "top": 813,
+     "tag": "h2",
+     "kind": "heading"
+    },
+    "h1": {
+     "text": "Build websites. Skip the code.",
+     "words": 5,
+     "lines": 2,
+     "size": 27,
+     "font": "IBM Plex Sans"
+    },
+    "headings": [
+     {
+      "text": "Everything you need, one command away.",
+      "words": 6,
+      "chars": 38,
+      "lines": 1,
+      "size": 32,
+      "vw": 2.2,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.2,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 813,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Drop a component",
+      "words": 3,
+      "chars": 16,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.37,
+      "top": 971,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Tune every detail",
+      "words": 3,
+      "chars": 17,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.34,
+      "top": 1110,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Generate with AI",
+      "words": 3,
+      "chars": 16,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.34,
+      "top": 1199,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Preview any screen",
+      "words": 3,
+      "chars": 18,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.39,
+      "top": 1287,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Export clean code",
+      "words": 3,
+      "chars": 17,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.36,
+      "top": 1376,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Save your work",
+      "words": 3,
+      "chars": 14,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.31,
+      "top": 1465,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Publish a site",
+      "words": 3,
+      "chars": 14,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.27,
+      "top": 1554,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Add raw HTML",
+      "words": 3,
+      "chars": 12,
+      "lines": 1,
+      "size": 66.2,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.3,
+      "top": 1643,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Tune it until it's right.",
+      "words": 5,
+      "chars": 25,
+      "lines": 1,
+      "size": 32,
+      "vw": 2.2,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.2,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 1964,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Three steps, one site.",
+      "words": 4,
+      "chars": 22,
+      "lines": 1,
+      "size": 32,
+      "vw": 2.2,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.2,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 3027,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Objects for everyday use",
+      "words": 4,
+      "chars": 24,
+      "lines": 1,
+      "size": 32,
+      "vw": 2.2,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.25,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "right",
+      "widthRatio": 0.27,
+      "top": 4296,
+      "tag": "div",
+      "kind": "heading"
+     },
+     {
+      "text": "Your site starts here.",
+      "words": 4,
+      "chars": 22,
+      "lines": 2,
+      "size": 100.8,
+      "vw": 7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 0.92,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.44,
+      "top": 5055,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 13,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 0,
+     "medianWords": 3,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "IBM Plex Sans",
+       "share": 0.9,
+       "mono": false
+      },
+      {
+       "family": "IBM Plex Mono",
+       "share": 0.1,
+       "mono": true
+      }
+     ],
+     "familyCount": 2,
+     "sizes": [
+      12,
+      14,
+      15,
+      16,
+      17,
+      20,
+      27,
+      32,
+      101
+     ],
+     "sizeCount": 9,
+     "notLoaded": [],
+     "body": {
+      "font": "IBM Plex Sans",
+      "size": 17,
+      "leading": 1.5,
+      "weight": 400,
+      "tracking": 0,
+      "contrast": 1
+     },
+     "measureChars": 49,
+     "max": {
+      "size": 100.8,
+      "vw": 7,
+      "font": "IBM Plex Sans",
+      "text": "Your sitestarts here."
+     },
+     "monoShare": 0.1,
+     "monoProseShare": 0.09,
+     "monoFamilies": [
+      "IBM Plex Mono"
+     ],
+     "monoSamples": [
+      "untitled site / canvas",
+      "2 blocks",
+      "T",
+      "⠿",
+      "B",
+      "⠿"
+     ],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0.01,
+     "centerShare": 0.04,
+     "smallText": 2
+    },
+    "eyebrows": [],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#f8fafc",
+     "bodyBgHsl": {
+      "h": 210,
+      "s": 0.4,
+      "l": 0.98
+     },
+     "dark": false,
+     "sectionBgs": [
+      {
+       "color": "#f4f6f8",
+       "top": 1844,
+       "hsl": {
+        "h": 210,
+        "s": 0.22,
+        "l": 0.96
+       }
+      },
+      {
+       "color": "#ffffff",
+       "top": 2106,
+       "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 1
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#131416",
+       "share": 0.86
+      },
+      {
+       "color": "#ffffff",
+       "share": 0.14
+      }
+     ],
+     "button": {
+      "bg": "#131416",
+      "hsl": {
+       "h": 220,
+       "s": 0.07,
+       "l": 0.08
+      },
+      "fg": "#131416"
+     },
+     "lowContrast": [
+      {
+       "text": "Drop a component",
+       "ratio": 1,
+       "need": 3,
+       "size": 66.2,
+       "fg": "#ffffff",
+       "bg": "#f8fafc"
+      },
+      {
+       "text": "Your sitestarts here.",
+       "ratio": 1,
+       "need": 3,
+       "size": 100.8,
+       "fg": "#ffffff",
+       "bg": "#f8fafc"
+      }
+     ]
+    },
+    "buttons": {
+     "count": 8,
+     "inHero": 1,
+     "radius": 4,
+     "height": 36,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Open the editor"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 0,
+     "shadowOverlay": 3,
+     "shadowSamples": [],
+     "gradients": 0,
+     "scrims": 0,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 0,
+     "hairlineSamples": [],
+     "outlinedBoxes": 0,
+     "dashed": 0,
+     "blurred": 0,
+     "roundedBoxes": 4,
+     "boxRadius": 6,
+     "squareMedia": 0,
+     "roundedMedia": 0,
+     "mediaRadius": 0,
+     "textShadow": 0,
+     "cardRows": [
+      {
+       "count": 4,
+       "iconTopped": false,
+       "rounded": false,
+       "top": 3731
+      }
+     ]
+    },
+    "heroMedia": [],
+    "nav": null,
+    "fontsLoaded": [
+     "ibm plex sans",
+     "ibm plex mono"
+    ]
+   },
+   "layout": {
+    "viewport": {
+     "w": 1440,
+     "h": 900
+    },
+    "pageH": 5445,
+    "margins": {
+     "left": 58,
+     "right": 58
+    },
+    "sections": [
+     {
+      "sel": "section.relative",
+      "tag": "section",
+      "top": 0,
+      "height": 693,
+      "words": 39,
+      "media": 0,
+      "middle": 562,
+      "heading": {
+       "text": "Build websites.",
+       "size": 27,
+       "tag": "h1"
+      },
+      "left": 415,
+      "right": 58,
+      "textLeft": 415,
+      "textRight": 58,
+      "fullBleed": false,
+      "footer": false,
+      "hero": true,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#commands.mx-auto.max-w-[1600px]",
+      "tag": "section",
+      "top": 693,
+      "height": 1151,
+      "words": 40,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Drop a component",
+       "size": 66,
+       "tag": "span"
+      },
+      "left": 58,
+      "right": 58,
+      "textLeft": 58,
+      "textRight": 794,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#editor.bg-raised.py-[120px]",
+      "tag": "section",
+      "top": 1844,
+      "height": 1063,
+      "words": 59,
+      "media": 0,
+      "middle": 139,
+      "heading": {
+       "text": "Tune it until it's right.",
+       "size": 32,
+       "tag": "h2"
+      },
+      "left": 58,
+      "right": 357,
+      "textLeft": 58,
+      "textRight": 357,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#how.mx-auto.max-w-[1600px]",
+      "tag": "section",
+      "top": 2907,
+      "height": 1662,
+      "words": 92,
+      "media": 0,
+      "middle": 59,
+      "heading": {
+       "text": "Three steps, one site.",
+       "size": 32,
+       "tag": "h2"
+      },
+      "left": 58,
+      "right": 226,
+      "textLeft": 58,
+      "textRight": 226,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section.min-h-[90svh].bg-brand",
+      "tag": "section",
+      "top": 4569,
+      "height": 810,
+      "words": 39,
+      "media": 0,
+      "middle": 419,
+      "heading": {
+       "text": "Your site",
+       "size": 101,
+       "tag": "h2"
+      },
+      "left": 58,
+      "right": 82,
+      "textLeft": 58,
+      "textRight": 134,
+      "fullBleed": false,
+      "footer": true,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     }
+    ],
+    "gaps": [
+     {
+      "top": 2368,
+      "height": 396
+     },
+     {
+      "top": 4376,
+      "height": 472
+     }
+    ],
+    "h1s": [
+     {
+      "text": "Build websites. Skip the code.",
+      "size": 27,
+      "top": 294,
+      "firstScreen": true
+     }
+    ],
+    "edgeText": [],
+    "edges": [
+     {
+      "x": 58,
+      "n": 7
+     },
+     {
+      "x": 415,
+      "n": 3
+     },
+     {
+      "x": 340,
+      "n": 1
+     }
+    ],
+    "leftBlocks": 11,
+    "bodySize": 17,
+    "stage": false,
+    "explains": true,
+    "slivers": [],
+    "voidShare": 0.37,
+    "voidBox": {
+     "x": 780,
+     "y": 120,
+     "w": 660,
+     "h": 720
+    }
+   },
+   "app": null,
+   "consoleErrors": []
+  },
+  {
+   "width": 768,
+   "height": 1024,
+   "load": "load",
+   "screens": 6,
+   "filled": [
+    0.17,
+    0.61,
+    0.69,
+    0.41,
+    0.22,
+    0.25
+   ],
+   "motion": {
+    "elements": 15,
+    "css": 7,
+    "transitions": 8,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 768,
+     "h": 1024
+    },
+    "page": {
+     "height": 5241,
+     "screens": 5.1,
+     "words": 303,
+     "img": 0,
+     "video": 0,
+     "canvas": 0,
+     "svg": 3,
+     "sections": 5,
+     "horizontalOverflow": 269,
+     "overflowCulprits": [
+      "span.ui-mono.ml-auto (+252px)",
+      "span.text-subtle (+236px)",
+      "div.text-[clamp(20px,2.4vw,32px)].font-medium (+236px)"
+     ],
+     "uiFragments": 16,
+     "uiAbuse": false,
+     "realPictures": 0,
+     "videoCount": 0,
+     "uiPictures": 6,
+     "pictureSamples": [],
+     "blendText": 0,
+     "sideScrollers": 0,
+     "brokenImages": [],
+     "emoji": [],
+     "videosNoPoster": 0
+    },
+    "hero": {
+     "text": "Drop a component",
+     "words": 3,
+     "chars": 16,
+     "lines": 1,
+     "size": 35.3,
+     "vw": 4.6,
+     "font": "IBM Plex Sans",
+     "weight": 500,
+     "tracking": -0.02,
+     "leading": 1.1,
+     "upper": false,
+     "italic": false,
+     "mono": false,
+     "align": "left",
+     "position": "left",
+     "widthRatio": 0.37,
+     "top": 962,
+     "tag": "span",
+     "kind": "heading"
+    },
+    "h1": {
+     "text": "Build websites. Skip the code.",
+     "words": 5,
+     "lines": 2,
+     "size": 27,
+     "font": "IBM Plex Sans"
+    },
+    "headings": [
+     {
+      "text": "Build websites. Skip the code.",
+      "words": 5,
+      "chars": 30,
+      "lines": 2,
+      "size": 27,
+      "vw": 3.5,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.25,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.49,
+      "top": 294,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Drop a component",
+      "words": 3,
+      "chars": 16,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.37,
+      "top": 962,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Tune every detail",
+      "words": 3,
+      "chars": 17,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.34,
+      "top": 1066,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Generate with AI",
+      "words": 3,
+      "chars": 16,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.34,
+      "top": 1121,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Preview any screen",
+      "words": 3,
+      "chars": 18,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.39,
+      "top": 1176,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Export clean code",
+      "words": 3,
+      "chars": 17,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.36,
+      "top": 1231,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Save your work",
+      "words": 3,
+      "chars": 14,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.31,
+      "top": 1286,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Publish a site",
+      "words": 3,
+      "chars": 14,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.27,
+      "top": 1340,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Add raw HTML",
+      "words": 3,
+      "chars": 12,
+      "lines": 1,
+      "size": 35.3,
+      "vw": 4.6,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.29,
+      "top": 1395,
+      "tag": "span",
+      "kind": "heading"
+     },
+     {
+      "text": "Your site starts here.",
+      "words": 4,
+      "chars": 22,
+      "lines": 2,
+      "size": 56,
+      "vw": 7.3,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 0.92,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.43,
+      "top": 4908,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 10,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 0,
+     "medianWords": 3,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "IBM Plex Sans",
+       "share": 0.9,
+       "mono": false
+      },
+      {
+       "family": "IBM Plex Mono",
+       "share": 0.1,
+       "mono": true
+      }
+     ],
+     "familyCount": 2,
+     "sizes": [
+      12,
+      14,
+      15,
+      16,
+      17,
+      20,
+      24,
+      27,
+      56
+     ],
+     "sizeCount": 9,
+     "notLoaded": [],
+     "body": {
+      "font": "IBM Plex Sans",
+      "size": 17,
+      "leading": 1.5,
+      "weight": 400,
+      "tracking": 0,
+      "contrast": 1
+     },
+     "measureChars": 39,
+     "max": {
+      "size": 56,
+      "vw": 7.3,
+      "font": "IBM Plex Sans",
+      "text": "Your sitestarts here."
+     },
+     "monoShare": 0.1,
+     "monoProseShare": 0.09,
+     "monoFamilies": [
+      "IBM Plex Mono"
+     ],
+     "monoSamples": [
+      "untitled site / canvas",
+      "2 blocks",
+      "T",
+      "⠿",
+      "B",
+      "⠿"
+     ],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0.01,
+     "centerShare": 0.04,
+     "smallText": 2
+    },
+    "eyebrows": [],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#f8fafc",
+     "bodyBgHsl": {
+      "h": 210,
+      "s": 0.4,
+      "l": 0.98
+     },
+     "dark": false,
+     "sectionBgs": [
+      {
+       "color": "#f4f6f8",
+       "top": 1562,
+       "hsl": {
+        "h": 210,
+        "s": 0.22,
+        "l": 0.96
+       }
+      },
+      {
+       "color": "#ffffff",
+       "top": 1815,
+       "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 1
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#131416",
+       "share": 0.86
+      },
+      {
+       "color": "#ffffff",
+       "share": 0.14
+      }
+     ],
+     "button": {
+      "bg": "#131416",
+      "hsl": {
+       "h": 220,
+       "s": 0.07,
+       "l": 0.08
+      },
+      "fg": "#131416"
+     },
+     "lowContrast": [
+      {
+       "text": "Drop a component",
+       "ratio": 1,
+       "need": 3,
+       "size": 35.3,
+       "fg": "#ffffff",
+       "bg": "#f8fafc"
+      },
+      {
+       "text": "Your sitestarts here.",
+       "ratio": 1,
+       "need": 3,
+       "size": 56,
+       "fg": "#ffffff",
+       "bg": "#f8fafc"
+      }
+     ]
+    },
+    "buttons": {
+     "count": 8,
+     "inHero": 1,
+     "radius": 4,
+     "height": 36,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Open the editor"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 0,
+     "shadowOverlay": 3,
+     "shadowSamples": [],
+     "gradients": 0,
+     "scrims": 0,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 0,
+     "hairlineSamples": [],
+     "outlinedBoxes": 0,
+     "dashed": 0,
+     "blurred": 0,
+     "roundedBoxes": 4,
+     "boxRadius": 6,
+     "squareMedia": 0,
+     "roundedMedia": 0,
+     "mediaRadius": 0,
+     "textShadow": 0,
+     "cardRows": [
+      {
+       "count": 4,
+       "iconTopped": false,
+       "rounded": false,
+       "top": 3431
+      }
+     ]
+    },
+    "heroMedia": [],
+    "nav": null,
+    "fontsLoaded": [
+     "ibm plex sans",
+     "ibm plex mono"
+    ]
+   },
+   "layout": {
+    "viewport": {
+     "w": 768,
+     "h": 1024
+    },
+    "pageH": 5241,
+    "margins": {
+     "left": 31,
+     "right": 31
+    },
+    "sections": [
+     {
+      "sel": "section.relative",
+      "tag": "section",
+      "top": 0,
+      "height": 693,
+      "words": 39,
+      "media": 0,
+      "middle": 111,
+      "heading": {
+       "text": "Build websites.",
+       "size": 27,
+       "tag": "h1"
+      },
+      "left": 221,
+      "right": 31,
+      "textLeft": 221,
+      "textRight": 31,
+      "fullBleed": false,
+      "footer": false,
+      "hero": true,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#commands.mx-auto.max-w-[1600px]",
+      "tag": "section",
+      "top": 693,
+      "height": 869,
+      "words": 40,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Drop a component",
+       "size": 35,
+       "tag": "span"
+      },
+      "left": 31,
+      "right": 31,
+      "textLeft": 31,
+      "textRight": 296,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#editor.bg-raised.py-[120px]",
+      "tag": "section",
+      "top": 1562,
+      "height": 1054,
+      "words": 59,
+      "media": 0,
+      "middle": 137,
+      "heading": {
+       "text": "Tune it until it's right.",
+       "size": 24,
+       "tag": "h2"
+      },
+      "left": 31,
+      "right": 31,
+      "textLeft": 31,
+      "textRight": 31,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#how.mx-auto.max-w-[1600px]",
+      "tag": "section",
+      "top": 2616,
+      "height": 1638,
+      "words": 92,
+      "media": 0,
+      "middle": 147,
+      "heading": {
+       "text": "Three steps, one site.",
+       "size": 24,
+       "tag": "h2"
+      },
+      "left": 31,
+      "right": 0,
+      "textLeft": 31,
+      "textRight": -252,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section.min-h-[90svh].bg-brand",
+      "tag": "section",
+      "top": 4254,
+      "height": 922,
+      "words": 39,
+      "media": 0,
+      "middle": 74,
+      "heading": {
+       "text": "Name your workspace",
+       "size": 18,
+       "tag": "h3"
+      },
+      "left": 31,
+      "right": 55,
+      "textLeft": 31,
+      "textRight": 79,
+      "fullBleed": false,
+      "footer": true,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     }
+    ],
+    "gaps": [
+     {
+      "top": 2076,
+      "height": 396
+     },
+     {
+      "top": 4076,
+      "height": 512
+     }
+    ],
+    "h1s": [
+     {
+      "text": "Build websites. Skip the code.",
+      "size": 27,
+      "top": 294,
+      "firstScreen": true
+     }
+    ],
+    "edgeText": [],
+    "edges": [
+     {
+      "x": 31,
+      "n": 8
+     },
+     {
+      "x": 221,
+      "n": 3
+     }
+    ],
+    "leftBlocks": 11,
+    "bodySize": 17,
+    "stage": false,
+    "explains": true,
+    "slivers": [],
+    "voidShare": 0,
+    "voidBox": null
+   },
+   "app": null,
+   "consoleErrors": []
+  },
+  {
+   "width": 390,
+   "height": 844,
+   "load": "load",
+   "screens": 7,
+   "filled": [
+    0.31,
+    0.52,
+    0.99,
+    0.51,
+    0.79,
+    0.55,
+    0.61
+   ],
+   "motion": {
+    "elements": 15,
+    "css": 7,
+    "transitions": 8,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 390,
+     "h": 844
+    },
+    "page": {
+     "height": 5224,
+     "screens": 6.2,
+     "words": 294,
+     "img": 0,
+     "video": 0,
+     "canvas": 0,
+     "svg": 3,
+     "sections": 5,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 16,
+     "uiAbuse": false,
+     "realPictures": 0,
+     "videoCount": 0,
+     "uiPictures": 6,
+     "pictureSamples": [],
+     "blendText": 0,
+     "sideScrollers": 0,
+     "brokenImages": [],
+     "emoji": [],
+     "videosNoPoster": 0
+    },
+    "hero": {
+     "text": "Build websites. Skip the code.",
+     "words": 5,
+     "chars": 30,
+     "lines": 2,
+     "size": 27,
+     "vw": 6.9,
+     "font": "IBM Plex Sans",
+     "weight": 500,
+     "tracking": -0.02,
+     "leading": 1.25,
+     "upper": false,
+     "italic": false,
+     "mono": false,
+     "align": "left",
+     "position": "center",
+     "widthRatio": 0.88,
+     "top": 266,
+     "tag": "h1",
+     "kind": "heading"
+    },
+    "h1": {
+     "text": "Build websites. Skip the code.",
+     "words": 5,
+     "lines": 2,
+     "size": 27,
+     "font": "IBM Plex Sans"
+    },
+    "headings": [
+     {
+      "text": "Build websites. Skip the code.",
+      "words": 5,
+      "chars": 30,
+      "lines": 2,
+      "size": 27,
+      "vw": 6.9,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.25,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 266,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Everything you need, one command away.",
+      "words": 6,
+      "chars": 38,
+      "lines": 2,
+      "size": 24,
+      "vw": 6.2,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.2,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 785,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Drop a component",
+      "words": 3,
+      "chars": 16,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 955,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Tune every detail",
+      "words": 3,
+      "chars": 17,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1079,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Generate with AI",
+      "words": 3,
+      "chars": 16,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1128,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Preview any screen",
+      "words": 3,
+      "chars": 18,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1177,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Export clean code",
+      "words": 3,
+      "chars": 17,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1226,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Save your work",
+      "words": 3,
+      "chars": 14,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1275,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Publish a site",
+      "words": 3,
+      "chars": 14,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1324,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Add raw HTML",
+      "words": 3,
+      "chars": 12,
+      "lines": 1,
+      "size": 30,
+      "vw": 7.7,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1373,
+      "tag": "button",
+      "kind": "heading"
+     },
+     {
+      "text": "Tune it until it's right.",
+      "words": 5,
+      "chars": 25,
+      "lines": 1,
+      "size": 24,
+      "vw": 6.2,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.2,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 1662,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Three steps, one site.",
+      "words": 4,
+      "chars": 22,
+      "lines": 1,
+      "size": 24,
+      "vw": 6.2,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.02,
+      "leading": 1.2,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 2735,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Your site starts here.",
+      "words": 4,
+      "chars": 22,
+      "lines": 2,
+      "size": 56,
+      "vw": 14.4,
+      "font": "IBM Plex Sans",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 0.92,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.88,
+      "top": 4542,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 13,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 0,
+     "medianWords": 3,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "IBM Plex Sans",
+       "share": 0.91,
+       "mono": false
+      },
+      {
+       "family": "IBM Plex Mono",
+       "share": 0.09,
+       "mono": true
+      }
+     ],
+     "familyCount": 2,
+     "sizes": [
+      12,
+      14,
+      15,
+      16,
+      17,
+      20,
+      24,
+      27,
+      56
+     ],
+     "sizeCount": 9,
+     "notLoaded": [],
+     "body": {
+      "font": "IBM Plex Sans",
+      "size": 17,
+      "leading": 1.5,
+      "weight": 400,
+      "tracking": 0,
+      "contrast": 1
+     },
+     "measureChars": 40,
+     "max": {
+      "size": 56,
+      "vw": 14.4,
+      "font": "IBM Plex Sans",
+      "text": "Your sitestarts here."
+     },
+     "monoShare": 0.09,
+     "monoProseShare": 0.09,
+     "monoFamilies": [
+      "IBM Plex Mono"
+     ],
+     "monoSamples": [
+      "untitled site / canvas",
+      "2 blocks",
+      "T",
+      "⠿",
+      "B",
+      "⠿"
+     ],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0.01,
+     "centerShare": 0.04,
+     "smallText": 2
+    },
+    "eyebrows": [],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#f8fafc",
+     "bodyBgHsl": {
+      "h": 210,
+      "s": 0.4,
+      "l": 0.98
+     },
+     "dark": false,
+     "sectionBgs": [
+      {
+       "color": "#f4f6f8",
+       "top": 1542,
+       "hsl": {
+        "h": 210,
+        "s": 0.22,
+        "l": 0.96
+       }
+      },
+      {
+       "color": "#ffffff",
+       "top": 1794,
+       "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 1
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#131416",
+       "share": 0.86
+      },
+      {
+       "color": "#ffffff",
+       "share": 0.14
+      }
+     ],
+     "button": {
+      "bg": "#131416",
+      "hsl": {
+       "h": 220,
+       "s": 0.07,
+       "l": 0.08
+      },
+      "fg": "#131416"
+     },
+     "lowContrast": [
+      {
+       "text": "Drop a component",
+       "ratio": 1,
+       "need": 3,
+       "size": 30,
+       "fg": "#ffffff",
+       "bg": "#f8fafc"
+      },
+      {
+       "text": "Your sitestarts here.",
+       "ratio": 1,
+       "need": 3,
+       "size": 56,
+       "fg": "#ffffff",
+       "bg": "#f8fafc"
+      }
+     ]
+    },
+    "buttons": {
+     "count": 8,
+     "inHero": 1,
+     "radius": 4,
+     "height": 36,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Open the editor"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 0,
+     "shadowOverlay": 3,
+     "shadowSamples": [],
+     "gradients": 0,
+     "scrims": 0,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 0,
+     "hairlineSamples": [],
+     "outlinedBoxes": 0,
+     "dashed": 0,
+     "blurred": 0,
+     "roundedBoxes": 4,
+     "boxRadius": 6,
+     "squareMedia": 0,
+     "roundedMedia": 0,
+     "mediaRadius": 0,
+     "textShadow": 0,
+     "cardRows": [
+      {
+       "count": 4,
+       "iconTopped": false,
+       "rounded": false,
+       "top": 3430
+      }
+     ]
+    },
+    "heroMedia": [],
+    "nav": null,
+    "fontsLoaded": [
+     "ibm plex sans",
+     "ibm plex mono"
+    ]
+   },
+   "layout": {
+    "viewport": {
+     "w": 390,
+     "h": 844
+    },
+    "pageH": 5224,
+    "margins": {
+     "left": 24,
+     "right": 24
+    },
+    "sections": [
+     {
+      "sel": "section.relative",
+      "tag": "section",
+      "top": 0,
+      "height": 665,
+      "words": 39,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Build websites.",
+       "size": 27,
+       "tag": "h1"
+      },
+      "left": 24,
+      "right": 24,
+      "textLeft": 24,
+      "textRight": 24,
+      "fullBleed": false,
+      "footer": false,
+      "hero": true,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#commands.mx-auto.max-w-[1600px]",
+      "tag": "section",
+      "top": 665,
+      "height": 877,
+      "words": 40,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Drop a component",
+       "size": 30,
+       "tag": "span"
+      },
+      "left": 24,
+      "right": 24,
+      "textLeft": 24,
+      "textRight": 42,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#editor.bg-raised.py-[120px]",
+      "tag": "section",
+      "top": 1542,
+      "height": 1073,
+      "words": 59,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Tune it until it's right.",
+       "size": 24,
+       "tag": "h2"
+      },
+      "left": 24,
+      "right": 35,
+      "textLeft": 24,
+      "textRight": 35,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section#how.mx-auto.max-w-[1600px]",
+      "tag": "section",
+      "top": 2615,
+      "height": 1784,
+      "words": 92,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Three steps, one site.",
+       "size": 24,
+       "tag": "h2"
+      },
+      "left": 24,
+      "right": 41,
+      "textLeft": 24,
+      "textRight": 41,
+      "fullBleed": false,
+      "footer": false,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     },
+     {
+      "sel": "section.min-h-[90svh].bg-brand",
+      "tag": "section",
+      "top": 4399,
+      "height": 760,
+      "words": 39,
+      "media": 0,
+      "middle": 0,
+      "heading": {
+       "text": "Your site",
+       "size": 56,
+       "tag": "h2"
+      },
+      "left": 24,
+      "right": 39,
+      "textLeft": 24,
+      "textRight": 39,
+      "fullBleed": false,
+      "footer": true,
+      "hero": false,
+      "continues": false,
+      "pinned": false
+     }
+    ],
+    "gaps": [
+     {
+      "top": 4168,
+      "height": 360
+     }
+    ],
+    "h1s": [
+     {
+      "text": "Build websites. Skip the code.",
+      "size": 27,
+      "top": 266,
+      "firstScreen": true
+     }
+    ],
+    "edgeText": [],
+    "edges": [
+     {
+      "x": 24,
+      "n": 11
+     }
+    ],
+    "leftBlocks": 11,
+    "bodySize": 17,
+    "stage": false,
+    "explains": true,
+    "slivers": [],
+    "voidShare": 0,
+    "voidBox": null
+   },
+   "app": null,
+   "consoleErrors": []
+  }
+ ],
+ "findings": [
+  {
+   "level": "FAIL",
+   "id": "mono",
+   "width": 1440,
+   "message": "Monospace type outside code: IBM Plex Mono — e.g. \"untitled site / canvas\", \"2 blocks\", \"T\", \"⠿\"",
+   "fix": "Set it in the text face. Monospace is for literal code inside <pre>/<code> only.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "FAIL",
+   "id": "contrast",
+   "width": 1440,
+   "message": "Unreadable text: \"Drop a component\" 1:1 (#ffffff on #f8fafc); \"Your sitestarts here.\" 1:1 (#ffffff on #f8fafc)",
+   "fix": "Raise contrast to at least 4.5:1 for text, 3:1 for large display.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "grey-body",
+   "width": 1440,
+   "message": "The running text is a soft grey on its ground (1:1).",
+   "fix": "Set body copy in the full ink (7:1 or more). Keep the muted ink for secondary notes; pages read thin and unfinished when everything is grey.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "no-real-pictures",
+   "width": 1440,
+   "message": "Only 0 real photograph(s) or clip(s); the rest are interface fragments.",
+   "fix": "Add two or more real pictures of the customer's world from scripts/assets.mjs, not stock of people at laptops."
+  },
+  {
+   "level": "WARN",
+   "id": "no-footage",
+   "width": 1440,
+   "message": "No video anywhere on the page.",
+   "fix": "Look for one honest clip with scripts/assets.mjs --video (the place, the material, the process) and use it as a muted loop with a poster frame. Defend its absence only if no clip fits the subject."
+  },
+  {
+   "level": "WARN",
+   "id": "small-text",
+   "width": 1440,
+   "message": "2 text block(s) under 13px.",
+   "fix": "Nothing meant to be read goes below 13px.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "FAIL",
+   "id": "blank-gap",
+   "width": 1440,
+   "message": "2 stretch(es) of the page hold nothing at all: 396px at 2368px; 472px at 4376px (the screen is 900px tall).",
+   "fix": "Close the gap: a section gap is 120–240px on desktop and 72–112px on a phone. Look for a min-height: 100vh on a short section, an empty grid row, a hidden element still holding its space, or a reveal that never fired. A deliberate rest is a placed picture or colour field, not nothing."
+  },
+  {
+   "level": "WARN",
+   "id": "small-title",
+   "width": 1440,
+   "message": "The h1 is 27px (\"Build websites. Skip the code.\").",
+   "fix": "Set the title at display size, or make the large text of the first screen the h1.",
+   "alsoAt": [
+    768
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "hero-void",
+   "width": 1440,
+   "message": "37% of the first screen is one empty block (660×720px at 780,120).",
+   "fix": "Place the void on purpose or fill it: move the picture, the film or one fact into it, grow the headline to meet it, or shrink the screen to its content. A void reads as placed only when something closes it on the far side and it is the screen's one rest."
+  },
+  {
+   "level": "WARN",
+   "id": "still-page",
+   "width": 1440,
+   "message": "Little motion: 15 element(s) moved while the page loaded and scrolled.",
+   "fix": "Give every section an entrance for its parts (not one fade of the whole block) and add one moving picture: a looping clip or a slow move on a photograph."
+  },
+  {
+   "level": "FAIL",
+   "id": "overflow",
+   "width": 768,
+   "message": "Page scrolls sideways by 269px at 768px. Widest offenders: span.ui-mono.ml-auto (+252px), span.text-subtle (+236px), div.text-[clamp(20px,2.4vw,32px)].font-medium (+236px).",
+   "fix": "Constrain the element that is wider than the viewport (max-width: 100%, or overflow: clip on its section)."
+  },
+  {
+   "level": "WARN",
+   "id": "blank-gap",
+   "width": 768,
+   "message": "A 512px stretch at 4076px holds nothing.",
+   "fix": "Check that it is a deliberate rest (once per page at most); otherwise close it to the normal section gap.",
+   "alsoAt": [
+    390
+   ]
+  }
+ ],
+ "images": [
+  {
+   "viewport": "desktop",
+   "width": 1440,
+   "fold": "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\after-home\\desktop-fold.jpg",
+   "pages": [
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\after-home\\desktop-page-01.jpg",
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\after-home\\desktop-page-02.jpg"
+   ],
+   "film": []
+  },
+  {
+   "viewport": "tablet",
+   "width": 768,
+   "fold": "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\after-home\\tablet-fold.jpg",
+   "pages": [
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\after-home\\tablet-page-01.jpg"
+   ],
+   "film": []
+  },
+  {
+   "viewport": "mobile",
+   "width": 390,
+   "fold": "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\after-home\\mobile-fold.jpg",
+   "pages": [
+    "C:\\Users\\Girish Lade\\OneDrive\\Desktop\\CanvasCraft\\.taste-skill\\after-home\\mobile-page-01.jpg"
+   ],
+   "film": []
+  }
+ ]
+}

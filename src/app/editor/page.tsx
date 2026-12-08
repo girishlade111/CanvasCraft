@@ -1,192 +1,213 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
-import Image from "next/image";
-import type { EditorComponent, ComponentType } from "@/lib/editor-types";
-import { EditorContext } from "@/contexts/editor-context";
-import EditorLayout from "@/components/editor/editor-layout";
-import { Button } from "@/components/ui/button";
-import { Zap, Icons } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
-import { generateWebsiteTemplateFromPrompt } from "@/ai/flows/generate-website-template-from-prompt";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import EditorCarousel from "@/components/editor/editor-carousel";
+import { useState, useMemo, useCallback } from 'react';
+import Image from 'next/image';
+import { X, Plus } from 'lucide-react';
+import type { EditorComponent, ComponentType } from '@/lib/editor-types';
+import { EditorContext, type PreviewDevice } from '@/contexts/editor-context';
+import EditorLayout from '@/components/editor/editor-layout';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import EditorCarousel from '@/components/editor/editor-carousel';
+import { useToast } from '@/hooks/use-toast';
+import { generateWebsiteTemplateFromPrompt } from '@/ai/flows/generate-website-template-from-prompt';
 
-function WelcomePlaceholder({ onGenerateFromPrompt }: { onGenerateFromPrompt: () => void }) {
-  return (
-    <div className="flex h-full w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 text-center">
-      <h2 className="text-2xl font-bold text-gray-700">Welcome to CanvasCraft</h2>
-      <p className="mt-2 text-gray-500">Your visual web design journey starts here.</p>
-      <div className="mt-6 flex flex-col gap-4 sm:flex-row">
-        <p className="text-sm text-gray-600 self-center">Start by dragging a component from the left panel</p>
-        <span className="self-center text-sm text-gray-400">or</span>
-        <Button onClick={onGenerateFromPrompt}>
-          <Zap className="mr-2 h-4 w-4" />
-          Generate with AI
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-const defaultProps = {
-  Text: { text: "Type something..." },
-  Button: { text: "Click me" },
-  Image: { src: "https://picsum.photos/seed/1/600/400" },
+const defaultProps: Record<ComponentType, Record<string, unknown>> = {
+  Text: { text: 'Type something...' },
+  Button: { text: 'Click me' },
+  Image: { src: 'https://picsum.photos/seed/1/600/400' },
   Navbar: {},
   Footer: {},
   Section: {},
-  RawHTML: { html: "<div>Your HTML here</div>" },
+  RawHTML: { html: '<div>Your HTML here</div>' },
   Form: {},
   Carousel: {
     images: [
-      { src: "https://picsum.photos/seed/carousel1/600/400", alt: "carousel image 1" },
-      { src: "https://picsum.photos/seed/carousel2/600/400", alt: "carousel image 2" },
-      { src: "https://picsum.photos/seed/carousel3/600/400", alt: "carousel image 3" },
-    ]
+      { src: 'https://picsum.photos/seed/carousel1/600/400', alt: 'carousel image 1' },
+      { src: 'https://picsum.photos/seed/carousel2/600/400', alt: 'carousel image 2' },
+      { src: 'https://picsum.photos/seed/carousel3/600/400', alt: 'carousel image 3' },
+    ],
   },
 };
 
+const tiles: Record<ComponentType, string> = {
+  Text: 'T', Button: 'B', Section: 'S', Image: 'I', Navbar: 'N',
+  Footer: 'F', Form: 'Fm', Carousel: 'C', RawHTML: '<>',
+};
+
+function renderComponent(component: EditorComponent) {
+  switch (component.type) {
+    case 'Text':
+      return <p className="text-[14px] leading-[1.5] text-ink">{component.props.text}</p>;
+    case 'Button':
+      return <Button className="h-8 rounded-md px-3 text-[13px]">{component.props.text}</Button>;
+    case 'Section':
+      return <div className="min-h-[80px] rounded-md border border-dashed border-control p-3 text-[13px] text-subtle">Drop components here</div>;
+    case 'RawHTML':
+      return <div dangerouslySetInnerHTML={{ __html: component.props.html || '' }} />;
+    case 'Image':
+      return <Image src={component.props.src} alt="Canvas image" width={600} height={400} className="h-auto w-full rounded-md" />;
+    case 'Navbar':
+      return (
+        <nav className="flex items-center justify-between">
+          <span className="text-[13px] font-medium text-ink">My Site</span>
+          <span className="flex gap-3 text-[12px] text-subtle"><a href="#">Home</a><a href="#">About</a><a href="#">Contact</a></span>
+        </nav>
+      );
+    case 'Footer':
+      return <p className="text-[12px] text-subtle">© {new Date().getFullYear()} My Site. All rights reserved.</p>;
+    case 'Form':
+      return (
+        <form className="space-y-2" onSubmit={(event) => event.preventDefault()}>
+          <div className="space-y-1"><Label className="text-[12px] text-subtle" htmlFor="name">Name</Label><Input id="name" placeholder="Your Name" className="h-8 text-[13px]" /></div>
+          <div className="space-y-1"><Label className="text-[12px] text-subtle" htmlFor="email">Email</Label><Input id="email" type="email" placeholder="your@email.com" className="h-8 text-[13px]" /></div>
+          <Button type="submit" className="h-8 text-[13px]">Submit</Button>
+        </form>
+      );
+    case 'Carousel':
+      return <EditorCarousel images={component.props.images} />;
+    default:
+      return null;
+  }
+}
 
 export default function EditorPage() {
   const [components, setComponents] = useState<EditorComponent[]>([]);
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [isAiGeneratorOpen, setIsAiGeneratorOpen] = useState(false);
+  const [device, setDevice] = useState<PreviewDevice>('desktop');
   const { toast } = useToast();
 
   const addComponent = (type: ComponentType) => {
-    const newComponent: EditorComponent = {
+    const component: EditorComponent = {
       id: `${type}-${Date.now()}`,
       type,
       props: defaultProps[type] || {},
-      styles: {
-        padding: "16px",
-      },
+      styles: { padding: '16px' },
     };
-    setComponents(prev => [...prev, newComponent]);
+    setComponents((previous) => [...previous, component]);
+    setSelectedComponentId(component.id);
   };
-  
-  const updateComponent = useCallback((id: string, newComponent: Partial<EditorComponent>) => {
-    setComponents(prev => 
-      prev.map(c => c.id === id ? { ...c, ...newComponent, props: {...c.props, ...newComponent.props}, styles: {...c.styles, ...newComponent.styles} } : c)
-    );
+
+  const updateComponent = useCallback((id: string, next: Partial<EditorComponent>) => {
+    setComponents((previous) => previous.map((component) => (
+      component.id === id
+        ? { ...component, ...next, props: { ...component.props, ...next.props }, styles: { ...component.styles, ...next.styles } }
+        : component
+    )));
   }, []);
 
-  const selectedComponent = useMemo(() => {
-    return components.find(c => c.id === selectedComponentId) || null;
-  }, [selectedComponentId, components]);
-  
+  const removeComponent = (id: string) => {
+    setComponents((previous) => previous.filter((component) => component.id !== id));
+    setSelectedComponentId(null);
+  };
+
+  const selectedComponent = useMemo(
+    () => components.find((component) => component.id === selectedComponentId) || null,
+    [selectedComponentId, components]
+  );
+
   const generateWithAi = async (prompt: string) => {
     try {
       const result = await generateWebsiteTemplateFromPrompt({ prompt });
-      const newComponent: EditorComponent = {
+      setComponents([{
         id: `ai-gen-${Date.now()}`,
         type: 'RawHTML',
-        props: {
-          html: result.websiteStructure,
-        },
+        props: { html: result.websiteStructure },
         styles: {},
-      };
-      setComponents([newComponent]);
-      toast({
-        title: "AI Template Generated",
-        description: "Your new template is ready on the canvas.",
-      });
+      }]);
+      setSelectedComponentId(null);
+      toast({ title: 'Template generated', description: 'Your new template is on the canvas.' });
     } catch (error) {
-      console.error("AI generation failed:", error);
-      toast({
-        variant: "destructive",
-        title: "AI Generation Failed",
-        description: "Could not generate a template. Please try again.",
-      });
+      console.error('AI generation failed:', error);
+      toast({ variant: 'destructive', title: 'Generation failed', description: 'Could not generate a template. Try again.' });
     }
   };
 
-  const renderComponent = (component: EditorComponent) => {
-    switch (component.type) {
-      case 'Text':
-        return <p>{component.props.text}</p>;
-      case 'Button':
-        return <Button>{component.props.text}</Button>;
-      case 'Section':
-        return <div className="min-h-[100px] border-dashed border-2 border-gray-300 rounded-md p-4">Drop components here</div>;
-      case 'RawHTML':
-        return <div dangerouslySetInnerHTML={{ __html: component.props.html || "" }} />;
-      case 'Image':
-        return <Image src={component.props.src} alt="placeholder" width={600} height={400} className="w-full h-auto" />;
-      case 'Navbar':
-        return (
-          <nav className="flex items-center justify-between p-4 bg-background border-b">
-            <div className="flex items-center gap-2">
-              <p className="font-bold">My Site</p>
-            </div>
-            <div className="flex items-center gap-4">
-              <a href="#" className="text-sm">Home</a>
-              <a href="#" className="text-sm">About</a>
-              <a href="#" className="text-sm">Contact</a>
-            </div>
-          </nav>
-        );
-      case 'Footer':
-        return (
-          <footer className="p-4 bg-background border-t text-center">
-            <p className="text-sm text-muted-foreground">&copy; {new Date().getFullYear()} My Site. All rights reserved.</p>
-          </footer>
-        );
-      case 'Form':
-        return (
-          <form className="space-y-4" onSubmit={e => e.preventDefault()}>
-            <div className="space-y-2">
-              <Label htmlFor="name">Name</Label>
-              <Input id="name" placeholder="Your Name" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" placeholder="your@email.com" />
-            </div>
-            <Button type="submit">Submit</Button>
-          </form>
-        );
-      case 'Carousel':
-        return <EditorCarousel images={component.props.images} />;
-      default:
-        return null;
-    }
+  const onDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const type = event.dataTransfer.getData('componentType') as ComponentType;
+    if (type && type in defaultProps) addComponent(type);
   };
-
 
   const contextValue = {
-    components,
-    setComponents,
-    addComponent,
-    selectedComponent,
-    setSelectedComponentId,
-    updateComponent,
-    isAiGeneratorOpen,
-    setIsAiGeneratorOpen,
-    generateWithAi,
+    components, setComponents, addComponent, selectedComponent, setSelectedComponentId,
+    updateComponent, isAiGeneratorOpen, setIsAiGeneratorOpen, generateWithAi, device, setDevice,
   };
-  
+
   return (
     <EditorContext.Provider value={contextValue}>
       <EditorLayout>
-        {components.length === 0 ? (
-          <WelcomePlaceholder onGenerateFromPrompt={() => setIsAiGeneratorOpen(true)} />
-        ) : (
-          <div className="p-4 space-y-4">
-            {components.map((component) => (
-              <div
-                key={component.id}
-                style={component.styles}
-                onClick={() => setSelectedComponentId(component.id)}
-                className={`cursor-pointer transition-all duration-200 ${selectedComponentId === component.id ? 'ring-2 ring-primary ring-offset-2' : 'hover:ring-2 hover:ring-primary/50'}`}
-              >
-                {renderComponent(component)}
+        <div className="min-h-full px-4 py-5" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
+          <div className="mx-auto w-full" style={{ maxWidth: device === 'desktop' ? undefined : device === 'tablet' ? 768 : 390 }}>
+            <div className="mb-5 flex items-center justify-between">
+              <span className="ui-mono text-[11px] text-subtle">canvas / page</span>
+              <span className="ui-mono text-[11px] text-subtle num">{components.length} {components.length === 1 ? 'block' : 'blocks'} · 100%</span>
+            </div>
+
+            {components.length === 0 ? (
+              <div className="flex min-h-[420px] flex-col items-center justify-center rounded-xl border border-dashed border-control bg-raised/60 px-6 text-center">
+                <h2 className="text-[16px] font-medium text-ink">Your canvas is empty</h2>
+                <p className="mt-2 max-w-[340px] text-[13px] leading-[1.5] text-subtle">
+                  Add a block from Components, or generate a starting template.
+                </p>
+                <Button variant="outline" className="mt-5 h-8 rounded-md text-[13px]" onClick={() => setIsAiGeneratorOpen(true)}>
+                  Generate with AI
+                </Button>
               </div>
-            ))}
+            ) : (
+              <div className="mx-auto w-full max-w-[338px]">
+                {components.map((component, index) => {
+                  const selected = selectedComponentId === component.id;
+                  return (
+                    <div key={component.id}>
+                      {index > 0 && (
+                        <div className="relative flex h-16 items-center justify-center">
+                          <span className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-line" />
+                          <button
+                            type="button"
+                            aria-label="Insert block below"
+                            onClick={() => setSelectedComponentId(component.id)}
+                            className="relative z-10 flex h-[38px] w-[38px] items-center justify-center rounded-full border border-line bg-surface text-subtle hover:text-ink"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedComponentId(component.id)}
+                        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelectedComponentId(component.id); }}
+                        style={component.styles}
+                        className={`rounded-xl border bg-surface px-3 pb-3 pt-4 outline-none transition-colors ${
+                          selected ? 'border-brand ring-2 ring-brand/25' : 'border-line hover:border-control'
+                        }`}
+                      >
+                        <div className="mb-3 flex items-center gap-2">
+                          <span className="ui-mono flex h-5 w-5 items-center justify-center rounded bg-raised text-[10px] text-subtle">{tiles[component.type]}</span>
+                          <span className="text-[16px] font-medium text-ink">{component.type}</span>
+                          {selected && (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${component.type}`}
+                              onClick={(event) => { event.stopPropagation(); removeComponent(component.id); }}
+                              className="ml-auto text-subtle hover:text-negative"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="rounded-md bg-raised p-3">{renderComponent(component)}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </EditorLayout>
     </EditorContext.Provider>
   );
