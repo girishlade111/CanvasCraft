@@ -37,9 +37,9 @@
     --rule: #f0f1f2;
     --control: #cdced1;
     --ink: #131416;
-    --muted: #5d5f60;
-    --accent: #1b6c80;
-    --accent-soft: #e7f1f3;
+    --subtle-ink: #5d5f60;
+    --brand: #1b6c80;
+    --brand-soft: #e7f1f3;
     --positive: #1e7b4f;
     --negative: #c4242a;
 
@@ -103,12 +103,12 @@
   }
 
   ::selection {
-    background: var(--accent-soft);
+    background: var(--brand-soft);
     color: var(--ink);
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
 
@@ -121,7 +121,7 @@
   .num { font-variant-numeric: tabular-nums; }
   .ui-mono { font-family: var(--font-mono); } /* taste-skill-ignore: IDs and keys only */
   .flat-field { background: var(--raised); }
-  .text-muted { color: var(--muted); }
+  .text-muted { color: var(--subtle-ink); }
 }
 
 /* Entrance: content is visible by default; the client adds .is-pending only after mount. */

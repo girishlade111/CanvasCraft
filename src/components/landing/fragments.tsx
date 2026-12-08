@@ -19,14 +19,36 @@ function CanvasRows({ rows, selected = 0 }: { rows: { type: string; value: strin
   <div className="bg-surface ring-1 ring-line rounded-md overflow-hidden">
       {rows.map((row, i) => (
         <div key={`${row.type}-${i}`} className={`flex items-center gap-2 px-2.5 py-2 ${i === selected ? 'bg-soft' : ''}`}>
-          <span className="ui-mono flex h-5 w-5 shrink-0 items-center justify-center rounded bg-raised text-[10px] text-subtle">
+          <span className="num flex h-5 w-5 shrink-0 items-center justify-center rounded bg-raised text-[10px] text-subtle">
             {typeTile[row.type] ?? '·'}
           </span>
           <span className="text-[12px] font-medium text-ink">{row.type}</span>
           <span className="truncate text-[12px] text-subtle">{row.value}</span>
-          <span className="ui-mono ml-auto text-[10px] text-subtle">⠿</span>
+          <span className="num ml-auto text-[10px] text-subtle">⠿</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+export function HeroInspector() {
+  return (
+    <div data-ui className="w-full rounded-lg border border-line bg-surface p-4">
+      <div className="mb-4 flex items-center justify-between">
+        <span className="text-[13px] font-medium text-ink">Styles</span>
+        <span className="num rounded bg-raised px-1.5 py-0.5 text-[11px] text-subtle">Text</span>
+      </div>
+      {[['Padding', '16px'], ['Font size', '18px'], ['Line height', '1.5'], ['Colour', '#131416']].map(([label, value]) => (
+        <div key={label} data-ui="" className="flex h-11 items-center justify-between border-b border-rule">
+          <span className="text-[13px] text-subtle">{label}</span>
+          <span className="num text-[13px] text-ink">{value}</span>
+        </div>
+      ))}
+      <div className="mt-4 flex items-center gap-2">
+        <span className="h-7 w-7 rounded bg-raised ring-1 ring-line" />
+        <span className="h-7 w-7 rounded bg-soft ring-1 ring-brand" />
+        <span className="h-7 w-7 rounded bg-active" />
+      </div>
     </div>
   );
 }
@@ -35,8 +57,8 @@ export function HeroDemo() {
   return (
     <div data-ui className="relative w-full max-w-[368px] rounded-lg border border-line bg-raised p-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="ui-mono text-[11px] text-subtle">untitled site / canvas</span>
-        <span className="ui-mono text-[11px] text-subtle">2 blocks</span>
+        <span className="num text-[11px] text-subtle">untitled site / canvas</span>
+        <span className="num text-[11px] text-subtle">2 blocks</span>
       </div>
       <CanvasRows rows={[
         { type: 'Text', value: 'Type something...' },
@@ -101,7 +123,7 @@ export function CommandList() {
               </span>
               <span className="ml-auto hidden shrink-0 gap-1 sm:flex">
                 {command.keys.map((key, k) => (
-                  <kbd key={k} className="ui-mono flex h-[1.9em] w-[1.9em] items-center justify-center rounded bg-raised text-[11px] text-subtle">{key}</kbd>
+                  <kbd key={k} className="num flex h-[1.9em] w-[1.9em] items-center justify-center rounded bg-raised text-[11px] text-subtle">{key}</kbd>
                 ))}
               </span>
             </button>
@@ -142,7 +164,7 @@ export function LiveDemo() {
         aria-label={label}
         className="h-1 flex-1 cursor-pointer accent-brand"
       />
-      <span className="ui-mono w-12 text-right text-[12px] text-ink">{value}</span>
+      <span className="num w-12 text-right text-[12px] text-ink">{value}</span>
     </div>
   );
 
@@ -151,7 +173,7 @@ export function LiveDemo() {
       <div className="flex min-h-[360px] flex-1 flex-col bg-raised p-4">
         <div className="mb-3 flex items-center justify-between">
           <span className="text-[13px] font-medium text-ink">Untitled site</span>
-          <span className="ui-mono rounded bg-surface px-1.5 py-0.5 text-[10px] text-subtle">draft</span>
+          <span className="num rounded bg-surface px-1.5 py-0.5 text-[10px] text-subtle">draft</span>
         </div>
         <div className="mb-3 flex flex-wrap gap-1.5">
           {['Text', 'Button', 'Image'].map((type) => (
@@ -168,7 +190,7 @@ export function LiveDemo() {
                 className={`mb-2 flex w-full items-center gap-2 rounded p-2 text-left transition-colors ${i === selected ? 'bg-soft ring-1 ring-brand' : 'bg-raised hover:bg-active'}`}
                 style={i === selected ? { padding, borderRadius: radius, width: `${Math.min(100, (width / 400) * 100)}%` } : undefined}
               >
-                <span className="ui-mono flex h-5 w-5 items-center justify-center rounded bg-surface text-[10px] text-subtle">{typeTile[block.type]}</span>
+                <span className="num flex h-5 w-5 items-center justify-center rounded bg-surface text-[10px] text-subtle">{typeTile[block.type]}</span>
                 <span className="truncate text-[13px] text-ink">{block.text}</span>
               </button>
             ))}
@@ -186,7 +208,7 @@ export function LiveDemo() {
             className={`h-5 w-9 rounded-full p-0.5 transition-colors ${accent ? 'bg-brand' : 'bg-control'}`}>
             <span className={`block h-4 w-4 rounded-full bg-white transition-transform ${accent ? 'translate-x-4' : ''}`} />
           </button>
-          <span className="ui-mono ml-auto text-[12px] text-ink">{accent ? 'on' : 'off'}</span>
+          <span className="num ml-auto text-[12px] text-ink">{accent ? 'on' : 'off'}</span>
         </div>
         {more && (
           <>
@@ -196,7 +218,7 @@ export function LiveDemo() {
             </div>
   <div data-ui="" className="flex h-11 items-center gap-3 border-b border-rule">
               <span className="w-16 shrink-0 text-[13px] text-subtle">Blocks</span>
-              <span className="ui-mono text-[12px] text-ink">{blocks.length}</span>
+              <span className="num text-[12px] text-ink">{blocks.length}</span>
             </div>
           </>
         )}
@@ -223,7 +245,7 @@ export function TemplateResponse() {
       <div className="mb-3 flex items-center gap-2">
         <span className="h-1.5 w-1.5 rounded-full bg-positive" />
         <span className="text-[13px] font-medium text-ink">Template ready</span>
-        <span className="ui-mono ml-auto text-[11px] text-subtle">4 sections</span>
+        <span className="num ml-auto text-[11px] text-subtle">4 sections</span>
       </div>
       <CanvasRows rows={[
         { type: 'Navbar', value: 'Flint & Clay' },
@@ -247,7 +269,7 @@ export function GalleryResponse() {
           </div>
         ))}
       </div>
-      <p className="ui-mono mt-3 text-[11px] text-subtle">6 images · captions on</p>
+      <p className="num mt-3 text-[11px] text-subtle">6 images · captions on</p>
     </div>
   );
 }
@@ -257,15 +279,15 @@ export function ExportResponse() {
     <div data-ui className="overflow-hidden rounded-lg border border-line bg-surface">
 {/* taste-skill-ignore */} <div className="flex items-center gap-2 border-b border-rule px-4 py-3">
         <span className="text-[13px] font-medium text-ink">flint-and-clay</span>
-        <span className="ui-mono ml-auto text-[11px] text-subtle">2 files · 3.5 KB</span>
+        <span className="num ml-auto text-[11px] text-subtle">2 files · 3.5 KB</span>
       </div>
       <div className="grid gap-4 p-4 sm:grid-cols-[1fr_1.4fr]">
         <div>
           <div className="mb-3 text-[12px] font-medium text-subtle">Export</div>
           {[['index.html', '2.4 KB'], ['styles.css', '1.1 KB']].map(([file, size]) => (
             <div key={file} data-ui="" className="flex items-center gap-2 border-b border-rule py-2">
-              <span className="ui-mono text-[12px] text-ink">{file}</span>
-              <span className="ui-mono ml-auto text-[11px] text-subtle">{size}</span>
+              <span className="num text-[12px] text-ink">{file}</span>
+              <span className="num ml-auto text-[11px] text-subtle">{size}</span>
             </div>
           ))}
           <p className="mt-3 text-[12px] text-subtle">Clean markup. No framework needed.</p>

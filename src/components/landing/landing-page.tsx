@@ -9,6 +9,7 @@ import {
   ExportResponse,
   GalleryResponse,
   HeroDemo,
+  HeroInspector,
   LiveDemo,
   PromptCall,
   TemplateResponse,
@@ -28,8 +29,8 @@ export default function LandingPage() {
             <Link href="/" aria-label="CanvasCraft home" className="rise inline-flex pt-14 text-brand">
               <Icons.logo className="h-7 w-7" />
             </Link>
-            <div className="mt-[176px] max-w-[380px] md:mt-[204px]">
-              <h1 className="rise text-[27px] font-medium leading-[1.25] tracking-[-0.02em] text-ink" style={{ '--rise-delay': '80ms' } as React.CSSProperties}>
+            <div className="mt-[176px] max-w-[560px] md:mt-[204px]">
+              <h1 className="rise text-[clamp(40px,4.5vw,56px)] font-medium leading-[1.05] tracking-[-0.03em] text-ink" style={{ '--rise-delay': '80ms' } as React.CSSProperties}>
                 Build websites.<br />Skip the code.
               </h1>
               <p className="rise mt-5 text-[15px] leading-[1.5] text-subtle" style={{ '--rise-delay': '160ms' } as React.CSSProperties}>
@@ -48,6 +49,9 @@ export default function LandingPage() {
           <div className="rise mt-16 overflow-hidden pb-2 md:ml-[27%]" style={{ '--rise-delay': '320ms' } as React.CSSProperties}>
             <HeroDemo />
           </div>
+        </div>
+        <div className="rise absolute right-[var(--page-x)] top-[190px] hidden w-[340px] lg:block" style={{ '--rise-delay': '400ms' } as React.CSSProperties}>
+          <HeroInspector />
         </div>
         <Link href="/editor" className="rise absolute right-[var(--page-x)] top-14 text-[14px] text-ink underline-offset-4 hover:underline">
           Sign in
@@ -90,14 +94,14 @@ export default function LandingPage() {
           <Reveal>
             <p className="text-[20px] font-medium text-ink">Finally, take the code with you.</p>
             <div className="mt-4"><PromptCall>Export as HTML and CSS</PromptCall></div>
-            <div className="mt-4 w-full md:ml-14 md:w-[760px] md:max-w-none"><ExportResponse /></div>
+            <div className="mt-4 w-full md:ml-14 md:w-[560px] md:max-w-none lg:w-[760px]"><ExportResponse /></div>
           </Reveal>
         </div>
       </section>
 
-      <section className="min-h-[90svh] bg-brand text-white">
-        <div className="mx-auto flex min-h-[90svh] max-w-[1600px] flex-col justify-end gap-12 px-[var(--page-x)] py-16 md:flex-row md:items-center">
-          <div className="md:w-1/2 md:self-end">
+      <section className="min-h-[70svh] bg-brand text-white">
+        <div className="mx-auto flex min-h-[70svh] max-w-[1600px] flex-col justify-center gap-12 px-[var(--page-x)] py-16 md:flex-row md:items-center">
+          <div className="md:w-1/2">
             <h2 className="text-[clamp(56px,7vw,112px)] font-medium leading-[0.92] tracking-[-0.03em]">Your site<br />starts here.</h2>
             <p className="mt-6 max-w-[420px] text-[17px] leading-[1.5] text-white/85">
               Open the editor with your workspace name ready. Start from a blank canvas or a generated template.

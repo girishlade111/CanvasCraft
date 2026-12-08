@@ -23,9 +23,9 @@ export default {
         line: 'var(--line)',
         rule: 'var(--rule)',
         ink: 'var(--ink)',
-        subtle: 'var(--muted)',
-        brand: 'var(--accent)',
-        soft: 'var(--accent-soft)',
+        subtle: 'var(--subtle-ink)',
+        brand: 'var(--brand)',
+        soft: 'var(--brand-soft)',
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {
