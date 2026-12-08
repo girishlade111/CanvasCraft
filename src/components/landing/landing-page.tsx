@@ -36,9 +36,12 @@ export default function LandingPage() {
               <p className="rise mt-5 text-[16px] leading-[1.5] text-ink" style={{ '--rise-delay': '160ms' } as React.CSSProperties}>
                 CanvasCraft is a visual website builder. Drag, drop and ship without writing code.
               </p>
-              <div className="rise mt-7 flex flex-wrap items-center gap-6" style={{ '--rise-delay': '240ms' } as React.CSSProperties}>
-                <Link href="/editor" className="inline-flex h-11 items-center rounded-md bg-ink px-5 text-[14px] font-medium text-white transition-colors hover:bg-brand">
-                  Open the editor
+              <div className="rise mt-7 flex flex-wrap items-center gap-4" style={{ '--rise-delay': '240ms' } as React.CSSProperties}>
+                <Link href="/dashboard" className="inline-flex h-11 items-center rounded-md bg-ink px-5 text-[14px] font-medium text-white transition-colors hover:bg-brand">
+                  Open Studio Dashboard
+                </Link>
+                <Link href="/editor" className="inline-flex h-11 items-center rounded-md border border-line bg-surface px-5 text-[14px] font-medium text-ink transition-colors hover:bg-raised">
+                  Quick Editor
                 </Link>
                 <Link href="#how" className="inline-flex items-center gap-2 text-[14px] text-ink underline-offset-4 hover:underline">
                   See how it works <ArrowRight className="h-4 w-4" />
@@ -53,8 +56,8 @@ export default function LandingPage() {
         <div className="rise absolute right-[var(--page-x)] top-[190px] hidden w-[340px] lg:block" style={{ '--rise-delay': '400ms' } as React.CSSProperties}>
           <HeroInspector />
         </div>
-        <Link href="/editor" className="rise absolute right-[var(--page-x)] top-14 text-[14px] text-ink underline-offset-4 hover:underline">
-          Sign in
+        <Link href="/dashboard" className="rise absolute right-[var(--page-x)] top-14 text-[14px] text-ink underline-offset-4 hover:underline">
+          Dashboard
         </Link>
       </section>
 
