@@ -1,6 +1,7 @@
 import type { BlockType, EditorComponent, SiteProject, SiteTheme } from '@/lib/editor-types';
 import { blockRegistry, type BlockExportCapabilities } from '@/editor/registry';
 import { collectResponsiveExportCss, resolveExportWrapCss } from '@/editor/rendering/style-resolver';
+import { expandBlockTreeForExport, getEffectivePageBlocks } from '@/editor/components/component-resolver';
 
 export type ExportTarget = 'staticHtml' | 'nextJs' | 'json';
 
@@ -49,7 +50,8 @@ export function analyzeProjectExportCompatibility(
     }
   };
   for (const page of project.pages) {
-    walk(page.blocks);
+    const expanded = expandBlockTreeForExport(project, getEffectivePageBlocks(project, page));
+    walk(expanded);
   }
 
   const blocks: BlockExportReport[] = [];

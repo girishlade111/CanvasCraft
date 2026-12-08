@@ -26,6 +26,7 @@ import {
   useActiveStyleClassId,
   useActiveStylePseudoState,
   useCanvasViewport,
+  useEditingComponentId,
   useEditorActions,
   useEditorSelector,
   useProjectBreakpoints,
@@ -34,6 +35,11 @@ import {
   useSelectedBlockRect,
   useSelectedIds,
 } from '@/editor/selectors/use-editor-selectors';
+import {
+  ComponentInstanceInspector,
+  MainComponentModeTools,
+  SelectionComponentActionsBar,
+} from '@/editor/inspector/components/component-inspector';
 import {
   resolveBlockStyleSource,
   resolveResponsiveStyles,
@@ -170,6 +176,14 @@ export function StyleInspector() {
   const selectedBlockRect = useSelectedBlockRect();
   const pseudoState = activeStylePseudoState;
   const actions = useEditorActions();
+  const editingComponentId = useEditingComponentId();
+  const editingDefinition = useMemo(
+    () =>
+      editingComponentId
+        ? (project.componentDefinitions || []).find((d) => d.id === editingComponentId) ?? null
+        : null,
+    [editingComponentId, project.componentDefinitions]
+  );
 
   const activeBreakpoint = useMemo(
     () => breakpoints.find((bp) => bp.id === activeBreakpointId),
@@ -321,6 +335,14 @@ export function StyleInspector() {
             {anyHidden ? `Show (${breakpointLabel})` : `Hide (${breakpointLabel})`}
           </button>
         </div>
+
+        <SelectionComponentActionsBar
+          selectedIds={selectedIds}
+          defaultName="Group"
+          editingComponentId={editingComponentId}
+          locked={allLocked}
+          actions={actions}
+        />
 
         <div className="space-y-3 border-b border-rule px-3.5 py-3">
           <div className="flex items-center justify-between">
@@ -827,7 +849,33 @@ export function StyleInspector() {
         </div>
       )}
 
+      {!editingComponentId && block.type !== 'ComponentInstance' && (
+        <SelectionComponentActionsBar
+          selectedIds={[block.id]}
+          defaultName={blockLabel}
+          editingComponentId={editingComponentId}
+          locked={locked}
+          actions={actions}
+        />
+      )}
+
       <div className={`flex-1 overflow-auto ${locked ? 'pointer-events-none opacity-60' : ''}`}>
+        {editingDefinition && (
+          <MainComponentModeTools
+            definition={editingDefinition}
+            selectedNode={block}
+            actions={actions}
+          />
+        )}
+        {!editingDefinition && block.type === 'ComponentInstance' && (
+          <ComponentInstanceInspector
+            project={project}
+            block={block}
+            breakpointId={activeBreakpointId}
+            locked={locked}
+            actions={actions}
+          />
+        )}
         {subTab === 'style' && (
           <div>
             {/* Target Scope & Pseudo-State Bar */}

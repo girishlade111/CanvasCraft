@@ -153,6 +153,7 @@ export function CanvasFrameHost() {
   const viewport = useCanvasViewport();
   const activeVariant = useEditorSelector((s) => s.ui.activeVariant);
   const activeLang = useEditorSelector((s) => s.ui.activeLang);
+  const editingComponentId = useEditorSelector((s) => s.ui.editingComponentId ?? null);
   const activeStylePseudoState = useActiveStylePseudoState();
   const liveStylePreview = useLiveStylePreview();
   const actions = useEditorActions();
@@ -322,12 +323,12 @@ export function CanvasFrameHost() {
           const targets = currSelectedIds.length
             ? currSelectedIds.map((id) => findBlock(blocks, id)).filter((b): b is EditorComponent => Boolean(b))
             : [];
-          if (targets.length) copyBlocksToClipboard(targets);
+          if (targets.length) copyBlocksToClipboard(targets, project.id);
           return;
         }
         case 'edit.paste': {
           const existingIds = new Set(Array.from(blockIndex.keys()));
-          const copies = getClipboardBlocks(existingIds);
+          const copies = getClipboardBlocks(existingIds, project);
           if (!copies.length) return;
           actions.beginTransaction();
           const anchorId = currSelectedId;
@@ -641,10 +642,11 @@ export function CanvasFrameHost() {
       activeLang,
       device,
       breakpointId: activeBreakpointIdRef.current,
+      editingComponentId,
       selectedId: selectedIdRef.current,
       selectedIds: selectedIdsRef.current,
     });
-  }, [activeLang, activeVariant, compatibilityFallback, device, postToCanvas, project, runtimeReady]);
+  }, [activeLang, activeVariant, compatibilityFallback, device, editingComponentId, postToCanvas, project, runtimeReady]);
 
   // Synchronize focused UI-only selection updates without retransmitting the entire document
   useEffect(() => {
@@ -1321,6 +1323,30 @@ export function CanvasFrameHost() {
         onOpenShortcutsChange={setShortcutsOpen}
       />
 
+      {editingComponentId && (
+        <div
+          data-cc-component-editor-banner="true"
+          className="flex items-center justify-between border-b border-brand/30 bg-soft px-3.5 py-1.5 text-[12px] text-ink"
+        >
+          <div className="flex items-center gap-2">
+            <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              COMPONENT EDITOR
+            </span>
+            <span className="font-medium">
+              Editing Main Component:{' '}
+              {project.componentDefinitions?.find((d) => d.id === editingComponentId)?.name || 'Component'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => actions.exitComponentEditMode()}
+            className="rounded-md border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-raised"
+          >
+            Exit Component Editor
+          </button>
+        </div>
+      )}
+
       {runtimeError && !compatibilityFallback && (
         <RuntimeErrorBanner
           message={runtimeError}
@@ -1430,6 +1456,7 @@ export function CanvasFrameHost() {
                     activeLang={activeLang}
                     device={device}
                     breakpointId={activeBreakpointId}
+                    editingComponentId={editingComponentId}
                     selectedId={selectedId}
                     selectedIds={selectedIds}
                     showFrameMeta={false}
@@ -1673,7 +1700,7 @@ export function CanvasFrameHost() {
             const list = selectedIds.length > 1
               ? selectedIds.map((id) => blockIndex.get(id)).filter((b): b is EditorComponent => Boolean(b))
               : [contextMenuBlock];
-            copyBlocksToClipboard(list);
+            copyBlocksToClipboard(list, project.id);
           }}
           onPaste={() => executeShortcutAction('edit.paste')}
           onCopyStyles={() =>
@@ -1729,6 +1756,49 @@ export function CanvasFrameHost() {
               isHidden ? 'inherit' : 'hidden'
             );
           }}
+          onCreateComponent={
+            !editingComponentId && contextMenuBlock.type !== 'ComponentInstance'
+              ? () => {
+                  const label = blockRegistry.has(contextMenuBlock.type)
+                    ? blockRegistry.require(contextMenuBlock.type).displayName
+                    : contextMenuBlock.type;
+                  actions.createComponentFromSelection(
+                    `${label} Component`,
+                    'Custom',
+                    selectedIds.length > 1 ? selectedIds : [contextMenuBlock.id]
+                  );
+                }
+              : undefined
+          }
+          onSaveSection={
+            !editingComponentId
+              ? () => {
+                  const label = blockRegistry.has(contextMenuBlock.type)
+                    ? blockRegistry.require(contextMenuBlock.type).displayName
+                    : contextMenuBlock.type;
+                  actions.saveReusableSection(
+                    `${label} Section`,
+                    'Custom',
+                    selectedIds.length > 1 ? selectedIds : [contextMenuBlock.id]
+                  );
+                }
+              : undefined
+          }
+          onEditMainComponent={
+            contextMenuBlock.type === 'ComponentInstance' && contextMenuBlock.componentInstance?.definitionId
+              ? () => actions.enterComponentEditMode(contextMenuBlock.componentInstance!.definitionId)
+              : undefined
+          }
+          onResetOverrides={
+            contextMenuBlock.type === 'ComponentInstance'
+              ? () => actions.resetInstanceOverrides(contextMenuBlock.id, { kind: 'all' })
+              : undefined
+          }
+          onDetachInstance={
+            contextMenuBlock.type === 'ComponentInstance'
+              ? () => actions.detachComponentInstance(contextMenuBlock.id)
+              : undefined
+          }
           onDelete={() =>
             selectedIds.length > 1
               ? actions.removeBlocks(selectedIds)

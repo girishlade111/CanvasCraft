@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BookmarkPlus,
+  Box,
   Clipboard,
   ClipboardPaste,
   Copy,
@@ -12,8 +14,10 @@ import {
   EyeOff,
   Lock,
   Paintbrush,
+  RotateCcw,
   Trash2,
   Unlock,
+  Unlink,
 } from 'lucide-react';
 import type { EditorComponent, PreviewDevice } from '@/lib/editor-types';
 
@@ -47,6 +51,11 @@ export interface ElementContextMenuProps {
   onMoveToEnd: () => void;
   onToggleLock: () => void;
   onToggleVisibility: () => void;
+  onCreateComponent?: () => void;
+  onSaveSection?: () => void;
+  onEditMainComponent?: () => void;
+  onDetachInstance?: () => void;
+  onResetOverrides?: () => void;
   onDelete: () => void;
 }
 
@@ -74,6 +83,11 @@ export function ElementContextMenu({
   onMoveToEnd,
   onToggleLock,
   onToggleVisibility,
+  onCreateComponent,
+  onSaveSection,
+  onEditMainComponent,
+  onDetachInstance,
+  onResetOverrides,
   onDelete,
 }: ElementContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -192,6 +206,24 @@ export function ElementContextMenu({
         isHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />,
         onToggleVisibility,
         { disabled: locked }
+      )}
+
+      {(onCreateComponent || onSaveSection || onEditMainComponent || onDetachInstance || onResetOverrides) && (
+        <>
+          <div className="my-1 h-px bg-rule" role="separator" />
+          {block.type === 'ComponentInstance' ? (
+            <>
+              {onEditMainComponent && item('Edit main component', <Box className="h-3.5 w-3.5" />, onEditMainComponent)}
+              {onResetOverrides && item('Reset overrides', <RotateCcw className="h-3.5 w-3.5" />, onResetOverrides, { disabled: locked })}
+              {onDetachInstance && item('Detach instance', <Unlink className="h-3.5 w-3.5" />, onDetachInstance, { disabled: locked })}
+            </>
+          ) : (
+            <>
+              {onCreateComponent && item('Create component', <Box className="h-3.5 w-3.5" />, onCreateComponent, { disabled: locked })}
+              {onSaveSection && item('Save as section', <BookmarkPlus className="h-3.5 w-3.5" />, onSaveSection)}
+            </>
+          )}
+        </>
       )}
 
       <div className="my-1 h-px bg-rule" role="separator" />

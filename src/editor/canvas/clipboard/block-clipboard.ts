@@ -27,6 +27,7 @@ import type {
 export interface ClipboardBlocksPayload {
   kind: 'canvascraft-blocks';
   version: 1;
+  sourceProjectId?: string;
   blocks: EditorComponent[];
   copiedAt: number;
 }
@@ -48,7 +49,10 @@ export interface ClipboardStylesPayload {
 let memoryBlocksClipboard: ClipboardBlocksPayload | null = null;
 let memoryStylesClipboard: ClipboardStylesPayload | null = null;
 
-export function copyBlocksToClipboard(blocks: EditorComponent[]): ClipboardBlocksPayload | null {
+export function copyBlocksToClipboard(
+  blocks: EditorComponent[],
+  sourceProjectId?: string
+): ClipboardBlocksPayload | null {
   if (!blocks.length) return null;
   const sanitized = blocks.map((b) => {
     const copy = structuredClone(b);
@@ -59,6 +63,7 @@ export function copyBlocksToClipboard(blocks: EditorComponent[]): ClipboardBlock
   const payload: ClipboardBlocksPayload = {
     kind: 'canvascraft-blocks',
     version: 1,
+    sourceProjectId,
     blocks: sanitized,
     copiedAt: Date.now(),
   };
@@ -66,9 +71,46 @@ export function copyBlocksToClipboard(blocks: EditorComponent[]): ClipboardBlock
   return payload;
 }
 
-export function getClipboardBlocks(existingIds: Set<string>): EditorComponent[] {
+export function getClipboardBlocks(
+  existingIds: Set<string>,
+  targetProject?: SiteProject
+): EditorComponent[] {
   if (!memoryBlocksClipboard || !memoryBlocksClipboard.blocks.length) return [];
   const used = new Set(existingIds);
+  const validDefIds = targetProject
+    ? new Set((targetProject.componentDefinitions || []).map((d) => d.id))
+    : null;
+
+  const sanitizeComponentRefs = (b: EditorComponent): EditorComponent | null => {
+    if (b.type === 'ComponentInstance') {
+      const defId = b.componentInstance?.definitionId;
+      if (validDefIds && (!defId || !validDefIds.has(defId))) {
+        return null;
+      }
+    }
+    let next = b;
+    if (b.componentInstance?.slotContent) {
+      const cleanedSlots: Record<string, EditorComponent[]> = {};
+      for (const [sid, sBlocks] of Object.entries(b.componentInstance.slotContent)) {
+        if (Array.isArray(sBlocks)) {
+          cleanedSlots[sid] = sBlocks
+            .map((sb) => sanitizeComponentRefs(sb))
+            .filter((sb): sb is EditorComponent => Boolean(sb));
+        }
+      }
+      next = { ...next, componentInstance: { ...b.componentInstance, slotContent: cleanedSlots } };
+    }
+    if (next.children?.length) {
+      next = {
+        ...next,
+        children: next.children
+          .map((ch) => sanitizeComponentRefs(ch))
+          .filter((ch): ch is EditorComponent => Boolean(ch)),
+      };
+    }
+    return next;
+  };
+
   const out: EditorComponent[] = [];
   for (const raw of memoryBlocksClipboard.blocks) {
     const parsed = EditorComponentSchema.safeParse(raw);
@@ -76,7 +118,8 @@ export function getClipboardBlocks(existingIds: Set<string>): EditorComponent[] 
     const cloned = cloneWithNewIds(parsed.data, 0, used);
     delete cloned.locked;
     delete cloned.lockedBy;
-    out.push(cloned);
+    const sanitized = sanitizeComponentRefs(cloned);
+    if (sanitized) out.push(sanitized);
   }
   return out;
 }

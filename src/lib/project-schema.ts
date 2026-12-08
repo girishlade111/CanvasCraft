@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { BlockType, EditorComponent, SitePage, SiteProject } from '@/lib/editor-types';
+import type { BlockType, ComponentDefinition, EditorComponent, SitePage, SiteProject } from '@/lib/editor-types';
 import { MAX_TREE_DEPTH } from '@/lib/block-tree';
 import { migrateProjectStrict, uid, slugify } from '@/lib/editor-data';
 import { blockRegistry } from '@/editor/registry';
@@ -747,23 +747,36 @@ function finalizeProject(
       : fallback.designTokens,
     componentDefinitions: Array.isArray(migrated.componentDefinitions)
       ? migrated.componentDefinitions
-          .filter((d: unknown): d is Record<string, any> => Boolean(d && typeof d === 'object' && !Array.isArray(d)))
-          .map((d) => ({
-            ...d,
-            rootTree: processBlocks(d.rootTree ?? [], repairs, new Set(), 0, allowDestructive, idRemaps),
+          .filter((d: unknown): d is Record<string, unknown> => Boolean(d && typeof d === 'object' && !Array.isArray(d)))
+          .map((d, idx) => ({
+            ...(d as Record<string, unknown>),
+            id: typeof d.id === 'string' && d.id ? d.id : `comp-${idx + 1}`,
+            name: typeof d.name === 'string' && d.name ? d.name : `Component ${idx + 1}`,
+            category: typeof d.category === 'string' && d.category ? d.category : 'Custom',
+            rootTree: processBlocks((d.rootTree as unknown[]) ?? [], repairs, new Set(), 0, allowDestructive, idRemaps),
             properties: Array.isArray(d.properties)
-              ? d.properties.filter((p: any) => p && typeof p.targetField === 'string' && isSafePropertyBinding(p.targetField))
+              ? d.properties.filter(
+                  (p: unknown): p is ComponentDefinition['properties'][number] =>
+                    Boolean(p && typeof p === 'object' && typeof (p as { targetField?: unknown }).targetField === 'string' && isSafePropertyBinding((p as { targetField: unknown }).targetField))
+                )
               : [],
-            variants: Array.isArray(d.variants) ? d.variants : [],
-            slots: Array.isArray(d.slots) ? d.slots : [],
+            variants: Array.isArray(d.variants) ? (d.variants as ComponentDefinition['variants']) : [],
+            slots: Array.isArray(d.slots) ? (d.slots as ComponentDefinition['slots']) : [],
+            createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
+            updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : Date.now(),
           }))
       : fallback.componentDefinitions,
     reusableSections: Array.isArray(migrated.reusableSections)
       ? migrated.reusableSections
-          .filter((s: unknown): s is Record<string, any> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
-          .map((s) => ({
-            ...s,
-            blocks: processBlocks(s.blocks ?? [], repairs, new Set(), 0, allowDestructive, idRemaps),
+          .filter((s: unknown): s is Record<string, unknown> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
+          .map((s, idx) => ({
+            ...(s as Record<string, unknown>),
+            id: typeof s.id === 'string' && s.id ? s.id : `rsec-${idx + 1}`,
+            name: typeof s.name === 'string' && s.name ? s.name : `Saved Section ${idx + 1}`,
+            category: typeof s.category === 'string' && s.category ? s.category : 'Custom',
+            blocks: processBlocks((s.blocks as unknown[]) ?? [], repairs, new Set(), 0, allowDestructive, idRemaps),
+            createdAt: typeof s.createdAt === 'number' ? s.createdAt : Date.now(),
+            updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : Date.now(),
           }))
       : fallback.reusableSections,
     globals: { ...fallback.globals, ...(migrated.globals && typeof migrated.globals === 'object' ? migrated.globals : {}) },

@@ -218,6 +218,8 @@ export function resolveComponentInstance(
   }
 
   let nodeLimitExceeded = false;
+  let nestedCycleDetected = false;
+  let nestedDepthExceeded = false;
 
   const transformNode = (defNode: EditorComponent, isRootLevel: boolean): EditorComponent => {
     nodeCounter.count += 1;
@@ -297,6 +299,9 @@ export function resolveComponentInstance(
               visitedDefIds: nextVisited,
               nodeCounter,
             });
+            if (nested.cycleDetected) nestedCycleDetected = true;
+            if (nested.depthExceeded) nestedDepthExceeded = true;
+            if (nested.nodeLimitExceeded) nodeLimitExceeded = true;
             for (const [k, v] of nested.nodeMappings) nodeMappings.set(k, v);
           }
           return slotChild;
@@ -316,6 +321,9 @@ export function resolveComponentInstance(
         visitedDefIds: nextVisited,
         nodeCounter,
       });
+      if (nested.cycleDetected) nestedCycleDetected = true;
+      if (nested.depthExceeded) nestedDepthExceeded = true;
+      if (nested.nodeLimitExceeded) nodeLimitExceeded = true;
       for (const [k, v] of nested.nodeMappings) nodeMappings.set(k, v);
       next.children = nested.blocks;
       return next;
@@ -330,7 +338,9 @@ export function resolveComponentInstance(
   const resolvedBlocks = (def.rootTree || []).map((rootNode) => transformNode(rootNode, true));
 
   return {
-    ok: !nodeLimitExceeded,
+    ok: !nodeLimitExceeded && !nestedCycleDetected && !nestedDepthExceeded,
+    cycleDetected: nestedCycleDetected || undefined,
+    depthExceeded: nestedDepthExceeded || undefined,
     nodeLimitExceeded,
     definitionId: defId,
     definition: def,

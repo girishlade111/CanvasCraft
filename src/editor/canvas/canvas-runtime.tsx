@@ -203,7 +203,6 @@ export function CanvasRuntime() {
         case 'UPDATE_SELECTION':
           setSelectedId(msg.selectedId);
           setSelectedIds(msg.selectedIds ?? (msg.selectedId ? [msg.selectedId] : []));
-          setEditingComponentId(msg.editingComponentId ?? null);
           return;
 
         case 'UPDATE_HOVER':

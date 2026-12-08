@@ -1,8 +1,10 @@
 "use client";
 
-import { useContext, useRef } from 'react';
-import { ArrowDown, ArrowUp, Download, Globe, Plus, Trash2, Upload } from 'lucide-react';
+import { useContext, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Box, Download, Edit3, Globe, Plus, Trash2, Upload } from 'lucide-react';
 import { EditorContext } from '@/contexts/editor-context';
+import { useEditorActions } from '@/editor/selectors/use-editor-selectors';
+import type { GlobalComponentRole } from '@/lib/editor-types';
 import { fontLibrary, themePresets, uid } from '@/lib/editor-data';
 import { autoTranslateProject, supportedLanguages } from '@/lib/translator';
 
@@ -182,6 +184,8 @@ export function PagePanel() {
 
 export function SitePanel() {
   const context = useContext(EditorContext);
+  const actions = useEditorActions();
+  const [globalRole, setGlobalRole] = useState<GlobalComponentRole>('header');
   const fileRef = useRef<HTMLInputElement>(null);
   if (!context) return null;
   const { project, renameProject, updateTheme, updateProject, exportProject, importProject, resetProject, activeLang, setActiveLang } = context;
@@ -218,6 +222,123 @@ export function SitePanel() {
             className="h-4 w-4 accent-brand"
           />
         </label>
+      </Section>
+
+      <Section title="Global Components">
+        {(project.componentDefinitions || []).length === 0 ? (
+          <p className="text-[11px] text-subtle">
+            Create a reusable component first to assign a global header, footer, announcement bar, or shared section across pages.
+          </p>
+        ) : (
+          <div className="space-y-2.5" data-cc-global-manager="true">
+            <div className="space-y-1">
+              <div className="text-[10px] font-medium text-subtle">1. Choose Global Role</div>
+              <div className="grid grid-cols-4 gap-1">
+                {(['header', 'footer', 'announcement', 'section'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setGlobalRole(r)}
+                    className={`rounded border px-1.5 py-1 text-[10px] capitalize ${
+                      globalRole === r
+                        ? 'border-brand bg-soft font-medium text-brand'
+                        : 'border-line bg-surface text-subtle hover:text-ink'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] font-medium text-subtle">2. Assign Component as Global {globalRole}</div>
+              <div className="flex flex-wrap gap-1">
+                {(project.componentDefinitions || []).map((def) => (
+                  <button
+                    key={def.id}
+                    type="button"
+                    onClick={() => actions.assignGlobalComponent(globalRole, def.id)}
+                    className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-1 text-[10px] text-ink hover:border-brand"
+                  >
+                    <Plus className="h-2.5 w-2.5 text-brand" />
+                    {def.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(project.globals?.globalAssignments || []).length > 0 && (
+              <div className="space-y-1.5 border-t border-rule pt-2">
+                <div className="text-[10px] font-medium text-ink">Active Assignments</div>
+                {(project.globals?.globalAssignments || []).map((assign) => {
+                  const def = (project.componentDefinitions || []).find((d) => d.id === assign.componentId);
+                  return (
+                    <div key={assign.id} className="space-y-1.5 rounded border border-line bg-raised/50 p-2 text-[10px]">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex min-w-0 items-center gap-1">
+                          <Box className="h-3 w-3 shrink-0 text-brand" />
+                          <span className="rounded bg-brand/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-brand">
+                            {assign.role}
+                          </span>
+                          <span className="truncate font-medium text-ink">{def?.name || 'Missing Component'}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <label className="inline-flex items-center gap-1 text-[9px] text-subtle">
+                            <input
+                              type="checkbox"
+                              checked={assign.enabled}
+                              onChange={(e) => actions.toggleGlobalAssignment(assign.id, e.target.checked)}
+                              className="h-3 w-3 accent-brand"
+                            />
+                            On
+                          </label>
+                          {def && (
+                            <button
+                              type="button"
+                              aria-label={`Edit global ${assign.role}`}
+                              onClick={() => actions.enterComponentEditMode(def.id)}
+                              className="rounded border border-line bg-surface p-0.5 text-brand"
+                            >
+                              <Edit3 className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Remove global ${assign.role}`}
+                            onClick={() => actions.removeGlobalAssignment(assign.id)}
+                            className="rounded border border-line bg-surface p-0.5 text-subtle hover:text-negative"
+                          >
+                            <Trash2 className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      </div>
+                      {project.pages.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-rule/60 pt-1 text-[9px] text-subtle">
+                          <span>Exclude on:</span>
+                          {project.pages.map((pg) => {
+                            const excluded = (assign.excludedPageIds || []).includes(pg.id);
+                            return (
+                              <label key={pg.id} className="inline-flex items-center gap-0.5">
+                                <input
+                                  type="checkbox"
+                                  checked={excluded}
+                                  onChange={() => actions.toggleGlobalPageExclusion(assign.id, pg.id)}
+                                  className="h-2.5 w-2.5 accent-brand"
+                                />
+                                {pg.name}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </Section>
 
       <Section title="Design System Presets">

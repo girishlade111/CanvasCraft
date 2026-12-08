@@ -16,9 +16,10 @@ import { isContainerBlock } from '@/lib/block-tree';
 import { BLOCK_TYPES } from '@/lib/project-schema';
 
 describe('Phase 01 centralized block registry & schemas', () => {
-  it('registers all 37 existing block types consistently across registry, schema list, and modular renderers', () => {
+  it('registers all 115 block types consistently across registry, schema list, and modular renderers', () => {
     const types = blockRegistry.listTypes();
-    expect(types).toHaveLength(37);
+    expect(types.length).toBeGreaterThanOrEqual(100);
+    expect(types).toHaveLength(115);
     expect(BLOCK_TYPES).toEqual(types);
 
     const rendererRegistrySrc = fs.readFileSync(
@@ -92,7 +93,7 @@ describe('Phase 01 centralized block registry & schemas', () => {
 
   it('reports accurate per-block static HTML and partial Next.js export capabilities', () => {
     const caps = listBlockExportCapabilities();
-    expect(caps).toHaveLength(37);
+    expect(caps).toHaveLength(115);
     expect(caps.every((c) => c.capabilities.staticHtml === 'supported')).toBe(true);
 
     const summary = analyzeProjectExportCompatibility(starterProject(), 'nextJs');
