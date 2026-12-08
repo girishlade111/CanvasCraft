@@ -1,8 +1,11 @@
 import type {
+  BlockStateStyles,
   BlockType,
   CanvasTool,
   CanvasViewportState,
   ComponentStyle,
+  CssAnimationSpec,
+  DesignToken,
   EditorComponent,
   InspectorTab,
   PreviewDevice,
@@ -10,7 +13,25 @@ import type {
   SiteProject,
   SiteTheme,
   SiteVersion,
+  StyleClassDefinition,
 } from '@/lib/editor-types';
+import type {
+  DesignTokenCategory,
+  InteractivePseudoState,
+  StylePseudoState,
+  StyleRecord,
+} from '@/editor/styles/types/style-types';
+import { validateStylePatch } from '@/editor/rendering/style-resolver';
+import {
+  buildTokenLookup,
+  createDesignToken as makeDesignToken,
+  removeDesignTokenFromProject,
+  wouldCreateTokenCycle,
+} from '@/editor/styles/tokens/token-resolver';
+import {
+  createStyleClass as makeStyleClassDef,
+  deleteStyleClassFromProject,
+} from '@/editor/styles/classes/style-class-engine';
 import type {
   MultiplayerPeer,
   ProjectRecoveryState,
@@ -51,6 +72,14 @@ export interface DocumentState {
   blockIndex: Map<string, EditorComponent>;
 }
 
+export interface LiveStylePreview {
+  blockId: string;
+  device: PreviewDevice;
+  pseudoState: StylePseudoState;
+  classId?: string;
+  stylePatch: Record<string, string | number>;
+}
+
 export interface EditorUiState {
   selectedId: string | null;
   selectedIds: string[];
@@ -63,6 +92,9 @@ export interface EditorUiState {
   isAiGeneratorOpen: boolean;
   isMediaOpen: boolean;
   viewport: CanvasViewportState;
+  activeStylePseudoState: StylePseudoState;
+  activeStyleClassId: string | null;
+  liveStylePreview: LiveStylePreview | null;
 }
 
 export interface OperationalState {
@@ -219,6 +251,9 @@ export class EditorEngineStore {
         isAiGeneratorOpen: false,
         isMediaOpen: false,
         viewport: createDefaultViewportState(loadCanvasPreferences()),
+        activeStylePseudoState: 'normal',
+        activeStyleClassId: null,
+        liveStylePreview: null,
       },
       operational: {
         saveState: 'saved',
@@ -505,20 +540,349 @@ export class EditorEngineStore {
     return this.updateBlock(id, { props: { ...existing.props, ...propPatch } as EditorComponent['props'] });
   };
 
-  updateBlockStyles = (id: string, stylePatch: ComponentStyle, deviceOverride?: PreviewDevice): MutationFeedback => {
+  private applyCleanStylePatch(
+    base: StyleRecord | undefined,
+    clean: ComponentStyle,
+    clearedKeys: string[]
+  ): StyleRecord {
+    const next: StyleRecord = { ...(base || {}), ...(clean as StyleRecord) };
+    for (const k of clearedKeys) {
+      delete next[k];
+    }
+    return next;
+  }
+
+  private buildPatchedBlockStyleFields(
+    existing: EditorComponent,
+    clean: ComponentStyle,
+    clearedKeys: string[],
+    targetDevice: PreviewDevice,
+    pseudoState: StylePseudoState
+  ): Partial<EditorComponent> {
+    if (pseudoState === 'normal') {
+      if (targetDevice === 'desktop') {
+        return {
+          styles: this.applyCleanStylePatch(existing.styles as StyleRecord, clean, clearedKeys) as ComponentStyle,
+        };
+      }
+      const currentResp = existing.responsive || {};
+      return {
+        responsive: {
+          ...currentResp,
+          [targetDevice]: this.applyCleanStylePatch(
+            currentResp[targetDevice] as StyleRecord,
+            clean,
+            clearedKeys
+          ) as ComponentStyle,
+        },
+      };
+    }
+
+    const st = pseudoState as InteractivePseudoState;
+    const prevStates: BlockStateStyles = existing.stateStyles || {};
+    if (targetDevice === 'desktop') {
+      return {
+        stateStyles: {
+          ...prevStates,
+          [st]: this.applyCleanStylePatch(prevStates[st], clean, clearedKeys),
+        },
+      };
+    }
+    const devStates = prevStates[targetDevice] || {};
+    return {
+      stateStyles: {
+        ...prevStates,
+        [targetDevice]: {
+          ...devStates,
+          [st]: this.applyCleanStylePatch(devStates[st], clean, clearedKeys),
+        },
+      },
+    };
+  }
+
+  updateBlockStyles = (
+    id: string,
+    stylePatch: ComponentStyle,
+    deviceOverride?: PreviewDevice,
+    stateOverride?: StylePseudoState
+  ): MutationFeedback => {
     const existing = this.state.document.blockIndex.get(id);
     if (!existing) return { ok: false, reason: `Block "${id}" not found.` };
-    const targetDevice = deviceOverride ?? this.state.ui.device;
-    if (targetDevice === 'desktop') {
-      return this.updateBlock(id, { styles: { ...existing.styles, ...stylePatch } });
+    const { clean, clearedKeys, rejected } = validateStylePatch(stylePatch as Record<string, unknown>);
+    if (Object.keys(clean).length === 0 && clearedKeys.length === 0) {
+      return { ok: false, reason: rejected[0]?.reason || 'No valid style changes provided.' };
     }
-    const currentResp = existing.responsive || {};
-    return this.updateBlock(id, {
-      responsive: {
-        ...currentResp,
-        [targetDevice]: { ...(currentResp[targetDevice] || {}), ...stylePatch },
-      },
+    const targetDevice = deviceOverride ?? this.state.ui.device;
+    const targetState = stateOverride ?? 'normal';
+    const patch = this.buildPatchedBlockStyleFields(existing, clean, clearedKeys, targetDevice, targetState);
+    return this.updateBlock(id, patch);
+  };
+
+  updateBlocksStylesBatch = (
+    ids: string[],
+    stylePatch: ComponentStyle,
+    deviceOverride?: PreviewDevice,
+    stateOverride?: StylePseudoState
+  ): MutationFeedback & { updatedCount: number; skippedLocked: number } => {
+    if (!this.canEditContent) {
+      return { ok: false, reason: 'Current role is read-only.', updatedCount: 0, skippedLocked: 0 };
+    }
+    const { clean, clearedKeys, rejected } = validateStylePatch(stylePatch as Record<string, unknown>);
+    if (Object.keys(clean).length === 0 && clearedKeys.length === 0) {
+      return {
+        ok: false,
+        reason: rejected[0]?.reason || 'No valid style changes provided.',
+        updatedCount: 0,
+        skippedLocked: 0,
+      };
+    }
+    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const uniqueIds = Array.from(new Set(ids)).filter((id) => this.state.document.blockIndex.has(id));
+    if (uniqueIds.length === 0) {
+      return { ok: false, reason: 'No valid blocks selected.', updatedCount: 0, skippedLocked: 0 };
+    }
+    const unlockedIds = uniqueIds.filter((id) => !isBlockOrAncestorLocked(activeBlocks, id));
+    const skippedLocked = uniqueIds.length - unlockedIds.length;
+    if (unlockedIds.length === 0) {
+      return { ...this.notifyLocked('edited'), updatedCount: 0, skippedLocked };
+    }
+
+    const targetDevice = deviceOverride ?? this.state.ui.device;
+    const targetState = stateOverride ?? 'normal';
+    const res = this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        let next = blocks;
+        for (const id of unlockedIds) {
+          const blk = findBlock(next, id);
+          if (!blk) continue;
+          const patch = this.buildPatchedBlockStyleFields(blk, clean, clearedKeys, targetDevice, targetState);
+          next = updateBlockInTree(next, id, patch);
+        }
+        return next;
+      })
+    );
+    return { ...res, updatedCount: res.ok ? unlockedIds.length : 0, skippedLocked };
+  };
+
+  updateBlockCssAnimation = (id: string, spec: CssAnimationSpec | undefined): MutationFeedback => {
+    return this.updateBlock(id, { cssAnimation: spec });
+  };
+
+  setBlockClassNames = (id: string, classNames: string[]): MutationFeedback => {
+    const validIds = new Set((this.state.document.project.styleClasses || []).map((c) => c.id));
+    const filtered = Array.from(new Set(classNames)).filter((cid) => validIds.has(cid));
+    return this.updateBlock(id, { classNames: filtered });
+  };
+
+  assignClassToBlocks = (ids: string[], classId: string, assign: boolean): MutationFeedback => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role is read-only.' };
+    if (!(this.state.document.project.styleClasses || []).some((c) => c.id === classId)) {
+      return { ok: false, reason: 'Style class not found.' };
+    }
+    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const unlockedIds = Array.from(new Set(ids)).filter(
+      (id) => this.state.document.blockIndex.has(id) && !isBlockOrAncestorLocked(activeBlocks, id)
+    );
+    if (unlockedIds.length === 0) return this.notifyLocked('edited');
+
+    return this.commitDocument((current) =>
+      mapActivePageBlocks(current, this.state.ui.activeVariant, (blocks) => {
+        let next = blocks;
+        for (const id of unlockedIds) {
+          const blk = findBlock(next, id);
+          if (!blk) continue;
+          const prev = blk.classNames || [];
+          const updated = assign
+            ? Array.from(new Set([...prev, classId]))
+            : prev.filter((c) => c !== classId);
+          next = updateBlockInTree(next, id, { classNames: updated });
+        }
+        return next;
+      })
+    );
+  };
+
+  // -------------------------------------------------------------------------
+  // Style Class Actions
+  // -------------------------------------------------------------------------
+  createStyleClass = (
+    name: string,
+    initialStyles: ComponentStyle = {},
+    assignToBlockIds: string[] = []
+  ): MutationFeedback & { classId?: string } => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role is read-only.' };
+    const created = makeStyleClassDef(name, initialStyles as StyleRecord);
+    const activeBlocks = getActivePageBlocks(this.state.document.project, this.state.ui.activeVariant);
+    const unlockedAssign = assignToBlockIds.filter(
+      (id) => this.state.document.blockIndex.has(id) && !isBlockOrAncestorLocked(activeBlocks, id)
+    );
+
+    const res = this.commitDocument((current) => {
+      const withClass: SiteProject = {
+        ...current,
+        styleClasses: [...(current.styleClasses || []), created],
+      };
+      if (unlockedAssign.length === 0) return withClass;
+      return mapActivePageBlocks(withClass, this.state.ui.activeVariant, (blocks) => {
+        let next = blocks;
+        for (const id of unlockedAssign) {
+          const blk = findBlock(next, id);
+          if (!blk) continue;
+          next = updateBlockInTree(next, id, {
+            classNames: Array.from(new Set([...(blk.classNames || []), created.id])),
+          });
+        }
+        return next;
+      });
     });
+    return { ...res, classId: res.ok ? created.id : undefined };
+  };
+
+  renameStyleClass = (classId: string, newName: string): MutationFeedback => {
+    const trimmed = newName.trim().slice(0, 60);
+    if (!trimmed) return { ok: false, reason: 'Class name cannot be empty.' };
+    return this.commitDocument((current) => ({
+      ...current,
+      styleClasses: (current.styleClasses || []).map((c) =>
+        c.id === classId ? { ...c, name: trimmed, updatedAt: Date.now() } : c
+      ),
+    }));
+  };
+
+  duplicateStyleClass = (classId: string): MutationFeedback & { classId?: string } => {
+    const existing = (this.state.document.project.styleClasses || []).find((c) => c.id === classId);
+    if (!existing) return { ok: false, reason: 'Style class not found.' };
+    const copy: StyleClassDefinition = {
+      ...structuredClone(existing),
+      id: uid('cls'),
+      name: `${existing.name}-copy`,
+      updatedAt: Date.now(),
+    };
+    const res = this.commitDocument((current) => ({
+      ...current,
+      styleClasses: [...(current.styleClasses || []), copy],
+    }));
+    return { ...res, classId: res.ok ? copy.id : undefined };
+  };
+
+  updateStyleClassStyles = (
+    classId: string,
+    stylePatch: ComponentStyle,
+    deviceOverride?: PreviewDevice,
+    stateOverride?: StylePseudoState
+  ): MutationFeedback => {
+    const { clean, clearedKeys, rejected } = validateStylePatch(stylePatch as Record<string, unknown>);
+    if (Object.keys(clean).length === 0 && clearedKeys.length === 0) {
+      return { ok: false, reason: rejected[0]?.reason || 'No valid style changes provided.' };
+    }
+    const targetDevice = deviceOverride ?? this.state.ui.device;
+    const targetState = stateOverride ?? 'normal';
+    return this.commitDocument((current) => {
+      const classes = current.styleClasses || [];
+      if (!classes.some((c) => c.id === classId)) return current;
+      return {
+        ...current,
+        styleClasses: classes.map((cls) => {
+          if (cls.id !== classId) return cls;
+          if (targetState === 'normal') {
+            if (targetDevice === 'desktop') {
+              return {
+                ...cls,
+                styles: this.applyCleanStylePatch(cls.styles, clean, clearedKeys),
+                updatedAt: Date.now(),
+              };
+            }
+            return {
+              ...cls,
+              responsive: {
+                ...(cls.responsive || {}),
+                [targetDevice]: this.applyCleanStylePatch(cls.responsive?.[targetDevice], clean, clearedKeys),
+              },
+              updatedAt: Date.now(),
+            };
+          }
+          const st = targetState as InteractivePseudoState;
+          if (targetDevice === 'desktop') {
+            return {
+              ...cls,
+              states: {
+                ...(cls.states || {}),
+                [st]: this.applyCleanStylePatch(cls.states?.[st], clean, clearedKeys),
+              },
+              updatedAt: Date.now(),
+            };
+          }
+          const prevRespStates = cls.responsiveStates || {};
+          return {
+            ...cls,
+            responsiveStates: {
+              ...prevRespStates,
+              [targetDevice]: {
+                ...(prevRespStates[targetDevice] || {}),
+                [st]: this.applyCleanStylePatch(prevRespStates[targetDevice]?.[st], clean, clearedKeys),
+              },
+            },
+            updatedAt: Date.now(),
+          };
+        }),
+      };
+    });
+  };
+
+  deleteStyleClass = (classId: string, mode: 'remove' | 'detach' = 'remove'): MutationFeedback => {
+    const res = this.commitDocument((current) => deleteStyleClassFromProject(current, classId, mode));
+    if (res.ok && this.state.ui.activeStyleClassId === classId) {
+      this.setState((prev) => ({ ...prev, ui: { ...prev.ui, activeStyleClassId: null } }));
+    }
+    return res;
+  };
+
+  // -------------------------------------------------------------------------
+  // Design Token Actions
+  // -------------------------------------------------------------------------
+  createDesignToken = (
+    name: string,
+    category: DesignTokenCategory,
+    value: string
+  ): MutationFeedback & { tokenId?: string } => {
+    if (!this.canEditContent) return { ok: false, reason: 'Current role is read-only.' };
+    const token = makeDesignToken(name, category, value);
+    const res = this.commitDocument((current) => ({
+      ...current,
+      designTokens: [...(current.designTokens || []), token],
+    }));
+    return { ...res, tokenId: res.ok ? token.id : undefined };
+  };
+
+  updateDesignToken = (
+    tokenId: string,
+    patch: Partial<Pick<DesignToken, 'name' | 'value'>>
+  ): MutationFeedback => {
+    const currentTokens = this.state.document.project.designTokens || [];
+    const target = currentTokens.find((t) => t.id === tokenId);
+    if (!target) return { ok: false, reason: 'Design token not found.' };
+    if (patch.value !== undefined) {
+      const map = buildTokenLookup(this.state.document.project);
+      if (wouldCreateTokenCycle(tokenId, patch.value, map)) {
+        return { ok: false, reason: 'Circular token reference is not allowed.' };
+      }
+    }
+    return this.commitDocument((current) => ({
+      ...current,
+      designTokens: (current.designTokens || []).map((t) =>
+        t.id === tokenId
+          ? {
+              ...t,
+              name: patch.name !== undefined ? patch.name.trim().slice(0, 60) || t.name : t.name,
+              value: patch.value !== undefined ? patch.value.trim() : t.value,
+            }
+          : t
+      ),
+    }));
+  };
+
+  deleteDesignToken = (tokenId: string, mode: 'detach' | 'clear' = 'detach'): MutationFeedback => {
+    return this.commitDocument((current) => removeDesignTokenFromProject(current, tokenId, mode));
   };
 
   removeBlock = (id: string): MutationFeedback => {
@@ -1119,6 +1483,30 @@ export class EditorEngineStore {
   setIsMediaOpen = (isMediaOpen: boolean): void => {
     this.setState((prev) =>
       prev.ui.isMediaOpen === isMediaOpen ? prev : { ...prev, ui: { ...prev.ui, isMediaOpen } }
+    );
+  };
+
+  setActiveStylePseudoState = (activeStylePseudoState: StylePseudoState): void => {
+    this.setState((prev) =>
+      prev.ui.activeStylePseudoState === activeStylePseudoState
+        ? prev
+        : { ...prev, ui: { ...prev.ui, activeStylePseudoState } }
+    );
+  };
+
+  setActiveStyleClassId = (activeStyleClassId: string | null): void => {
+    this.setState((prev) =>
+      prev.ui.activeStyleClassId === activeStyleClassId
+        ? prev
+        : { ...prev, ui: { ...prev.ui, activeStyleClassId } }
+    );
+  };
+
+  setLiveStylePreview = (liveStylePreview: LiveStylePreview | null): void => {
+    this.setState((prev) =>
+      prev.ui.liveStylePreview === liveStylePreview
+        ? prev
+        : { ...prev, ui: { ...prev.ui, liveStylePreview } }
     );
   };
 
